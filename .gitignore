@@ -1,0 +1,34 @@
+# --- Virtual environment ---------------------------------------------------
+# Stays at the project root on purpose: `make clean` empties trash/, and a
+# deleted venv would be recreated without --system-site-packages (design 8).
+/.venv/
+
+# --- Python bytecode and build artifacts ------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# --- Tool caches -------------------------------------------------------------
+# Ruff, mypy, and pytest are configured to cache under trash/ (design 8);
+# these root-level patterns are defense in depth for stray runs.
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# --- Documentation build output ----------------------------------------------
+/site/
+
+# --- Scratch directory: never committed (design 8) ---------------------------
+/trash/
+
+# --- Local secrets and configuration: never committed (design 10) ------------
+# The control is that secrets never enter the tree; these patterns are the
+# second line of defense. Production config lives in /etc/portage/, outside
+# the repository.
+.env
+.env.*
+*.pem
+*.key
+secrets*.toml

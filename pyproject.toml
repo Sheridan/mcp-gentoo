@@ -1,0 +1,71 @@
+[project]
+name = "mcp-gentoo"
+description = "MCP server for Gentoo package management"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12"
+dynamic = ["version"]
+dependencies = [
+    "mcp>=2.3,<3",
+]
+
+[dependency-groups]
+dev = [
+    "mkdocs",
+    "mkdocstrings-python",
+    "mypy",
+    "pytest",
+    "ruff",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/mcp_gentoo/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcp_gentoo"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+# Tool caches live under trash/ so `make clean` sweeps them (design decision 8).
+cache-dir = "trash/.ruff_cache"
+# openspec/ holds planning artifacts, not project code; leave them untouched.
+extend-exclude = ["openspec"]
+
+[tool.ruff.lint]
+select = [
+    "E4",   # pycodestyle syntax/name errors (ruff's default subset)
+    "E7",
+    "E9",
+    "F",    # pyflakes
+    "I",    # isort: import order
+    "UP",   # pyupgrade: modern syntax for the supported floor
+    "T20",  # flake8-print: no print() in src/ and tests/; tools/ exempt below
+]
+
+[tool.ruff.lint.per-file-ignores]
+# tools/ holds CLI helpers whose whole job is writing to stdout.
+# The exemption is deliberately narrow: src/ and tests/ keep T20.
+"tools/**" = ["T20"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tools"]
+cache_dir = "trash/.mypy_cache"
+
+# portage ships no type information. This override is scoped to portage only;
+# the typed facade under src/ is the sole place allowed to import it.
+[[tool.mypy.overrides]]
+module = ["portage", "portage.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+cache_dir = "trash/.pytest_cache"
+# pkgcore (a Portage system tool) leaks its pytest plugin into any venv created
+# with --system-site-packages; it is unrelated to this project's tests.
+addopts = "-p no:pkgcore"

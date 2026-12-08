@@ -1,0 +1,49 @@
+schema: spec-driven
+
+context: |
+  mcp-gentoo is an MCP server for Gentoo package management. It is Gentoo-only:
+  it imports the system `portage` library, which must come from system
+  site-packages and never from PyPI (docs/adr/0001). Development venvs are
+  created with --system-site-packages; the Makefile's install target owns that
+  flag, and `make doctor` verifies the environment.
+
+  Portage 3.x reorganized its Python API: portage.repo and portage.portdb no
+  longer exist; the surface is portage.repository, portage.dbapi.*,
+  portage.package, portage.sync. Published tutorials predate this and are stale.
+
+  The server is a daemon: all logging goes to stderr (journald collects it),
+  the level comes from MCP_GENTOO_LOG_LEVEL, and the only module that configures
+  logging is src/mcp_gentoo/logging_setup.py (docs/adr/0002). Nothing writes to
+  stdout; tools/ CLI helpers are the only T20 exemption.
+
+  Toolchain: uv + pyproject.toml (PEP 621) is the single dependency and build
+  center; the Makefile is the single entry point for base operations and holds
+  no build logic; ruff lints and formats (T20 enforced on src/ and tests/);
+  mypy runs strict with an ignore_missing_imports override scoped to portage.*
+  only. Tool caches and scratch live under trash/ (gitignored); `make clean`
+  empties it; .venv stays at the project root.
+
+  Secrets never live in the repository. Production configuration is
+  /etc/portage/mcp-gentoo.toml, created by the administrator; the committed
+  example with a placeholder credential is deployment/config.example.toml. The
+  project ships deployment artifacts under deployment/ but does not deploy.
+
+  Docs are Markdown in English, built with mkdocs + mkdocstrings-python
+  (`make doc`). Load-bearing decisions are recorded as short numbered ADRs in
+  docs/adr/.
+
+rules:
+  proposal:
+    - State explicitly whether the change introduces spec-level behavior or is pure tooling (skip_specs).
+    - Record environment constraints discovered during exploration, verified against the target host rather than assumed.
+    - Name the affected conventions (logging, Portage access, packaging, deployment, secrets) when a change touches them.
+  design:
+    - Record non-obvious decisions with the evidence behind them and the alternatives considered.
+    - Give load-bearing environment or architecture decisions a short ADR in docs/adr/.
+    - Keep unit tests independent of Gentoo and Portage; real-Portage coverage belongs in tests/integration.
+  tasks:
+    - Give every task a concrete verification step with an expected outcome.
+    - Order tasks so that `make check` passes after the last one.
+  specs:
+    - Write requirements as observable behavior with testable scenarios.
+    - Do not restate toolchain conventions in specs; they live in docs/ and the ADRs.

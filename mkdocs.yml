@@ -1,0 +1,32 @@
+site_name: mcp-gentoo
+site_description: MCP server for Gentoo package management
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: mkdocs
+
+nav:
+  - Home: index.md
+  - Deployment: deployment.md
+  - Logging: logging.md
+  - API Reference: api-reference.md
+  - Architecture Decision Records:
+      - "0001 — Portage via system site-packages": adr/0001-portage-system-site-packages.md
+      - "0002 — stderr-only logging": adr/0002-stderr-only-logging.md
+      - "0003 — typed Portage facade": adr/0003-typed-portage-facade.md
+      - "0004 — ruff with T20": adr/0004-ruff-with-t20.md
+      - "0005 — MCP SDK 2.x": adr/0005-mcp-sdk-2x.md
+
+markdown_extensions:
+  - toc:
+      permalink: true
+  - admonition
+  - tables
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]

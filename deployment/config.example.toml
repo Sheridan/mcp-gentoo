@@ -1,0 +1,26 @@
+# mcp-gentoo configuration — development example.
+#
+# Production reads /etc/portage/mcp-gentoo.toml, a file the administrator
+# creates outside the repository; the service fails to start when it is
+# absent. Development reads this file as-is: the server binds to loopback on
+# a developer machine, so the placeholder credential below is deliberately
+# not a secret. Replace it before any deployment beyond loopback — the
+# placeholder must never reach production.
+#
+# Every key the server understands is documented here. The logging level is
+# *not* a key: it comes from the MCP_GENTOO_LOG_LEVEL environment variable
+# (see docs/logging.md).
+
+[server]
+# Bind address. Keep loopback unless you know what you are doing: the
+# localhost-only posture (DNS-rebinding protection) is the secure default.
+# A proxy serving a real hostname requires that hostname to be named in the
+# transport security settings — see docs/deployment.md.
+host = "127.0.0.1"
+
+# Listen port.
+port = 1337
+
+# Bearer credential. Obviously-non-secret development placeholder: not a real
+# token, safe to commit, and it protects nothing on loopback.
+token = "dev-placeholder-not-a-real-token"

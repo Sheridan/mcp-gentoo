@@ -292,5 +292,9 @@ Nothing is deployed, so there is no rollback beyond deleting files.
 
 - **CI scope.** A CI pipeline would need a Gentoo container to satisfy the Portage requirement, which is real
   work. Deferred out of this change; it may be worth its own change once the test split is proven.
+  *Review at archive (2026-12-08):* stays deferred — the test split is proven (unit tests run without Portage;
+  the integration target tolerates an empty suite). Revisit when real integration tests land.
 - **Exact Python floor.** `>=3.12` is reasoned from the installed Portage site-packages and is a one-line edit
   later if a different interpreter proves necessary. It does not change the approach or the task breakdown.
+  *Review at archive (2026-12-08):* confirmed — the venv on Python 3.14.10 resolves the system `portage`
+  correctly, and system site-packages exist for 3.12–3.14. The floor stays `>=3.12`.

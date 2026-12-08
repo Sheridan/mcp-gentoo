@@ -7,6 +7,18 @@ page.
 
 ::: mcp_gentoo
 
+## mcp_gentoo.config
+
+::: mcp_gentoo.config
+
+## mcp_gentoo.auth
+
+::: mcp_gentoo.auth
+
+## mcp_gentoo.server
+
+::: mcp_gentoo.server
+
 ## mcp_gentoo.logging_setup
 
 ::: mcp_gentoo.logging_setup

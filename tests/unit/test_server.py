@@ -1,0 +1,184 @@
+"""Unit tests for ``mcp_gentoo.server`` (mcp-server-base tasks 2.3, 3.1, 3.2).
+
+The wiring contract: the SDK raises ``ValueError`` when a token verifier or
+auth settings is supplied without the other, so a server that constructs at
+all is a server with the gate wired in. These tests pin that constraint, the
+pinned transport-security constant, the uvicorn logging configuration that
+keeps every byte on stderr, and the logging-before-construction rule that
+keeps the project's level and format ahead of the SDK's own ``basicConfig``.
+
+The live behaviour (401/421/403 answers, loopback socket) is verified in
+``tests/integration/test_server_live.py`` — design decision 9: the gate is
+only trusted against a real server.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import logging
+import sys
+from collections.abc import Iterator
+
+import pytest
+import uvicorn
+from mcp.server import MCPServer
+
+from mcp_gentoo import logging_setup
+from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
+from mcp_gentoo.config import ServerConfig
+from mcp_gentoo.logging_setup import LOG_LEVEL_ENV_VAR
+from mcp_gentoo.server import (
+    MCP_PATH,
+    SERVER_NAME,
+    TRANSPORT_SECURITY,
+    _uvicorn_log_config,
+    _uvicorn_log_level,
+    build_server,
+)
+
+CONFIG = ServerConfig(host="127.0.0.1", port=1337, token="unit-test-token")
+
+
+@pytest.fixture(autouse=True)
+def isolated_root_logger() -> Iterator[None]:
+    """Snapshot and restore the root logger, with a stderr handler installed.
+
+    ``MCPServer.__init__`` calls ``logging.basicConfig``; with handlers
+    already present it is a no-op, and the stderr handler keeps any record
+    the SDK emits off stdout even inside the test session (ADR 0002).
+    """
+    root = logging.getLogger()
+    saved_handlers = list(root.handlers)
+    saved_level = root.level
+    logging_setup.setup_logging()
+    yield
+    root.handlers[:] = saved_handlers
+    root.setLevel(saved_level)
+
+
+def make_auth() -> object:
+    return build_auth_settings(
+        issuer_url="http://127.0.0.1:1337", resource_server_url="http://127.0.0.1:1337/mcp"
+    )
+
+
+# --- task 2.3: verifier and auth settings travel together -------------------
+
+
+def test_sdk_rejects_verifier_without_auth_settings() -> None:
+    """The constraint the wiring exists to satisfy: one half raises."""
+    verifier = StaticTokenVerifier(expected_token="t", resource="http://127.0.0.1:1337/mcp")
+    with pytest.raises(ValueError, match="without auth settings"):
+        MCPServer(name=SERVER_NAME, token_verifier=verifier)
+
+
+def test_sdk_rejects_auth_settings_without_verifier() -> None:
+    with pytest.raises(ValueError, match="when auth is enabled"):
+        MCPServer(name=SERVER_NAME, auth=make_auth())
+
+
+def test_build_server_supplies_both_and_succeeds() -> None:
+    """Supplying both is the only construction that survives — and it does."""
+    server = build_server(CONFIG)
+    assert server.name == SERVER_NAME
+    assert server.settings.auth is not None
+    assert server.settings.auth.required_scopes is None
+    assert server.settings.auth.validate_token_resource is True
+    assert server.settings.auth.resource_server_url is not None
+    assert (
+        str(server.settings.auth.resource_server_url)
+        == f"http://{CONFIG.host}:{CONFIG.port}{MCP_PATH}"
+    )
+
+
+def test_build_server_verifier_matches_configured_token() -> None:
+    """The wired verifier accepts exactly the configured credential.
+
+    Reaches into the constructed server for the attached verifier: the
+    wiring — right credential, right resource — is the contract under test.
+    """
+    server = build_server(CONFIG)
+    verifier = server._token_verifier
+    assert isinstance(verifier, StaticTokenVerifier)
+    assert asyncio.run(verifier.verify_token(CONFIG.token)) is not None
+    assert asyncio.run(verifier.verify_token("wrong")) is None
+
+
+def test_build_server_formats_ipv6_authorities() -> None:
+    """``::1`` is a valid bind address; the auth URLs must bracket it."""
+    server = build_server(ServerConfig(host="::1", port=1337, token="unit-test-token"))
+    assert server.settings.auth.resource_server_url is not None
+    assert str(server.settings.auth.resource_server_url) == "http://[::1]:1337/mcp"
+
+
+# --- task 3.2: transport security is pinned in code -------------------------
+
+
+def test_transport_security_pinned_to_loopback() -> None:
+    assert TRANSPORT_SECURITY.enable_dns_rebinding_protection is True
+    # The allowlists mirror the SDK's own loopback defaults; no external
+    # host or origin may appear (design decision 3: pinned, not configurable).
+    assert set(TRANSPORT_SECURITY.allowed_hosts) == {"127.0.0.1:*", "localhost:*", "[::1]:*"}
+    assert set(TRANSPORT_SECURITY.allowed_origins) == {
+        "http://127.0.0.1:*",
+        "http://localhost:*",
+        "http://[::1]:*",
+    }
+
+
+# --- logging discipline around construction ---------------------------------
+
+
+def test_construction_adds_no_stdout_handler() -> None:
+    """``build_server`` must leave the root logger with stderr handlers only.
+
+    The SDK's constructor calls ``logging.basicConfig``; because the caller
+    configured logging first (the entry point does; this test's fixture
+    does), the call is a no-op and the project's configuration stands. The
+    invariant is pinned either way: no stdout handler may exist after
+    construction (ADR 0002).
+    """
+    build_server(CONFIG)
+    stdout_handlers = [
+        h for h in logging.getLogger().handlers if getattr(h, "stream", None) is sys.stdout
+    ]
+    assert stdout_handlers == []
+
+
+# --- uvicorn logging: stderr-only and level mapping --------------------------
+
+
+def test_uvicorn_log_config_moves_access_logs_to_stderr() -> None:
+    """uvicorn's default sends access logs to stdout; ours must not (ADR 0002)."""
+    log_config = _uvicorn_log_config()
+    assert log_config["handlers"]["access"]["stream"] == "ext://sys.stderr"
+    # Everything else is uvicorn's default, untouched — its default handler
+    # already writes to stderr.
+    assert log_config["handlers"]["default"]["stream"] == "ext://sys.stderr"
+
+
+def test_uvicorn_log_config_does_not_mutate_the_uvicorn_default() -> None:
+    """The deepcopy isolation: uvicorn's module-level constant stays pristine."""
+    before = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    _uvicorn_log_config()
+    assert uvicorn.config.LOGGING_CONFIG == before
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [("NOTSET", "DEBUG"), ("WARN", "WARNING"), ("FATAL", "CRITICAL"), ("debug", "DEBUG")],
+)
+def test_uvicorn_log_level_maps_aliases(
+    monkeypatch: pytest.MonkeyPatch, configured: str, expected: str
+) -> None:
+    """MCP_GENTOO_LOG_LEVEL aliases map onto levels uvicorn understands."""
+    monkeypatch.setenv(LOG_LEVEL_ENV_VAR, configured)
+    assert _uvicorn_log_level() == expected
+
+
+def test_uvicorn_log_level_rejects_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unrecognised level fails loudly instead of silently mis-leveling."""
+    monkeypatch.setenv(LOG_LEVEL_ENV_VAR, "LOUD")
+    with pytest.raises(ValueError, match="invalid log level"):
+        _uvicorn_log_level()

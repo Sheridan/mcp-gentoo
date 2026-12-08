@@ -217,8 +217,13 @@ existing.
 
 - **Whether a second credential should ever exist.** If a second trusted client appears, the binary access
   model may need revisiting. Deferrable until such a client exists.
+  *Review at archive (2026-12-08):* stays deferred — there is one trusted client, and the binary model is
+  recorded as an accepted risk in `docs/access.md` and ADR 0006. Revisit when a second client exists.
 - **Whether the transport security settings should ever become configurable.** They are not. The localhost
   defaults are pinned in code, and the configuration carries only `server.host`, `server.port`, and
   `server.token`. An administrator who binds to an external interface or places the service behind a reverse
   proxy is making a deliberate deployment decision, and the resulting change to request filtering is theirs to
   reason about.
+  *Review at archive (2026-12-08):* confirmed — the settings stay pinned in code; the reverse-proxy
+  consequence (a real hostname must be named in the transport security settings, in code, before a proxy
+  serves it) is documented in `docs/deployment.md`.

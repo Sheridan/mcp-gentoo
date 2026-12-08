@@ -1,0 +1,220 @@
+"""Server construction and serving over Streamable HTTP.
+
+Everything the authorization design pins is pinned here rather than in
+configuration (design decisions 3, 7 and 8 in the ``mcp-server-base``
+change):
+
+- transport security is a module-level constant: DNS-rebinding protection
+  on, loopback-only host and origin allowlists;
+- the bind address is taken from the configuration, which the loader only
+  accepts as a loopback address;
+- the ``/health`` route returns a bare success status and nothing else;
+- serving runs exactly one uvicorn worker, in-process, with logging
+  re-pointed at stderr (uvicorn's default configuration writes access
+  logs to stdout, which the stderr-only rule forbids).
+
+The SDK's own ``server.run("streamable-http")`` is deliberately not used:
+it builds its uvicorn configuration internally, with the stdout access
+handler. Constructing the app with :meth:`MCPServer.streamable_http_app`
+and running uvicorn here keeps the single-worker shape the design calls
+for while keeping every byte of output on stderr.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+import os
+from typing import Any
+
+import uvicorn
+from mcp.server import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse, Response
+from starlette.types import ASGIApp
+
+from mcp_gentoo import __version__
+from mcp_gentoo.auth import AuthRejectionLogger, StaticTokenVerifier, build_auth_settings
+from mcp_gentoo.config import ServerConfig
+from mcp_gentoo.logging_setup import DEFAULT_LOG_LEVEL, LOG_LEVEL_ENV_VAR, resolve_level
+
+logger = logging.getLogger(__name__)
+
+MCP_PATH = "/mcp"
+"""The Streamable HTTP endpoint the SDK serves and the SDK guards."""
+
+HEALTH_PATH = "/health"
+"""The unauthenticated health route. It must stay dumb (design decision 8)."""
+
+SERVER_NAME = "mcp-gentoo"
+
+#: Transport security, pinned in code — never a configuration key (design
+#: decision 3). The secure posture is the default; an administrator who
+#: binds to an external interface or places the service behind a reverse
+#: proxy is making a deliberate deployment decision and must reason about
+#: the resulting change to request filtering themselves. The allowlists
+#: mirror the SDK's own loopback defaults.
+TRANSPORT_SECURITY = TransportSecuritySettings(
+    enable_dns_rebinding_protection=True,
+    allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
+    allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
+)
+
+# uvicorn understands only these level names; MCP_GENTOO_LOG_LEVEL may hold
+# aliases (WARN, FATAL) or NOTSET, which map onto the nearest level uvicorn
+# knows. The root logger always keeps the exact configured value.
+_UVICORN_LOG_LEVELS = {
+    "NOTSET": "DEBUG",
+    "DEBUG": "DEBUG",
+    "INFO": "INFO",
+    "WARN": "WARNING",
+    "WARNING": "WARNING",
+    "ERROR": "ERROR",
+    "CRITICAL": "CRITICAL",
+    "FATAL": "CRITICAL",
+}
+
+
+def _url_host(host: str) -> str:
+    """Bracket an IPv6 literal so it can appear in a URL authority.
+
+    ``::1`` is a valid bind address but ``http://::1:1337`` is not a valid
+    URL; the authority form is ``http://[::1]:1337``.
+    """
+    return f"[{host}]" if ":" in host else host
+
+
+def build_server(config: ServerConfig) -> MCPServer[None]:
+    """Construct the MCP server with the authorization gate wired in.
+
+    The token verifier and the auth settings are passed together: the SDK
+    raises ``ValueError`` when either is supplied without the other, so a
+    server that exists at all is a server with a gate. The ``/health``
+    route is registered before the app is assembled.
+
+    Note:
+        Callers must configure logging **before** calling this. The SDK's
+        constructor calls ``logging.basicConfig``, which is a no-op only
+        while the root logger already carries handlers; otherwise it
+        installs the SDK's own handler and level, overriding the project's
+        ``MCP_GENTOO_LOG_LEVEL``-driven setup. (The SDK's fallback handler
+        writes to stderr like ours — the ordering is about level and format
+        control, not stdout leakage.) ``mcp_gentoo.__main__`` calls
+        ``setup_logging()`` first; anything embedding this function must do
+        the same.
+
+    Args:
+        config: The validated server configuration.
+
+    Returns:
+        The constructed server, with auth settings and verifier attached.
+    """
+    auth = build_auth_settings(
+        issuer_url=f"http://{_url_host(config.host)}:{config.port}",
+        resource_server_url=f"http://{_url_host(config.host)}:{config.port}{MCP_PATH}",
+    )
+    verifier = StaticTokenVerifier(
+        expected_token=config.token,
+        resource=str(auth.resource_server_url),
+    )
+    server: MCPServer[None] = MCPServer(
+        name=SERVER_NAME,
+        version=__version__,
+        token_verifier=verifier,
+        auth=auth,
+    )
+    _register_health_route(server)
+    logger.info(
+        "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",
+        SERVER_NAME,
+        __version__,
+        config.host,
+        config.port,
+    )
+    return server
+
+
+async def _health(_request: Request) -> Response:
+    """Answer the health probe with a bare success status.
+
+    The route is not authenticated — the SDK never guards custom routes —
+    so it discloses nothing: no version, no paths, no package data
+    (design decision 8). Keep the body exactly this small.
+    """
+    return PlainTextResponse("ok")
+
+
+def _register_health_route(server: MCPServer[None]) -> None:
+    """Attach the bare health route to *server*.
+
+    The SDK's ``custom_route`` carries no return annotation, so it is
+    applied imperatively rather than as a decorator: under strict mypy an
+    untyped decorator would make the handler untyped.
+    """
+    server.custom_route(HEALTH_PATH, methods=["GET"])(_health)
+
+
+def build_http_app(server: MCPServer[None]) -> ASGIApp:
+    """Assemble the ASGI application: MCP endpoint, health route, rejection logging.
+
+    The SDK consults its ``host`` parameter only when transport security is
+    not configured; the pinned :data:`TRANSPORT_SECURITY` is always passed
+    here, so the bind address comes solely from the uvicorn configuration in
+    :func:`serve`, which takes it from the validated configuration.
+
+    Args:
+        server: The server from :func:`build_server`.
+
+    Returns:
+        The application to hand to uvicorn.
+    """
+    app: ASGIApp = server.streamable_http_app(
+        streamable_http_path=MCP_PATH,
+        transport_security=TRANSPORT_SECURITY,
+    )
+    return AuthRejectionLogger(app)
+
+
+def _uvicorn_log_config() -> dict[str, Any]:
+    """uvicorn's default logging configuration with access logs moved to stderr.
+
+    uvicorn's default sends the ``uvicorn.access`` logger to stdout, which
+    the stderr-only rule (ADR 0002) forbids. Everything else — formatters,
+    logger levels, propagation — is left exactly as uvicorn ships it; only
+    the access handler's stream changes. The configuration is deep-copied
+    so uvicorn's module-level constant is never mutated.
+    """
+    log_config = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    log_config["handlers"]["access"]["stream"] = "ext://sys.stderr"
+    return log_config
+
+
+def _uvicorn_log_level() -> str:
+    """Map ``MCP_GENTOO_LOG_LEVEL`` onto a level name uvicorn accepts."""
+    name = os.environ.get(LOG_LEVEL_ENV_VAR, DEFAULT_LOG_LEVEL).upper()
+    resolve_level(name)  # fail loudly on an unrecognised level name
+    return _UVICORN_LOG_LEVELS[name]
+
+
+async def serve(server: MCPServer[None], config: ServerConfig) -> None:
+    """Run the server until interrupted, on exactly one worker (design decision 7).
+
+    uvicorn's ``serve()`` captures SIGTERM/SIGINT and shuts down
+    gracefully, which is what the systemd service expects.
+
+    Args:
+        server: The server from :func:`build_server`.
+        config: The validated server configuration; *config.host* and
+            *config.port* are the bind address — loopback, as the loader
+            guarantees.
+    """
+    app = build_http_app(server)
+    uvicorn_config = uvicorn.Config(
+        app,
+        host=config.host,
+        port=config.port,
+        log_level=_uvicorn_log_level(),
+        log_config=_uvicorn_log_config(),
+    )
+    await uvicorn.Server(uvicorn_config).serve()

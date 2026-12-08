@@ -8,6 +8,7 @@ theme:
 
 nav:
   - Home: index.md
+  - Access model: access.md
   - Deployment: deployment.md
   - Logging: logging.md
   - API Reference: api-reference.md
@@ -17,6 +18,7 @@ nav:
       - "0003 — typed Portage facade": adr/0003-typed-portage-facade.md
       - "0004 — ruff with T20": adr/0004-ruff-with-t20.md
       - "0005 — MCP SDK 2.x": adr/0005-mcp-sdk-2x.md
+      - "0006 — static-token authorization": adr/0006-static-token-authorization.md
 
 markdown_extensions:
   - toc:

@@ -51,13 +51,13 @@ refused before MCP processing begins.
 
 #### Scenario: Host header names a foreign host
 
-- **WHEN** a request arrives with a `Host` header naming a hostname that is not the local machine
+- **WHEN** a request presenting a valid credential arrives with a `Host` header naming a hostname that is not the local machine
 - **THEN** the server refuses it with `421 Misdirected Request`
 - **AND** no MCP processing occurs
 
 #### Scenario: Origin header names a foreign origin
 
-- **WHEN** a request arrives whose `Origin` header does not match the local address
+- **WHEN** a request presenting a valid credential arrives whose `Origin` header does not match the local address
 - **THEN** the server refuses it with `403 Forbidden`
 - **AND** no MCP processing occurs
 

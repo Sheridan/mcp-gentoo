@@ -664,6 +664,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx2" },
     { name = "mkdocs" },
     { name = "mkdocstrings-python" },
     { name = "mypy" },
@@ -676,6 +677,7 @@ requires-dist = [{ name = "mcp", specifier = ">=2.3,<3" }]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx2", specifier = ">=2.10,<3" },
     { name = "mkdocs" },
     { name = "mkdocstrings-python" },
     { name = "mypy" },

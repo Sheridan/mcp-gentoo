@@ -2,8 +2,9 @@
 
 MCP server for Gentoo package management.
 
-**Status:** foundation only — packaging, toolchain, and conventions are in
-place. The server itself lands with the `mcp-server-base` change.
+**Status:** the server itself is in place — Streamable HTTP transport,
+bearer-token gate, loopback-only deployment, health route, and the systemd
+service artifact. Package tools land with the changes that follow.
 
 ## Gentoo only
 
@@ -25,12 +26,17 @@ make check     # lint, types, unit tests, integration tests, doctor
 make doc       # build this site
 ```
 
-Unit tests do not require Gentoo or Portage; integration tests do.
+Unit tests do not require Gentoo or Portage. The integration suite starts the
+real server over HTTP; tests that operate on the package tree — they arrive
+with the package capabilities — require a real host.
 
 ## Pages
 
+- [Access model](access.md) — the credential gate, the binary access model
+  and its accepted risk, and why the transport is HTTP and not stdio.
 - [Deployment](deployment.md) — what ships under `deployment/`, the two
-  configuration locations, and the reverse-proxy hostname constraint.
+  configuration locations, the credential, the systemd unit, and the
+  reverse-proxy hostname constraint.
 - [Logging](logging.md) — the stderr-only rule, the level from the
   environment, and the single setup module.
 - [API Reference](api-reference.md) — generated from docstrings.
@@ -40,3 +46,4 @@ Unit tests do not require Gentoo or Portage; integration tests do.
     - [0003 — typed Portage facade](adr/0003-typed-portage-facade.md)
     - [0004 — ruff with T20](adr/0004-ruff-with-t20.md)
     - [0005 — MCP SDK 2.x](adr/0005-mcp-sdk-2x.md)
+    - [0006 — static-token authorization](adr/0006-static-token-authorization.md)

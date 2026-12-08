@@ -9,8 +9,14 @@ dependencies = [
     "mcp>=2.3,<3",
 ]
 
+[project.scripts]
+mcp-gentoo-server = "mcp_gentoo.__main__:main"
+
 [dependency-groups]
 dev = [
+    # The integration suite imports httpx2 directly; today it resolves
+    # through mcp, but a direct import belongs in a declared dependency.
+    "httpx2>=2.10,<3",
     "mkdocs",
     "mkdocstrings-python",
     "mypy",

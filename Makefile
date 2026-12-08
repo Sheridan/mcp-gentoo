@@ -50,8 +50,9 @@ doc:
 	$(UV) run mkdocs build --strict
 
 ## Empty trash/ — the sanctioned scratch directory and tool caches. Touches
-## nothing else; in particular it never removes project-root dotfiles, since
-## a development credential will live there later (design decision 10).
+## nothing else; in particular it never touches deployment/ (the committed
+## example configuration lives there and must survive every clean — design
+## decision 5 in the mcp-server-base change).
 clean:
 	rm -rf trash
 	mkdir -p trash/opencode
@@ -62,11 +63,12 @@ release:
 	@echo "Define the process first, then replace this target." >&2
 	@exit 1
 
-## Placeholder: fails until the server exists. The real target lands with the
-## mcp-server-base change.
+## Run the server in the foreground over Streamable HTTP, using the committed
+## development example configuration read as-is (design decision 5 in the
+## mcp-server-base change): no generation step, no gitignored copy. Listens
+## on loopback port 1337 with the placeholder credential from that file.
 run:
-	@echo "make run is not available yet: the MCP server lands with the mcp-server-base change." >&2
-	@exit 1
+	$(UV) run mcp-gentoo-server --config deployment/config.example.toml
 
 ## Run every check: environment, lint, types, tests.
 check: install lint typecheck test-unit test-integration doctor

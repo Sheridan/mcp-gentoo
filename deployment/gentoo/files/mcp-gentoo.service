@@ -1,0 +1,47 @@
+[Unit]
+Description=MCP server for Gentoo package management
+# A daemon: all output goes to stderr and journald collects it
+# (docs/adr/0002-stderr-only-logging.md).
+
+[Service]
+# Portage requires root; the sandboxing below constrains everything except
+# Portage access (design decision 6 in the mcp-server-base change). This
+# does not make the process unprivileged — it limits the blast radius of a
+# compromised dependency to the directories Portage actually needs.
+Type=exec
+User=root
+
+# The unit carries no credential and references no credential file, and it
+# uses no EnvironmentFile=: the single configuration source is
+# /etc/portage/mcp-gentoo.toml, which the server reads itself (design
+# decision 4). The server fails to start when that file is absent, so a
+# missing configuration can never degrade into an open API.
+# The log level, when non-default, is set by the administrator through a
+# systemd drop-in (systemctl edit) — see docs/logging.md.
+ExecStart=/usr/bin/mcp-gentoo-server
+Restart=on-failure
+RestartSec=5
+
+# --- Sandboxing (design decision 6) ----------------------------------------
+# ProtectSystem=strict mounts the whole filesystem read-only except for
+# ReadWritePaths. Reads — configuration, the Portage library, the package
+# tree — are unaffected.
+ProtectSystem=strict
+# Portage state and cache: the installed-package database (vdb) and the
+# synced repository trees with their metadata caches. This set covers
+# read-only operation. Write operations (emerge fetch, build, merge)
+# additionally need the host's DISTDIR and PORTAGE_TMPDIR, which vary per
+# host (make.conf); a host that runs them adds those paths here as a
+# deliberate deployment decision.
+ReadWritePaths=/var/db/pkg /var/db/repos
+PrivateTmp=yes
+# No capabilities: even root cannot regain one. Verified consequence:
+# privilege transitions fail with EPERM, so Portage's default
+# userpriv/usersandbox FEATURES cannot work under this unit. A host that
+# runs write operations grants the needed set (CAP_SETUID, CAP_SETGID,
+# CAP_DAC_OVERRIDE, CAP_CHOWN, CAP_FOWNER, and CAP_SYS_ADMIN for the
+# sandbox namespaces) as a deliberate deployment decision.
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -19,6 +19,14 @@ page.
 
 ::: mcp_gentoo.server
 
+## mcp_gentoo.package_info
+
+::: mcp_gentoo.package_info
+
+## mcp_gentoo.portage_read
+
+::: mcp_gentoo.portage_read
+
 ## mcp_gentoo.logging_setup
 
 ::: mcp_gentoo.logging_setup

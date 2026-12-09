@@ -34,7 +34,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.types import ASGIApp
 
-from mcp_gentoo import __version__
+from mcp_gentoo import __version__, package_info
 from mcp_gentoo.auth import AuthRejectionLogger, StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.logging_setup import DEFAULT_LOG_LEVEL, LOG_LEVEL_ENV_VAR, resolve_level
@@ -104,6 +104,11 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         ``setup_logging()`` first; anything embedding this function must do
         the same.
 
+    The package information tool (``add-package-info``) is registered
+    here, on the same server that carries the gate: registration touches
+    no Portage state, so a server that exists is a server that serves the
+    tool — reads happen only when a call arrives.
+
     Args:
         config: The validated server configuration.
 
@@ -125,6 +130,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         auth=auth,
     )
     _register_health_route(server)
+    package_info.register(server)
     logger.info(
         "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",
         SERVER_NAME,

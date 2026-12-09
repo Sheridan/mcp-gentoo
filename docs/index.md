@@ -2,9 +2,11 @@
 
 MCP server for Gentoo package management.
 
-**Status:** the server itself is in place — Streamable HTTP transport,
+**Status:** the server is in place — Streamable HTTP transport,
 bearer-token gate, loopback-only deployment, health route, and the systemd
-service artifact. Package tools land with the changes that follow.
+service artifact — and the first package capability has landed: the
+`inspect_package` tool (read only). Further package tools land with the
+changes that follow.
 
 ## Gentoo only
 
@@ -28,17 +30,26 @@ make doc       # build this site
 
 Unit tests do not require Gentoo or Portage. The integration suite starts the
 real server over HTTP; tests that operate on the package tree — they arrive
-with the package capabilities — require a real host.
+with the package capabilities — require a real host. The packages such tests
+may touch are curated in `tests/packages_for_tests` (see
+[Test packages](test-packages.md)).
 
 ## Pages
 
 - [Access model](access.md) — the credential gate, the binary access model
   and its accepted risk, and why the transport is HTTP and not stdio.
+- [Package inspection](package-inspection.md) — the `inspect_package` tool:
+  arguments, response shape, and what each field means.
 - [Deployment](deployment.md) — what ships under `deployment/`, the two
   configuration locations, the credential, the systemd unit, and the
   reverse-proxy hostname constraint.
 - [Logging](logging.md) — the stderr-only rule, the level from the
   environment, and the single setup module.
+- [Test packages](test-packages.md) — the curated list integration tests
+  may operate on, the safety property an entry must satisfy, and the subset
+  guard.
+- [Portage API traps](portage-api-traps.md) — the four Portage 3.x API
+  traps verified against the target host, and their resolutions.
 - [API Reference](api-reference.md) — generated from docstrings.
 - Architecture Decision Records:
     - [0001 — Portage via system site-packages](adr/0001-portage-system-site-packages.md)
@@ -47,3 +58,4 @@ with the package capabilities — require a real host.
     - [0004 — ruff with T20](adr/0004-ruff-with-t20.md)
     - [0005 — MCP SDK 2.x](adr/0005-mcp-sdk-2x.md)
     - [0006 — static-token authorization](adr/0006-static-token-authorization.md)
+    - [0007 — the read/write split, applied](adr/0007-read-write-split-applied.md)

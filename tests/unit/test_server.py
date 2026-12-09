@@ -19,12 +19,13 @@ import copy
 import logging
 import sys
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 import uvicorn
 from mcp.server import MCPServer
 
-from mcp_gentoo import logging_setup
+from mcp_gentoo import logging_setup, package_info
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.logging_setup import LOG_LEVEL_ENV_VAR
@@ -110,6 +111,26 @@ def test_build_server_formats_ipv6_authorities() -> None:
     server = build_server(ServerConfig(host="::1", port=1337, token="unit-test-token"))
     assert server.settings.auth.resource_server_url is not None
     assert str(server.settings.auth.resource_server_url) == "http://[::1]:1337/mcp"
+
+
+# --- add-package-info task 2.4: the tool rides on the base server -------------
+
+
+def test_build_server_registers_the_package_info_tool() -> None:
+    """Registration touches no Portage state: a server that exists is a
+    server that serves the tool."""
+    server = build_server(CONFIG)
+    tools = asyncio.run(server.list_tools())
+    assert [tool.name for tool in tools] == [package_info.TOOL_NAME]
+
+
+def test_the_tool_schema_requires_a_package_and_offers_a_version() -> None:
+    server = build_server(CONFIG)
+    tool = asyncio.run(server.list_tools())[0]
+    schema: dict[str, Any] = tool.input_schema
+    assert schema["properties"]["package"]["type"] == "string"
+    assert "version" in schema["properties"]
+    assert schema.get("required") == ["package"]
 
 
 # --- task 3.2: transport security is pinned in code -------------------------

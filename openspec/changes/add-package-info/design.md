@@ -168,8 +168,21 @@ Nothing is deployed, so there is no rollback beyond deleting files.
 
 ## Open Questions
 
-- **Whether to report masking reasons.** `getmaskingstatus` already returns them and passing them through is
-  nearly free. Deferred because the requirement is a flag; adding reasons should be its own decision.
-- **Whether the curated list needs a machine-checkable safety property** beyond human curation, such as
-  asserting each entry is not in the world file and not a dependency of anything in it. Deferred until the
-  first destructive change makes the failure mode concrete.
+None outstanding — the two questions raised during design were resolved during
+implementation:
+
+- **Whether to report masking reasons — resolved: no.** The spec requirement
+  is a flag, and the reasons stay discarded (decision 3). `getmaskingstatus`
+  does return them and passing them through would be nearly free — which is
+  exactly why it needs its own decision: a reported reason becomes part of
+  the contract, and masking reasons are Portage-internal strings that would
+  then owe stability. If a caller ever needs them, that is a new spec change.
+- **Whether the curated list needs a machine-checkable safety property —
+  resolved: not yet.** The protection this change ships is the curation rules
+  in `docs/test-packages.md` (exists in the tree, not in the world file, not
+  an installed dependency), the integration test asserting every entry
+  resolves against the real tree, and the subset guard that aborts destructive
+  runs whose set falls outside the list. Asserting "not a dependency of
+  anything in the world" mechanically would need resolver access and a world
+  snapshot; it waits until the first destructive change makes the failure mode
+  concrete — and the guard is the place to extend then.

@@ -72,6 +72,10 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 cache_dir = "trash/.pytest_cache"
+# tests/package_list.py is the curated-list harness shared by the unit
+# suite (parsing, guard) and the integration suite (consumption); making
+# tests/ importable keeps one copy of it instead of two.
+pythonpath = ["tests"]
 # pkgcore (a Portage system tool) leaks its pytest plugin into any venv created
 # with --system-site-packages; it is unrelated to this project's tests.
 addopts = "-p no:pkgcore"

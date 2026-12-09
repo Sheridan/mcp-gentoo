@@ -24,6 +24,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from package_list import DEFAULT_LIST_PATH, load_package_list
 
 #: The credential every generated configuration carries unless a test says otherwise.
 TEST_TOKEN = "integration-test-token"
@@ -269,3 +270,15 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
     yield start
     for server in started:
         server.stop()
+
+
+@pytest.fixture(scope="session")
+def package_list() -> tuple[str, ...]:
+    """The curated test package list (``tests/packages_for_tests``).
+
+    Integration tests pick their targets from here rather than hardcoding
+    atoms, so a miscurated entry is a list-editing conversation, not a
+    test-body archaeology dig. Parsing and the subset guard are unit-
+    tested in ``tests/unit/test_package_list.py``.
+    """
+    return load_package_list(DEFAULT_LIST_PATH)

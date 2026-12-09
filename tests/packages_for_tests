@@ -1,0 +1,12 @@
+# Packages the integration tests may operate on (add-package-info task 3.1).
+#
+# One Gentoo package atom per line. Blank lines and lines starting with
+# "#" are ignored. An entry is safe when building or removing it cannot
+# affect critical parts of the operating system: it must exist in the
+# tree, not be in the world file, and not be an installed dependency of
+# anything. The curation rules and their rationale live in
+# docs/test-packages.md; the subset guard in tests/package_list.py
+# aborts any destructive run whose removal set is not covered here.
+app-editors/mg
+app-text/html2text
+net-misc/ipcalc-ng

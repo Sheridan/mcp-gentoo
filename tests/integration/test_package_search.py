@@ -241,3 +241,175 @@ def test_search_changes_nothing_and_holds_no_lock(
     with confmem.open("r") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises if held
         fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+# --- extend-package-search-to-installed task 5.1: the installed/orphans scopes ---------
+#
+# The curated list is not installed (its curation rules require it), so the
+# installed/orphans targets are derived from the test process's own vardb and
+# portdb handles — the same tree and installed database the server reads in
+# its own process. Derivations fail loudly rather than rot silently.
+
+
+def _installed_case(vardb: Any) -> tuple[str, str]:
+    """An installed package atom and one of its installed CPVs.
+
+    Derived from the live installed database, so the assertion stays
+    host-independent: whatever is installed, the tool must report it.
+    """
+    atoms = [str(atom) for atom in vardb.cp_all()]
+    if not atoms:
+        raise AssertionError("the installed database is empty")
+    atom = atoms[0]
+    cpvs = [str(cpv) for cpv in vardb.cp_list(atom)]
+    if not cpvs:
+        raise AssertionError(f"installed package {atom} lists no versions")
+    return atom, cpvs[0]
+
+
+def _derive_orphans(vardb: Any, portdb: Any) -> dict[str, set[str]]:
+    """The orphan packages → their orphan CPVs, derived independently.
+
+    The installed CPVs minus the union of every repository's CPVs, grouped
+    by package atom — the orphans scope's contract, recomputed here from the
+    test process's own handles so the tool is checked against the data, not
+    against its own word.
+    """
+    from portage.versions import catpkgsplit
+
+    tree_cpvs: set[str] = set()
+    for repo in portdb.porttrees:
+        for cp in portdb.cp_all(trees=[repo]):
+            for cpv in portdb.cp_list(cp, mytree=repo):
+                tree_cpvs.add(str(cpv))
+    installed_cpvs = {str(cpv) for cpv in vardb.cpv_all()}
+    expected: dict[str, set[str]] = {}
+    for cpv in installed_cpvs - tree_cpvs:
+        category, package, _version, _revision = catpkgsplit(cpv)
+        expected.setdefault(f"{category}/{package}", set()).add(cpv)
+    return expected
+
+
+def test_the_installed_scope_reports_the_package_with_its_versions(
+    start_server: Callable[..., LiveServer],
+    tree: tuple[Any, Any, Any],
+) -> None:
+    """Spec: scope=installed reports a ``{package, versions}`` entry whose
+    versions contain the installed CPV, and echoes the scope."""
+    server = start_server()
+    _, _, vardb = tree
+    atom, cpv = _installed_case(vardb)
+
+    payload = _payload(_call(server, {"pattern": re.escape(atom), "scope": "installed"}))
+
+    assert payload["status"] == "found"
+    assert payload["scope"] == "installed"
+    entries = [entry for entry in payload["packages"] if entry["package"] == atom]
+    assert entries, f"the installed package {atom} is absent from the results"
+    (entry,) = entries
+    # The documented entry shape — exactly these two keys, no repository.
+    assert set(entry) == {"package", "versions"}
+    assert cpv in entry["versions"]
+
+
+def test_the_installed_scope_list_all_has_a_non_empty_total(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    """Spec: an omitted pattern lists every installed package — a non-empty
+    total and ``{package, versions}`` entries (design decision 4)."""
+    server = start_server()
+
+    payload = _payload(_call(server, {"scope": "installed", "limit": 1}))
+
+    assert payload["status"] == "found"
+    assert payload["scope"] == "installed"
+    assert payload["pattern"] is None
+    assert payload["total"] >= 1
+    (entry,) = payload["packages"]
+    assert set(entry) == {"package", "versions"}
+    assert entry["versions"]
+
+
+def test_the_orphans_scope_total_matches_the_derived_orphans(
+    start_server: Callable[..., LiveServer],
+    tree: tuple[Any, Any, Any],
+) -> None:
+    """Spec: the orphans scope's total equals the independently derived
+    orphan package count — whatever that is on this host."""
+    server = start_server()
+    _, portdb, vardb = tree
+    expected = _derive_orphans(vardb, portdb)
+
+    payload = _payload(_call(server, {"scope": "orphans", "limit": 1}))
+
+    assert payload["status"] == "found"
+    assert payload["scope"] == "orphans"
+    assert payload["total"] == len(expected)
+
+
+def test_the_orphans_scope_reports_an_orphan_package_with_its_versions(
+    start_server: Callable[..., LiveServer],
+    tree: tuple[Any, Any, Any],
+) -> None:
+    """Spec: an orphan package is reported with exactly its orphan versions;
+    a host with no orphans must report an empty result."""
+    server = start_server()
+    _, portdb, vardb = tree
+    expected = _derive_orphans(vardb, portdb)
+
+    if not expected:
+        payload = _payload(_call(server, {"scope": "orphans", "limit": 1}))
+        assert payload["total"] == 0
+        assert payload["packages"] == []
+        return
+
+    atom, orphan_versions = next(iter(expected.items()))
+    payload = _payload(_call(server, {"pattern": re.escape(atom), "scope": "orphans"}))
+
+    entries = [entry for entry in payload["packages"] if entry["package"] == atom]
+    assert entries, f"the orphan package {atom} is absent from the orphans results"
+    (entry,) = entries
+    assert set(entry) == {"package", "versions"}
+    assert set(entry["versions"]) == orphan_versions
+
+
+def test_an_invalid_scope_is_reported_with_the_valid_scopes(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    """Spec: an unrecognized scope is ``invalid_scope`` carrying the
+    ``valid_scopes`` list — and the call returns without scanning."""
+    server = start_server()
+
+    payload = _payload(_call(server, {"pattern": "mg", "scope": "bogus"}))
+
+    assert payload["status"] == "invalid_scope"
+    assert payload["valid_scopes"] == ["tree", "installed", "orphans"]
+    assert payload["packages"] == []
+    assert payload["unreadable"] == []
+    assert payload["total"] == 0
+
+
+def test_the_installed_and_orphans_scopes_change_nothing_and_hold_no_lock(
+    start_server: Callable[..., LiveServer],
+    tree: tuple[Any, Any, Any],
+) -> None:
+    """Spec: the installed/orphans scopes are read only — the installed
+    database is snapshotted before and after the calls, and the vdb write-path
+    lock target takes an exclusive non-blocking acquisition afterwards."""
+    server = start_server()
+    from portage import const
+
+    def vdb_snapshot() -> set[str]:
+        root = Path("/") / const.VDB_PATH
+        return {str(path.relative_to(root)) for path in root.glob("*/*/*") if path.is_dir()}
+
+    before = vdb_snapshot()
+    _call(server, {"scope": "installed", "limit": 1})
+    _call(server, {"scope": "orphans", "limit": 1})
+    after = vdb_snapshot()
+    assert after == before, "the tool changed the installed database"
+
+    confmem = Path("/") / const.CONFIG_MEMORY_FILE
+    with confmem.open("r") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises if held
+        fcntl.flock(handle, fcntl.LOCK_UN)

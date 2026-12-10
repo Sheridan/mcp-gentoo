@@ -34,6 +34,8 @@ from mcp_gentoo.portage_read import (
     FlagPackageEntry,
     InspectionResult,
     InspectionStatus,
+    InstalledSearchMatch,
+    InstalledSearchResult,
     InvalidCpvError,
     PackageFlagDescription,
     PackageInfo,
@@ -66,9 +68,12 @@ from mcp_gentoo.portage_read import (
     _scan_profile_descriptions,
     _scan_tree,
     _ScannedCpv,
+    _search_orphans,
     _search_tree,
+    _search_vdb,
     _split_use_flags,
     _strip_use_defaults,
+    _tree_cpvs,
     inspect_package,
 )
 
@@ -1627,7 +1632,7 @@ SEARCH_REPOS: dict[str, dict[str, list[tuple[str, str | None]]]] = {
 
 
 def run_search(
-    pattern: str,
+    pattern: str | None,
     *,
     repos: dict[str, dict[str, list[tuple[str, str | None]]]] | None = None,
     progress: Callable[[int, int], None] | None = None,
@@ -1662,7 +1667,7 @@ def run_search(
         return None if description is None else [description]
 
     return _search_tree(
-        re.compile(pattern),
+        re.compile(pattern) if pattern is not None else None,
         porttrees=list(tree),
         repo_names=SEARCH_REPO_NAMES,
         cp_all=cp_all,
@@ -1771,3 +1776,438 @@ def test_search_abort_stops_early(monkeypatch: pytest.MonkeyPatch) -> None:
     # The first pair (the main tree's mg) was evaluated and matched; the
     # scan stopped before the remaining versions.
     assert result.matches == (SearchMatch(repository="gentoo", package="app-editors/mg"),)
+
+
+# --- extend-package-search-to-installed: the tree list-all ----------------------------
+
+
+def test_search_tree_list_all_reports_every_pair_without_reads() -> None:
+    """pattern=None lists every (repository, package) pair and reads no
+    DESCRIPTION (design decision 4): ``reads`` stays empty and ``unreadable``
+    is empty — the list-all path skips the metadata walk entirely."""
+    reads: list[tuple[str, str]] = []
+    result = run_search(None, reads=reads)
+    assert reads == []
+    assert result.unreadable == ()
+    assert result.matches == (
+        SearchMatch(repository="gentoo", package="app-editors/mg"),
+        SearchMatch(repository="overlay", package="app-editors/mg"),
+        SearchMatch(repository="gentoo", package="net-misc/ipcalc-ng"),
+    )
+    assert result.reason is None
+
+
+# --- extend-package-search-to-installed: the installed scan core ----------------------
+
+
+VDB_INSTALLED: dict[str, list[tuple[str, str | None]]] = {
+    "app-editors/mg": [
+        ("app-editors/mg-20240709", "MicroGnuEmacs, a port from the BSDs"),
+        ("app-editors/mg-20260719", ""),
+    ],
+    "dev-libs/libev": [
+        ("dev-libs/libev-4.33", "A high-performance event loop"),
+    ],
+}
+"""The fake installed database: mg with two versions and libev with one."""
+
+
+def run_vdb(
+    pattern: str | None,
+    *,
+    installed: dict[str, list[tuple[str, str | None]]] | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+    reads: list[str] | None = None,
+) -> InstalledSearchResult:
+    """Run the installed-scope core against a fake vdb.
+
+    ``installed`` maps a package atom to ``[(cpv, description_or_None),
+    ...]``; a ``None`` description means the version's metadata could not be
+    read. ``reads`` records every CPV the core asked a description for.
+    """
+    tree = VDB_INSTALLED if installed is None else installed
+    cpvs: list[str] = []
+    descriptions: dict[str, str | None] = {}
+    for versions in tree.values():
+        for cpv, description in versions:
+            cpvs.append(cpv)
+            descriptions[cpv] = description
+
+    def cpv_all() -> list[str]:
+        return list(cpvs)
+
+    def read_description(cpv: str) -> list[str] | None:
+        if reads is not None:
+            reads.append(cpv)
+        description = descriptions[cpv]
+        return None if description is None else [description]
+
+    return _search_vdb(
+        re.compile(pattern) if pattern is not None else None,
+        cpv_all=cpv_all,
+        read_description=read_description,
+        split_cpv=fake_split,
+        cpv_sort_key=str,
+        progress=progress,
+        should_abort=should_abort,
+    )
+
+
+def test_vdb_matches_by_atom_and_reports_every_installed_version() -> None:
+    """The installed scope matches the atom; both installed versions ride
+    along, oldest first (spec: one entry per matching installed package)."""
+    result = run_vdb("mg")
+    assert result.status is SearchStatus.FOUND
+    assert result.matches == (
+        InstalledSearchMatch(
+            package="app-editors/mg",
+            versions=("app-editors/mg-20240709", "app-editors/mg-20260719"),
+        ),
+    )
+    assert result.reason is None
+
+
+def test_vdb_matches_a_description_in_any_version() -> None:
+    """``BSDs`` is recorded by the older version only — the package still
+    matches: any installed version's DESCRIPTION counts."""
+    result = run_vdb("BSDs")
+    assert result.matches == (
+        InstalledSearchMatch(
+            package="app-editors/mg",
+            versions=("app-editors/mg-20240709", "app-editors/mg-20260719"),
+        ),
+    )
+
+
+def test_vdb_list_all_reads_no_descriptions() -> None:
+    """pattern=None lists every installed package and reads no DESCRIPTION
+    (design decision 4): ``reads`` stays empty and ``unreadable`` is empty."""
+    reads: list[str] = []
+    result = run_vdb(None, reads=reads)
+    assert reads == []
+    assert result.unreadable == ()
+    assert [m.package for m in result.matches] == ["app-editors/mg", "dev-libs/libev"]
+    assert result.reason is None
+
+
+def test_vdb_reports_a_package_with_no_tree_counterpart() -> None:
+    """The installed scope takes no tree handle, so an installed package
+    that is in no tree is reported just like any other — the orphan case the
+    tree search cannot reach (spec: installed includes orphans)."""
+    installed = {"dev-libs/libev": [("dev-libs/libev-4.33", "A high-performance event loop")]}
+    result = run_vdb("libev", installed=installed)
+    assert result.matches == (
+        InstalledSearchMatch(package="dev-libs/libev", versions=("dev-libs/libev-4.33",)),
+    )
+
+
+def test_vdb_records_unreadable_and_name_still_matches() -> None:
+    """Spec: a name matches although every version is unreadable — the entry
+    is still reported and the unreadable versions are listed, never dropped."""
+    installed = {"app-editors/mg": [("app-editors/mg-20260719", None)]}
+    result = run_vdb("mg", installed=installed)
+    assert result.matches == (
+        InstalledSearchMatch(package="app-editors/mg", versions=("app-editors/mg-20260719",)),
+    )
+    assert [(entry.cpv, entry.reason) for entry in result.unreadable] == [
+        ("app-editors/mg-20260719", portage_read._UNREADABLE_REASON)
+    ]
+
+
+def test_vdb_empty_result_is_successful_with_a_reason() -> None:
+    """Empty is never an error (spec): FOUND, no matches, a reason naming
+    the pattern."""
+    result = run_vdb("zzz-no-such-thing")
+    assert result.status is SearchStatus.FOUND
+    assert result.matches == ()
+    assert "zzz-no-such-thing" in (result.reason or "")
+
+
+def test_vdb_abort_stops_early(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An abort stops the scan and returns the partial result — the basis
+    for cancellation releasing the Portage lock."""
+    monkeypatch.setattr(portage_read, "_PROGRESS_EVERY", 100)
+    reads: list[str] = []
+    polls = {"n": 0}
+
+    def should_abort() -> bool:
+        polls["n"] += 1
+        return polls["n"] > 2
+
+    result = run_vdb(".", should_abort=should_abort, reads=reads)
+    # "." matches every atom; the abort lands on libev's only version, after
+    # mg's two were read and reported.
+    assert len(reads) == 2
+    assert [m.package for m in result.matches] == ["app-editors/mg"]
+
+
+# --- extend-package-search-to-installed: the orphans scan core ------------------------
+
+
+ORPHAN_INSTALLED: dict[str, list[tuple[str, str | None]]] = {
+    "app-editors/mg": [
+        ("app-editors/mg-20240709", "MicroGnuEmacs, a port from the BSDs"),
+        ("app-editors/mg-20260719", "MicroGnuEmacs with a fix"),
+    ],
+    "dev-libs/libev": [
+        ("dev-libs/libev-4.33", "A high-performance event loop"),
+    ],
+    "net-misc/ipcalc": [
+        ("net-misc/ipcalc-1.2.0", "IP address calculation tool"),
+    ],
+}
+"""Installed packages for the orphans tests."""
+
+ORPHAN_TREE_CPVS: frozenset[str] = frozenset(
+    {
+        "app-editors/mg-20240709",  # mg's older version is in the tree
+        "net-misc/ipcalc-1.2.0",  # ipcalc is fully in the tree
+    }
+)
+"""The fake tree: mg-20260719 and libev-4.33 are orphans; libev is a
+whole-package orphan, mg carries a single orphan version."""
+
+
+def run_orphans(
+    pattern: str | None,
+    *,
+    installed: dict[str, list[tuple[str, str | None]]] | None = None,
+    tree_cpvs: frozenset[str] | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+    reads: list[str] | None = None,
+) -> InstalledSearchResult:
+    """Run the orphans-scope core against a fake vdb and tree reference."""
+    tree = ORPHAN_INSTALLED if installed is None else installed
+    reference = ORPHAN_TREE_CPVS if tree_cpvs is None else tree_cpvs
+    cpvs: list[str] = []
+    descriptions: dict[str, str | None] = {}
+    for versions in tree.values():
+        for cpv, description in versions:
+            cpvs.append(cpv)
+            descriptions[cpv] = description
+
+    def cpv_all() -> list[str]:
+        return list(cpvs)
+
+    def read_description(cpv: str) -> list[str] | None:
+        if reads is not None:
+            reads.append(cpv)
+        description = descriptions[cpv]
+        return None if description is None else [description]
+
+    return _search_orphans(
+        re.compile(pattern) if pattern is not None else None,
+        cpv_all=cpv_all,
+        tree_cpvs=reference,
+        read_description=read_description,
+        split_cpv=fake_split,
+        cpv_sort_key=str,
+        progress=progress,
+        should_abort=should_abort,
+    )
+
+
+def test_orphans_reports_only_the_orphan_versions() -> None:
+    """mg has one orphan version (20260719); only that version is listed —
+    the in-tree version (20240709) is not (spec)."""
+    result = run_orphans("mg")
+    assert result.matches == (
+        InstalledSearchMatch(package="app-editors/mg", versions=("app-editors/mg-20260719",)),
+    )
+
+
+def test_orphans_reports_a_whole_orphan_package() -> None:
+    """libev is in no tree; its only version is an orphan and is listed —
+    the whole-package orphan case (spec)."""
+    result = run_orphans("libev")
+    assert result.matches == (
+        InstalledSearchMatch(package="dev-libs/libev", versions=("dev-libs/libev-4.33",)),
+    )
+
+
+def test_orphans_omits_a_package_fully_in_the_trees() -> None:
+    """ipcalc's every installed version is in the tree → not an orphan, not
+    reported (spec)."""
+    result = run_orphans("ipcalc")
+    assert result.matches == ()
+    assert result.reason is not None
+
+
+def test_orphans_matches_an_orphan_description_and_reads_only_orphans() -> None:
+    """The orphan version's DESCRIPTION matches → reported; the in-tree
+    version is not a candidate and is never read."""
+    reads: list[str] = []
+    result = run_orphans("with a fix", reads=reads)
+    assert result.matches == (
+        InstalledSearchMatch(package="app-editors/mg", versions=("app-editors/mg-20260719",)),
+    )
+    assert "app-editors/mg-20240709" not in reads
+
+
+def test_orphans_list_all_reads_no_descriptions() -> None:
+    """pattern=None lists every orphan package with its orphan versions and
+    reads no DESCRIPTION (design decision 4)."""
+    reads: list[str] = []
+    result = run_orphans(None, reads=reads)
+    assert reads == []
+    assert result.matches == (
+        InstalledSearchMatch(package="app-editors/mg", versions=("app-editors/mg-20260719",)),
+        InstalledSearchMatch(package="dev-libs/libev", versions=("dev-libs/libev-4.33",)),
+    )
+
+
+def test_orphans_empty_when_nothing_is_orphaned() -> None:
+    """A tree that carries every installed version → no orphans, empty
+    result with a reason (spec: empty is never an error)."""
+    result = run_orphans(
+        None,
+        tree_cpvs=frozenset(
+            {
+                "app-editors/mg-20240709",
+                "app-editors/mg-20260719",
+                "dev-libs/libev-4.33",
+                "net-misc/ipcalc-1.2.0",
+            }
+        ),
+    )
+    assert result.matches == ()
+    assert result.reason is not None
+
+
+def test_orphans_abort_stops_early(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An abort stops the scan and returns the partial result."""
+    monkeypatch.setattr(portage_read, "_PROGRESS_EVERY", 100)
+    reads: list[str] = []
+    polls = {"n": 0}
+
+    def should_abort() -> bool:
+        polls["n"] += 1
+        return polls["n"] > 1
+
+    result = run_orphans(".", should_abort=should_abort, reads=reads)
+    # Orphans sorted: app-editors/mg then dev-libs/libev, one version each;
+    # the abort lands on libev's version, after mg's orphan was read.
+    assert len(reads) == 1
+    assert [m.package for m in result.matches] == ["app-editors/mg"]
+
+
+# --- extend-package-search-to-installed: the vdb builders and entry points ------------
+
+
+def test_vdb_description_reader_is_fault_tolerant() -> None:
+    """_build_vdb_description_reader turns a KeyError — the vdb's failure
+    mode for a CPV it does not carry — into None, the unreadable signal, and
+    passes a readable description through (design decision 2)."""
+
+    class FakeVarDb:
+        def aux_get(self, cpv: str, keys: tuple[str, ...]) -> list[str]:
+            assert keys == ("DESCRIPTION",)
+            if cpv == "cat/pkg-1":
+                return ["A description"]
+            raise KeyError(cpv)
+
+    reader = portage_read._build_vdb_description_reader(FakeVarDb())
+    assert reader("cat/pkg-1") == ["A description"]
+    assert reader("cat/pkg-2") is None
+
+
+def test_installed_cpv_all_coerces_to_plain_str() -> None:
+    """_build_installed_cpv_all lists the vdb's CPVs as plain ``str`` — the
+    vdb may hand back a ``_pkg_str`` subclass."""
+
+    class _PkgStr(str):
+        pass
+
+    class FakeVarDb:
+        def cpv_all(self) -> list[_PkgStr]:
+            return [_PkgStr("cat/pkg-1"), _PkgStr("cat/pkg-2")]
+
+    cpv_all = portage_read._build_installed_cpv_all(FakeVarDb())
+    assert cpv_all() == ["cat/pkg-1", "cat/pkg-2"]
+    assert all(type(cpv) is str for cpv in cpv_all())
+
+
+def test_tree_cpvs_unions_every_repository() -> None:
+    """_tree_cpvs is the union of every repository's CPVs — the orphans
+    scope's reference set for "absent from every tree"."""
+
+    class FakePortDb:
+        porttrees = ("repo-main", "repo-overlay")
+
+        def cp_all(self, trees: list[str]) -> list[str]:
+            return ["app-editors/mg"]
+
+        def cp_list(self, cp: str, mytree: str) -> list[str]:
+            return {
+                "repo-main": ["app-editors/mg-20240709"],
+                "repo-overlay": ["app-editors/mg-20260719"],
+            }[mytree]
+
+    assert _tree_cpvs(FakePortDb()) == frozenset(
+        {"app-editors/mg-20240709", "app-editors/mg-20260719"}
+    )
+
+
+def test_search_orphan_packages_wires_the_handles_and_releases_the_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The orphans entry point wires vardb + portdb + the cores under the
+    lock and releases the lock when it returns (design decision 7)."""
+    monkeypatch.setattr(portage_read, "_build_settings", lambda: object())
+    monkeypatch.setattr(portage_read, "_build_vardb", lambda settings: object())
+    monkeypatch.setattr(portage_read, "_build_portdb", lambda settings: object())
+    monkeypatch.setattr(portage_read, "_tree_cpvs", lambda portdb: frozenset({"cat/pkg-1"}))
+    monkeypatch.setattr(
+        portage_read,
+        "_build_installed_cpv_all",
+        lambda vardb: lambda: ["cat/pkg-1", "cat/pkg-2"],
+    )
+    monkeypatch.setattr(
+        portage_read,
+        "_build_vdb_description_reader",
+        lambda vardb: lambda cpv: ["desc"] if cpv == "cat/pkg-2" else None,
+    )
+    monkeypatch.setattr(portage_read, "_build_cpv_split", lambda: fake_split)
+    monkeypatch.setattr(portage_read, "_build_cp_sort_key", lambda: str)
+
+    result = portage_read.search_orphan_packages(re.compile("pkg"))
+
+    assert result.status is SearchStatus.FOUND
+    # cat/pkg-1 is in the tree (not an orphan); cat/pkg-2 is the orphan.
+    assert result.matches == (InstalledSearchMatch(package="cat/pkg", versions=("cat/pkg-2",)),)
+    # The lock is free again — an aborted or completed scan cannot wedge the
+    # server for every other tool.
+    assert portage_read._PORTAGE_LOCK.acquire(blocking=False)
+    portage_read._PORTAGE_LOCK.release()
+
+
+def test_search_installed_packages_wires_the_handles_and_releases_the_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The installed entry point wires vardb + the cores under the lock and
+    releases the lock when it returns (design decision 7)."""
+    monkeypatch.setattr(portage_read, "_build_settings", lambda: object())
+    monkeypatch.setattr(portage_read, "_build_vardb", lambda settings: object())
+    monkeypatch.setattr(
+        portage_read,
+        "_build_installed_cpv_all",
+        lambda vardb: lambda: ["cat/pkg-1", "cat/pkg-2"],
+    )
+    monkeypatch.setattr(
+        portage_read,
+        "_build_vdb_description_reader",
+        lambda vardb: lambda cpv: ["desc"],
+    )
+    monkeypatch.setattr(portage_read, "_build_cpv_split", lambda: fake_split)
+    monkeypatch.setattr(portage_read, "_build_cp_sort_key", lambda: str)
+
+    result = portage_read.search_installed_packages(re.compile("pkg"))
+
+    assert result.status is SearchStatus.FOUND
+    assert result.matches == (
+        InstalledSearchMatch(package="cat/pkg", versions=("cat/pkg-1", "cat/pkg-2")),
+    )
+    assert portage_read._PORTAGE_LOCK.acquire(blocking=False)
+    portage_read._PORTAGE_LOCK.release()

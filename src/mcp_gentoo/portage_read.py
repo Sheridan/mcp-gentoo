@@ -24,7 +24,7 @@ import logging
 import os
 import re
 import threading
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -1852,11 +1852,14 @@ class SearchStatus(StrEnum):
     is a successful empty result (spec: empty is never an error), and a
     pattern that cannot compile never reaches the scan: the handler layer
     shapes ``invalid_pattern`` from the query-conventions grammar, the
-    ``UseFlagStatus`` precedent.
+    ``UseFlagStatus`` precedent. ``invalid_scope`` follows the same
+    precedent: the scope grammar is a request-convention concern the
+    handler owns, so the facade never produces it.
     """
 
     FOUND = "found"
     INVALID_PATTERN = "invalid_pattern"
+    INVALID_SCOPE = "invalid_scope"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1922,11 +1925,58 @@ class SearchResult:
     reason: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class InstalledSearchMatch:
+    """One installed package matching a search — the ``installed`` and
+    ``orphans`` result unit (design decision 5 of ``extend-package-search-to-installed``).
+
+    The vdb attributes no repository to an installed package, so the package
+    is the honest unit; ``versions`` carries what the installed database
+    knows about it.
+
+    Attributes:
+        package: The ``category/package`` atom of the installed package.
+        versions: The reported versions as full CPVs, ordered by Gentoo
+            version semantics, oldest first — every installed version for
+            the ``installed`` scope, exactly the orphan versions for the
+            ``orphans`` scope.
+    """
+
+    package: str
+    versions: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledSearchResult:
+    """The outcome of one installed-database search (``installed`` or
+    ``orphans`` scope).
+
+    ``FOUND`` carries every matching installed package, ordered by package
+    atom, plus the unreadable versions encountered; an empty result is a
+    ``FOUND`` result with a reason (spec: empty is never an error). The
+    unreadable entries reuse :class:`UnreadablePackage` — the installed
+    scope has no repository to carry.
+
+    Attributes:
+        status: What happened.
+        matches: Every matching package, sorted by package atom.
+        unreadable: The versions whose metadata could not be read, sorted
+            by CPV — surfaced, never silently dropped.
+        reason: The explanation for a ``FOUND`` result with no matches;
+            ``None`` when at least one package matched.
+    """
+
+    status: SearchStatus
+    matches: tuple[InstalledSearchMatch, ...]
+    unreadable: tuple[UnreadablePackage, ...]
+    reason: str | None
+
+
 # --- Package search: the scan core ------------------------------------------------
 
 
 def _search_tree(
-    pattern: re.Pattern[str],
+    pattern: re.Pattern[str] | None,
     *,
     porttrees: Sequence[str],
     repo_names: Mapping[str, str],
@@ -1936,7 +1986,8 @@ def _search_tree(
     progress: Callable[[int, int], None] | None = None,
     should_abort: Callable[[], bool] | None = None,
 ) -> SearchResult:
-    """Match one compiled pattern against every repository's copies.
+    """Match one compiled pattern against every repository's copies, or —
+    with ``pattern=None`` — list every repository's copies.
 
     Each configured repository is walked on its own (design decision 2):
     its CPs through ``cp_all``, its versions through ``cp_list``, and each
@@ -1956,6 +2007,10 @@ def _search_tree(
     abort stops the scan and returns the partial result — the pair being
     processed when the abort arrives is not reported, exactly like the
     pairs after it.
+
+    With ``pattern=None`` no description is read (design decision 4 of
+    ``extend-package-search-to-installed``): every pair with at least one
+    version is reported and ``unreadable`` stays empty.
     """
     # Phase 1: enumerate the work list, so the progress total is known
     # before the first metadata read.
@@ -1968,40 +2023,56 @@ def _search_tree(
                 work[(repo_path, cp)] = cpvs
                 total += len(cpvs)
 
-    # Phase 2: read every version's description and evaluate each pair.
     matches: list[SearchMatch] = []
     unreadable: list[SearchUnreadable] = []
-    done = 0
-    aborted = False
-    for (repo_path, cp), cpvs in work.items():
-        if aborted:
-            break
-        repo_name = repo_names.get(repo_path, os.path.basename(repo_path))
-        matched = pattern.search(cp) is not None
-        for cpv in cpvs:
+
+    if pattern is None:
+        # List-all: report every pair with at least one version, no
+        # description reads, so ``unreadable`` stays empty.
+        for repo_path, cp in work:
             if should_abort is not None and should_abort():
-                aborted = True
                 break
-            values = read_description(repo_path, cpv)
-            done += 1
-            if values is None:
-                unreadable.append(
-                    SearchUnreadable(repository=repo_name, cpv=cpv, reason=_UNREADABLE_REASON)
-                )
-            elif not matched and pattern.search(values[0]):
-                matched = True
-            if progress is not None and done % _PROGRESS_EVERY == 0:
-                progress(done, total)
-        if matched and not aborted:
+            repo_name = repo_names.get(repo_path, os.path.basename(repo_path))
             matches.append(SearchMatch(repository=repo_name, package=cp))
-    if progress is not None:
-        progress(total, total)
+        if progress is not None:
+            progress(len(work), len(work))
+    else:
+        # Phase 2: read every version's description and evaluate each pair.
+        done = 0
+        aborted = False
+        for (repo_path, cp), cpvs in work.items():
+            if aborted:
+                break
+            repo_name = repo_names.get(repo_path, os.path.basename(repo_path))
+            matched = pattern.search(cp) is not None
+            for cpv in cpvs:
+                if should_abort is not None and should_abort():
+                    aborted = True
+                    break
+                values = read_description(repo_path, cpv)
+                done += 1
+                if values is None:
+                    unreadable.append(
+                        SearchUnreadable(repository=repo_name, cpv=cpv, reason=_UNREADABLE_REASON)
+                    )
+                elif not matched and pattern.search(values[0]):
+                    matched = True
+                if progress is not None and done % _PROGRESS_EVERY == 0:
+                    progress(done, total)
+            if matched and not aborted:
+                matches.append(SearchMatch(repository=repo_name, package=cp))
+        if progress is not None:
+            progress(total, total)
+
     reason = None
     if not matches:
-        reason = (
-            "no package atom and no version description in the configured "
-            f"repositories matches {pattern.pattern!r}"
-        )
+        if pattern is None:
+            reason = "the configured repositories carry no packages"
+        else:
+            reason = (
+                "no package atom and no version description in the configured "
+                f"repositories matches {pattern.pattern!r}"
+            )
     return SearchResult(
         status=SearchStatus.FOUND,
         matches=tuple(sorted(matches, key=lambda match: (match.package, match.repository))),
@@ -2010,16 +2081,182 @@ def _search_tree(
     )
 
 
+# --- Installed/orphans search: the scan core -------------------------------------------
+
+
+def _scan_vdb_packages(
+    pattern: re.Pattern[str] | None,
+    *,
+    candidate_cpvs: Sequence[str],
+    read_description: Callable[[str], list[str] | None],
+    split_cpv: Callable[[str], tuple[str, str]],
+    cpv_sort_key: Any,
+    no_match_reason: str,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> InstalledSearchResult:
+    """Group candidate installed CPVs by package and match them.
+
+    Shared by the ``installed`` and ``orphans`` scopes (design decisions 3
+    and 5 of ``extend-package-search-to-installed``): the candidate CPVs
+    differ — every installed version vs. only the orphan versions — but the
+    grouping and the matching are identical. A package matches when the
+    pattern hits its atom ``category/package`` or the ``DESCRIPTION`` of any
+    of its candidate versions; a version whose metadata cannot be read
+    becomes an ``unreadable`` entry, never a silently dropped one, and a name
+    match never depends on readable metadata.
+
+    With ``pattern=None`` (list-all) no description is read: every candidate
+    package is reported and ``unreadable`` stays empty. ``progress`` and
+    ``should_abort`` are polled every ``_PROGRESS_EVERY`` version reads; an
+    abort stops the scan and returns the partial result — the package being
+    processed when the abort arrives is not reported.
+    """
+    by_package: dict[str, list[str]] = {}
+    for cpv in candidate_cpvs:
+        package, _version = split_cpv(cpv)
+        by_package.setdefault(package, []).append(cpv)
+    total = len(candidate_cpvs)
+
+    matches: list[InstalledSearchMatch] = []
+    unreadable: list[UnreadablePackage] = []
+
+    if pattern is None:
+        # List-all: report every package, no description reads.
+        for package in sorted(by_package):
+            if should_abort is not None and should_abort():
+                break
+            versions = tuple(sorted(by_package[package], key=cpv_sort_key))
+            matches.append(InstalledSearchMatch(package=package, versions=versions))
+        if progress is not None:
+            progress(total, total)
+    else:
+        done = 0
+        aborted = False
+        for package in sorted(by_package):
+            if aborted:
+                break
+            versions = tuple(sorted(by_package[package], key=cpv_sort_key))
+            matched = pattern.search(package) is not None
+            for cpv in versions:
+                if should_abort is not None and should_abort():
+                    aborted = True
+                    break
+                values = read_description(cpv)
+                done += 1
+                if values is None:
+                    unreadable.append(UnreadablePackage(cpv=cpv, reason=_UNREADABLE_REASON))
+                elif not matched and pattern.search(values[0]):
+                    matched = True
+                if progress is not None and done % _PROGRESS_EVERY == 0:
+                    progress(done, total)
+            if matched and not aborted:
+                matches.append(InstalledSearchMatch(package=package, versions=versions))
+        if progress is not None:
+            progress(total, total)
+
+    reason = None
+    if not matches:
+        reason = no_match_reason
+    return InstalledSearchResult(
+        status=SearchStatus.FOUND,
+        matches=tuple(matches),
+        unreadable=tuple(sorted(unreadable, key=lambda entry: entry.cpv)),
+        reason=reason,
+    )
+
+
+def _search_vdb(
+    pattern: re.Pattern[str] | None,
+    *,
+    cpv_all: Callable[[], Sequence[str]],
+    read_description: Callable[[str], list[str] | None],
+    split_cpv: Callable[[str], tuple[str, str]],
+    cpv_sort_key: Any,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> InstalledSearchResult:
+    """The ``installed`` scope: match or list every installed package.
+
+    The candidates are every CPV the installed database carries; a package's
+    reported versions are all of its installed versions. The vdb is the
+    authoritative record of what the system carries, so orphan packages
+    (present in no tree) are reported here just like any other.
+    """
+    candidate = [str(cpv) for cpv in cpv_all()]
+    if pattern is None:
+        no_match_reason = "the installed database carries no packages"
+    else:
+        no_match_reason = (
+            "no installed package atom and no installed version description "
+            f"matches {pattern.pattern!r}"
+        )
+    return _scan_vdb_packages(
+        pattern,
+        candidate_cpvs=candidate,
+        read_description=read_description,
+        split_cpv=split_cpv,
+        cpv_sort_key=cpv_sort_key,
+        no_match_reason=no_match_reason,
+        progress=progress,
+        should_abort=should_abort,
+    )
+
+
+def _search_orphans(
+    pattern: re.Pattern[str] | None,
+    *,
+    cpv_all: Callable[[], Sequence[str]],
+    tree_cpvs: Container[str],
+    read_description: Callable[[str], list[str] | None],
+    split_cpv: Callable[[str], tuple[str, str]],
+    cpv_sort_key: Any,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> InstalledSearchResult:
+    """The ``orphans`` scope: match or list installed versions absent from
+    every configured tree.
+
+    The candidates are the installed CPVs minus the union of every
+    repository's CPVs; a package is reported only when it has at least one
+    orphan version, and its reported versions are exactly those orphan
+    versions (design decision 3). Version-level granularity is the point: a
+    package that is in a tree but carries an orphan version is an orphan,
+    while a package whose every installed version is in a tree is not.
+    """
+    candidate = [str(cpv) for cpv in cpv_all() if str(cpv) not in tree_cpvs]
+    if pattern is None:
+        no_match_reason = "no installed package has a version absent from any configured tree"
+    else:
+        no_match_reason = (
+            f"no orphan package atom and no orphan version description matches {pattern.pattern!r}"
+        )
+    return _scan_vdb_packages(
+        pattern,
+        candidate_cpvs=candidate,
+        read_description=read_description,
+        split_cpv=split_cpv,
+        cpv_sort_key=cpv_sort_key,
+        no_match_reason=no_match_reason,
+        progress=progress,
+        should_abort=should_abort,
+    )
+
+
 # --- Package search: the public entry point ------------------------------------------
 
 
 def search_packages(
-    pattern: re.Pattern[str],
+    pattern: re.Pattern[str] | None,
     *,
     progress: Callable[[int, int], None] | None = None,
     should_abort: Callable[[], bool] | None = None,
 ) -> SearchResult:
     """Match one compiled pattern against the tree's package atoms and descriptions.
+
+    With ``pattern=None`` the tree is listed instead: every (repository,
+    package) pair is reported and no description is read (design decision 4
+    of ``extend-package-search-to-installed``).
 
     Each configured repository is walked on its own and every
     (repository, package) pair is evaluated independently (design decision
@@ -2031,10 +2268,10 @@ def search_packages(
     lock is held when it returns.
 
     Args:
-        pattern: A compiled search pattern; the caller validated it — the
-            handler layer shapes ``invalid_pattern`` from the
-            query-conventions grammar, so a pattern that cannot compile
-            never reaches the scan.
+        pattern: A compiled search pattern, or ``None`` to list every pair;
+            the caller validated it — the handler layer shapes
+            ``invalid_pattern`` from the query-conventions grammar, so a
+            pattern that cannot compile never reaches the scan.
         progress: Called periodically as ``(done, total)`` while the tree
             scan runs; ``total`` counts the (repository, version) pairs to
             read.
@@ -2068,6 +2305,121 @@ def search_packages(
         )
     logger.debug(
         "searched the tree: %s matches, %s unreadable",
+        len(result.matches),
+        len(result.unreadable),
+    )
+    return result
+
+
+def search_installed_packages(
+    pattern: re.Pattern[str] | None,
+    *,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> InstalledSearchResult:
+    """Match or list every installed package (the ``installed`` scope).
+
+    The installed database (``vardb``) is the authoritative record of what
+    the system carries, so this reads it directly rather than filtering the
+    tree: orphan packages — installed but present in no configured tree —
+    are reported just like any other (design decision 3 of
+    ``extend-package-search-to-installed``). Each entry carries the package
+    atom and its installed versions; no repository, because the vdb
+    attributes none. With ``pattern=None`` every installed package is listed
+    and no description is read. The call is read only: no package state
+    changes and no database lock is held when it returns.
+
+    Args:
+        pattern: A compiled search pattern, or ``None`` to list every
+            installed package; the caller validated it.
+        progress: Called periodically as ``(done, total)`` while the scan
+            runs; ``total`` counts the installed versions to read.
+        should_abort: Polled periodically; when it returns true the scan
+            stops early and the partial result is returned.
+
+    Returns:
+        The :class:`InstalledSearchResult`.
+
+    Raises:
+        Exception: A failure inside Portage itself propagates unchanged.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK`:
+        Portage's lazy global state is not thread-safe (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        vardb = _build_vardb(settings)
+        result = _search_vdb(
+            pattern,
+            cpv_all=_build_installed_cpv_all(vardb),
+            read_description=_build_vdb_description_reader(vardb),
+            split_cpv=_build_cpv_split(),
+            cpv_sort_key=_build_cp_sort_key(),
+            progress=progress,
+            should_abort=should_abort,
+        )
+    logger.debug(
+        "searched installed: %s matches, %s unreadable",
+        len(result.matches),
+        len(result.unreadable),
+    )
+    return result
+
+
+def search_orphan_packages(
+    pattern: re.Pattern[str] | None,
+    *,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> InstalledSearchResult:
+    """Match or list installed versions absent from every tree (the ``orphans`` scope).
+
+    This cross-references the installed database against the union of every
+    configured repository's CPVs and reports an installed package only when
+    it has at least one version absent from all of them; the reported
+    versions are exactly those orphan versions (design decision 3 of
+    ``extend-package-search-to-installed``). With ``pattern=None`` every
+    orphan package is listed and no description is read. The call is read
+    only: no package state changes and no database lock is held when it
+    returns.
+
+    Args:
+        pattern: A compiled search pattern, or ``None`` to list every orphan
+            package; the caller validated it.
+        progress: Called periodically as ``(done, total)`` while the scan
+            runs; ``total`` counts the orphan versions to read.
+        should_abort: Polled periodically; when it returns true the scan
+            stops early and the partial result is returned.
+
+    Returns:
+        The :class:`InstalledSearchResult`.
+
+    Raises:
+        Exception: A failure inside Portage itself propagates unchanged.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK`:
+        Portage's lazy global state is not thread-safe (trap 7). The
+        tree-CPV reference set is enumerated under the same lock.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        vardb = _build_vardb(settings)
+        portdb = _build_portdb(settings)
+        tree_cpvs = _tree_cpvs(portdb)
+        result = _search_orphans(
+            pattern,
+            cpv_all=_build_installed_cpv_all(vardb),
+            tree_cpvs=tree_cpvs,
+            read_description=_build_vdb_description_reader(vardb),
+            split_cpv=_build_cpv_split(),
+            cpv_sort_key=_build_cp_sort_key(),
+            progress=progress,
+            should_abort=should_abort,
+        )
+    logger.debug(
+        "searched orphans: %s matches, %s unreadable",
         len(result.matches),
         len(result.unreadable),
     )
@@ -2130,3 +2482,55 @@ def _build_description_reader(portdb: Any) -> Callable[[str, str], list[str] | N
             return None
 
     return read_description
+
+
+def _build_installed_cpv_all(vardb: Any) -> Callable[[], Sequence[str]]:
+    """Bind the installed-CPV enumeration to this call's vardb.
+
+    ``vardb.cpv_all()`` lists every ``category/package-version`` the installed
+    database carries — the authoritative record of what the system holds. The
+    entries are coerced to plain ``str`` (the vdb may hand back ``_pkg_str``).
+    """
+
+    def cpv_all() -> Sequence[str]:
+        return [str(cpv) for cpv in vardb.cpv_all()]
+
+    return cpv_all
+
+
+def _build_vdb_description_reader(vardb: Any) -> Callable[[str], list[str] | None]:
+    """Bind the per-CPV DESCRIPTION reader for the vdb, fault-tolerantly.
+
+    ``vardb.aux_get`` raises a bare ``KeyError`` for a CPV the installed
+    database does not carry (verified on the target host); ``PortageKeyError``
+    and ``CorruptionKeyError`` are both ``KeyError`` subclasses, so one
+    ``except KeyError`` covers every failure mode and the version becomes an
+    ``unreadable`` entry instead of failing the scan (design decision 2 of
+    ``extend-package-search-to-installed``). The scan enumerates from
+    ``cpv_all()``, so this path is defensive.
+    """
+
+    def read_description(cpv: str) -> list[str] | None:
+        try:
+            return list(vardb.aux_get(cpv, ("DESCRIPTION",)))
+        except KeyError:
+            return None
+
+    return read_description
+
+
+def _tree_cpvs(portdb: Any) -> frozenset[str]:
+    """The union of every configured repository's CPVs.
+
+    This is the orphans scope's reference set: an installed CPV absent from
+    it is an orphan version. The enumeration mirrors the tree search —
+    ``cp_all(trees=[repo])`` per repository, ``cp_list(cp, mytree=repo)`` for
+    its versions — so "absent from every tree" means exactly what the tree
+    search would report. Entries are coerced to plain ``str``.
+    """
+    tree: set[str] = set()
+    for repo in portdb.porttrees:
+        for cp in portdb.cp_all(trees=[repo]):
+            for cpv in portdb.cp_list(cp, mytree=repo):
+                tree.add(str(cpv))
+    return frozenset(tree)

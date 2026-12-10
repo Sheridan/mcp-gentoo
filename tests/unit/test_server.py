@@ -131,16 +131,23 @@ def test_build_server_registers_every_tool() -> None:
     ]
 
 
-def test_the_search_tool_schema_requires_a_pattern_and_hides_the_context() -> None:
-    """``pattern`` is the tool's required input; ``offset``/``limit`` carry
-    their defaults; the injected ``Context`` never surfaces in the schema
-    (add-package-search task 2.3, SDK 2.3.0 context injection)."""
+def test_the_search_tool_schema_has_optional_pattern_and_scope_and_hides_context() -> None:
+    """``pattern`` is optional now (omitted lists the scope) and ``scope``
+    selects tree/installed/orphans; ``offset``/``limit`` carry their defaults;
+    the injected ``Context`` never surfaces in the schema (add-package-search
+    task 2.3, extend-package-search-to-installed task 3.2, SDK 2.3.0 context
+    injection). Every parameter has a default, so nothing is required."""
     server = build_server(CONFIG)
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
 
     search = tools["search_packages"]
-    assert sorted(search.input_schema["properties"]) == ["limit", "offset", "pattern"]
-    assert search.input_schema.get("required", []) == ["pattern"]
+    assert sorted(search.input_schema["properties"]) == [
+        "limit",
+        "offset",
+        "pattern",
+        "scope",
+    ]
+    assert search.input_schema.get("required", []) == []
 
 
 def test_the_use_flag_tool_schemas_hide_the_injected_context() -> None:

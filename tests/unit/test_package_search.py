@@ -19,7 +19,15 @@ import anyio
 import pytest
 
 from mcp_gentoo import package_search, portage_read
-from mcp_gentoo.portage_read import SearchMatch, SearchResult, SearchStatus, SearchUnreadable
+from mcp_gentoo.portage_read import (
+    InstalledSearchMatch,
+    InstalledSearchResult,
+    SearchMatch,
+    SearchResult,
+    SearchStatus,
+    SearchUnreadable,
+    UnreadablePackage,
+)
 
 
 class FakeContext:
@@ -55,6 +63,27 @@ def search_result(
     }
     fields.update(overrides)
     return SearchResult(**fields)
+
+
+def installed_match(
+    package: str = "app-editors/mg", versions: tuple[str, ...] = ("app-editors/mg-1",)
+) -> InstalledSearchMatch:
+    return InstalledSearchMatch(package=package, versions=versions)
+
+
+def installed_search_result(
+    matches: tuple[InstalledSearchMatch, ...] = (),
+    unreadable: tuple[UnreadablePackage, ...] = (),
+    **overrides: Any,
+) -> InstalledSearchResult:
+    fields: dict[str, Any] = {
+        "status": SearchStatus.FOUND,
+        "matches": matches,
+        "unreadable": unreadable,
+        "reason": None,
+    }
+    fields.update(overrides)
+    return InstalledSearchResult(**fields)
 
 
 # --- task 2.2: shape and delegation ------------------------------------------------
@@ -135,10 +164,12 @@ def test_search_invalid_pattern_never_scans(
 
     assert result["status"] == "invalid_pattern"
     assert "regular expression" in result["reason"]
-    # Every key of the tool's shape is present, pagination echoed back.
+    # Every key of the tool's shape is present, pagination echoed back, and
+    # the (valid) scope echoed alongside the pattern.
     assert set(result) == {
         "status",
         "pattern",
+        "scope",
         "reason",
         "packages",
         "unreadable",
@@ -146,6 +177,7 @@ def test_search_invalid_pattern_never_scans(
         "offset",
         "limit",
     }
+    assert result["scope"] == "tree"
     assert result["packages"] == []
     assert result["unreadable"] == []
     assert result["total"] == 0
@@ -183,3 +215,177 @@ def test_search_pattern_matching_nothing_is_success(
     assert result["packages"] == []
     assert result["total"] == 0
     assert result["reason"]
+
+
+# --- extend-package-search-to-installed task 3.1: scope validation -------------------
+
+
+def test_search_invalid_scope_reports_the_valid_scopes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unrecognized scope yields ``invalid_scope`` with a reason and the
+    ``valid_scopes`` list — and no facade call runs (spec)."""
+    monkeypatch.setattr(portage_read, "search_packages", never_scan)
+    monkeypatch.setattr(portage_read, "search_installed_packages", never_scan)
+    monkeypatch.setattr(portage_read, "search_orphan_packages", never_scan)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("mg", scope="bogus", ctx=FakeContext())
+    )
+
+    assert result["status"] == "invalid_scope"
+    assert "scope" in result["reason"]
+    assert result["valid_scopes"] == ["tree", "installed", "orphans"]
+    assert result["scope"] == "bogus"
+    assert result["packages"] == []
+    assert result["unreadable"] == []
+    assert result["total"] == 0
+
+
+def test_search_invalid_scope_carries_every_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``invalid_scope`` response carries every key of the tool's shape
+    plus ``valid_scopes``, with pagination and the requested pattern echoed."""
+    monkeypatch.setattr(portage_read, "search_packages", never_scan)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages(
+            "mg", scope="nope", offset=2, limit=9, ctx=FakeContext()
+        )
+    )
+
+    assert set(result) == {
+        "status",
+        "pattern",
+        "scope",
+        "reason",
+        "valid_scopes",
+        "packages",
+        "unreadable",
+        "total",
+        "offset",
+        "limit",
+    }
+    assert result["pattern"] == "mg"
+    assert result["offset"] == 2
+    assert result["limit"] == 9
+
+
+# --- extend-package-search-to-installed task 3.2: the optional pattern ---------------
+
+
+def test_search_omitted_pattern_lists_every_package(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pattern omitted → the facade receives ``None`` and lists every package
+    (design decision 4); the response echoes ``pattern`` null."""
+    captured: dict[str, Any] = {}
+
+    def fake_search(pattern: Any, **kwargs: Any) -> SearchResult:
+        captured["pattern"] = pattern
+        return search_result(matches=(match("gentoo", "aaa/one"),))
+
+    monkeypatch.setattr(portage_read, "search_packages", fake_search)
+
+    result = anyio.run(lambda: package_search.handle_search_packages(ctx=FakeContext()))
+
+    assert captured["pattern"] is None
+    assert result["pattern"] is None
+    assert result["scope"] == "tree"
+    assert result["status"] == "found"
+    assert result["packages"] == [{"repository": "gentoo", "package": "aaa/one"}]
+
+
+# --- extend-package-search-to-installed task 3.3: dispatch and shaping ---------------
+
+
+def test_search_installed_scope_dispatches_and_shapes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """scope=installed dispatches to ``search_installed_packages`` and shapes
+    ``{package, versions}`` entries, ``{cpv, reason}`` unreadable, and a
+    ``scope`` echo (spec)."""
+    captured: dict[str, Any] = {}
+
+    def fake_installed(pattern: Any, **kwargs: Any) -> InstalledSearchResult:
+        captured["pattern"] = pattern.pattern if pattern is not None else None
+        kwargs["progress"](1, 1)
+        return installed_search_result(
+            matches=(installed_match("app-editors/mg", ("app-editors/mg-1", "app-editors/mg-2")),),
+            unreadable=(UnreadablePackage(cpv="cat/pkg-9", reason="broken"),),
+        )
+
+    monkeypatch.setattr(portage_read, "search_installed_packages", fake_installed)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("mg", scope="installed", ctx=FakeContext())
+    )
+
+    assert captured["pattern"] == "mg"
+    assert result["status"] == "found"
+    assert result["scope"] == "installed"
+    assert result["pattern"] == "mg"
+    assert result["packages"] == [
+        {"package": "app-editors/mg", "versions": ["app-editors/mg-1", "app-editors/mg-2"]}
+    ]
+    assert result["unreadable"] == [{"cpv": "cat/pkg-9", "reason": "broken"}]
+    assert result["total"] == 1
+
+
+def test_search_orphans_scope_dispatches_and_shapes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """scope=orphans dispatches to ``search_orphan_packages`` and shapes the
+    same ``{package, versions}`` entry (spec)."""
+
+    def fake_orphans(pattern: Any, **kwargs: Any) -> InstalledSearchResult:
+        return installed_search_result(
+            matches=(installed_match("dev-libs/libev", ("dev-libs/libev-4.33",)),)
+        )
+
+    monkeypatch.setattr(portage_read, "search_orphan_packages", fake_orphans)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("libev", scope="orphans", ctx=FakeContext())
+    )
+
+    assert result["scope"] == "orphans"
+    assert result["packages"] == [
+        {"package": "dev-libs/libev", "versions": ["dev-libs/libev-4.33"]}
+    ]
+
+
+def test_search_installed_scope_paginates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The installed scope paginates: offset/limit slice the entries and
+    total counts every match (query-conventions)."""
+    entries = tuple(installed_match(package=f"cat/pkg-{i:04d}") for i in range(5))
+    monkeypatch.setattr(
+        portage_read,
+        "search_installed_packages",
+        lambda pattern, **kwargs: installed_search_result(matches=entries),
+    )
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages(
+            scope="installed", offset=1, limit=2, ctx=FakeContext()
+        )
+    )
+
+    assert result["total"] == 5
+    assert [entry["package"] for entry in result["packages"]] == ["cat/pkg-0001", "cat/pkg-0002"]
+
+
+def test_search_tree_response_echoes_the_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tree response carries the added ``scope`` key echoing ``tree`` —
+    the only shape change to the existing tree response."""
+    monkeypatch.setattr(
+        portage_read,
+        "search_packages",
+        lambda pattern, **kwargs: search_result(matches=(match(),)),
+    )
+
+    result = anyio.run(lambda: package_search.handle_search_packages("mg", ctx=FakeContext()))
+
+    assert result["scope"] == "tree"
+    assert result["packages"] == [{"repository": "gentoo", "package": "app-editors/mg"}]

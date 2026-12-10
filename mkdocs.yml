@@ -1,7 +1,9 @@
 site_name: mcp-gentoo
 site_description: MCP server for Gentoo package management
 docs_dir: docs
-site_dir: site
+# Build output lives under trash/ (design 8: caches and scratch go there, and
+# `make clean` empties it) rather than a root-level site/.
+site_dir: trash/site
 
 theme:
   name: mkdocs

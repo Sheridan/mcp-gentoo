@@ -18,6 +18,9 @@ dist/
 .pytest_cache/
 
 # --- Documentation build output ----------------------------------------------
+# `make doc` builds into trash/site (mkdocs.yml site_dir), which /trash/ below
+# already ignores; /site/ stays as defense in depth for a stray root-level
+# `mkdocs build` run.
 /site/
 
 # --- Scratch directory: never committed (design 8) ---------------------------

@@ -12,18 +12,22 @@ set appearing in ``list_sets`` — lives in ``tests/integration``.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from mcp_gentoo import portage_sets
+from mcp_gentoo import portage_read, portage_sets
+from mcp_gentoo.portage_read import SearchMatch, SearchResult, SearchStatus
 from mcp_gentoo.portage_sets import (
     GetSetStatus,
     RejectionReason,
     SetEntry,
     SetKind,
+    SetMember,
     SetMutationResult,
+    SetSearchStatus,
     SetStatus,
     _apply_atoms,
     _assemble_set_entries,
@@ -79,10 +83,14 @@ def install_registry(monkeypatch: pytest.MonkeyPatch, sets: dict[str, Any]) -> N
 class FakeAtom:
     """Stands in for ``portage.dep.Atom``: stringifies but does **not** order
     (no ``__lt__``), so a ``get_set`` that sorted the raw objects would raise
-    ``TypeError`` — the adapter stringifies first (design decision 10)."""
+    ``TypeError`` — the adapter stringifies first (design decision 10).
+    ``cp`` stands in for the Atom's bare ``category/package`` property — the
+    set-scoped search normalizes members through it (design decision 4 of
+    ``extend-package-search-to-sets``)."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, cp: str | None = None) -> None:
         self._text = text
+        self.cp = cp
 
     def __str__(self) -> str:
         return self._text
@@ -500,3 +508,151 @@ def test_get_set_reports_a_missing_set(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.set == "ghost"
     assert result.kind is None
     assert "ghost" in (result.reason or "")
+
+
+# --- extend-package-search-to-sets: member resolution and the set-scoped search -----
+
+
+def test_resolve_set_members_normalizes_operator_forms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Operator-form members normalize through ``Atom.cp`` to their bare
+    ``category/package`` (design decision 4): the atom stays as written,
+    the CP is bare, and the order is deterministic by ``(cp, atom)``."""
+    install_membership_registry(
+        monkeypatch,
+        {"world": FakeSet("world")},
+        [
+            FakeAtom(">=sys-apps/baselayout-2", cp="sys-apps/baselayout"),
+            FakeAtom("app-editors/mg", cp="app-editors/mg"),
+            FakeAtom(">=app-editors/mg-1.0", cp="app-editors/mg"),
+        ],
+    )
+    members = portage_sets.resolve_set_members("world")
+    # Sorted by (cp, atom); ASCII puts '>' (62) before letters, so the
+    # operator form of a CP precedes its plain atom.
+    assert members == (
+        SetMember(atom=">=app-editors/mg-1.0", cp="app-editors/mg"),
+        SetMember(atom="app-editors/mg", cp="app-editors/mg"),
+        SetMember(atom=">=sys-apps/baselayout-2", cp="sys-apps/baselayout"),
+    )
+
+
+def test_resolve_set_members_reports_a_missing_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A name the registry does not carry resolves to ``None`` — the handler
+    shapes ``set_not_found`` from it (design decision 6)."""
+    install_membership_registry(monkeypatch, {"world": FakeSet("world")}, [])
+    assert portage_sets.resolve_set_members("nosuchset") is None
+
+
+def test_select_absent_members_honours_the_pattern() -> None:
+    """The pure selection rules (design decision 5): absent = member CP not
+    in the tree's enumeration; with a pattern only the matching absent
+    members are selected; without one every absent member is; the order is
+    ``(cp, atom)`` and two atoms sharing a CP are both kept — the entries
+    are honest about the set's content."""
+    members = (
+        SetMember(atom="zzz/none", cp="zzz/none"),
+        SetMember(atom="cat/pkg", cp="cat/pkg"),
+        SetMember(atom=">=aaa/miss-2.0", cp="aaa/miss"),
+        SetMember(atom="aaa/miss", cp="aaa/miss"),
+    )
+    tree_cps = frozenset({"cat/pkg"})
+
+    # No pattern (list-all): every absent member, both atoms of aaa/miss.
+    assert portage_sets._select_absent_members(members, tree_cps, None) == (
+        SetMember(atom=">=aaa/miss-2.0", cp="aaa/miss"),
+        SetMember(atom="aaa/miss", cp="aaa/miss"),
+        SetMember(atom="zzz/none", cp="zzz/none"),
+    )
+    # With a pattern: only the absent members whose CP matches.
+    assert portage_sets._select_absent_members(members, tree_cps, re.compile("zzz")) == (
+        SetMember(atom="zzz/none", cp="zzz/none"),
+    )
+    # A pattern matching no absent CP selects nothing.
+    assert portage_sets._select_absent_members(members, tree_cps, re.compile("nope")) == ()
+
+
+def test_search_packages_in_set_composes_resolution_and_scan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The composition (design decisions 2 and 3): resolve the members, run
+    the membership-filtered tree scan with the members' bare CPs, compute
+    the absent members, and pass the scan's matches through. The pattern is
+    omitted so the absent selection is unpinned by pattern-narrowing — the
+    pure selection rules live in their own test."""
+    install_membership_registry(
+        monkeypatch,
+        {"world": FakeSet("world")},
+        [
+            FakeAtom("app-editors/mg", cp="app-editors/mg"),
+            FakeAtom("dev-portage/ghost", cp="dev-portage/ghost"),
+        ],
+    )
+    captured: dict[str, Any] = {}
+
+    def fake_search(pattern: Any, **kwargs: Any) -> SearchResult:
+        captured["pattern"] = pattern
+        captured["member_filter"] = kwargs["member_filter"]
+        return SearchResult(
+            status=SearchStatus.FOUND,
+            matches=(SearchMatch(repository="gentoo", package="app-editors/mg"),),
+            unreadable=(),
+            reason=None,
+            tree_cps=frozenset({"app-editors/mg", "net-misc/ipcalc-ng"}),
+        )
+
+    monkeypatch.setattr(portage_read, "search_packages", fake_search)
+    result = portage_sets.search_packages_in_set(None, "world")
+
+    assert captured["pattern"] is None
+    assert captured["member_filter"] == frozenset({"app-editors/mg", "dev-portage/ghost"})
+    assert result.status is SetSearchStatus.FOUND
+    assert result.matches == (SearchMatch(repository="gentoo", package="app-editors/mg"),)
+    assert result.absent == (SetMember(atom="dev-portage/ghost", cp="dev-portage/ghost"),)
+    assert result.reason is None
+
+
+def test_search_packages_in_set_reports_a_vanished_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The defensive path (design decision 6): a set deleted after the
+    handler's existence check comes back ``set_not_found`` and the scan
+    never runs."""
+    install_membership_registry(monkeypatch, {}, [])
+
+    def never_scan(_pattern: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("the scan must not run for a missing set")
+
+    monkeypatch.setattr(portage_read, "search_packages", never_scan)
+    result = portage_sets.search_packages_in_set(None, "world")
+    assert result.status is SetSearchStatus.SET_NOT_FOUND
+    assert result.matches == ()
+    assert result.absent == ()
+    assert result.reason is None
+
+
+def test_search_packages_in_set_replaces_the_no_match_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The tree scan's generic no-match reason is replaced with set-aware
+    wording: the reason must answer the query that was asked."""
+    install_membership_registry(
+        monkeypatch,
+        {"world": FakeSet("world")},
+        [FakeAtom("app-editors/mg", cp="app-editors/mg")],
+    )
+
+    def fake_search(_pattern: Any, **_kwargs: Any) -> SearchResult:
+        return SearchResult(
+            status=SearchStatus.FOUND,
+            matches=(),
+            unreadable=(),
+            reason="generic tree wording",
+            tree_cps=frozenset({"app-editors/mg"}),
+        )
+
+    monkeypatch.setattr(portage_read, "search_packages", fake_search)
+    result = portage_sets.search_packages_in_set(re.compile("zzz"), "world")
+    assert result.reason is not None
+    assert "@world" in result.reason
+    assert "zzz" in result.reason
+    assert "generic" not in result.reason

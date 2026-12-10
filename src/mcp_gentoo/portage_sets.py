@@ -28,19 +28,29 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import re
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from mcp_gentoo import portage_read
+
 # The lock and the lock-free atom validator are portage_read's: the set
 # tools serialize on the same lock every other Portage call holds (trap 7),
 # and the atom grammar is reused, not reimplemented, so input atoms and file
 # lines are judged by exactly one definition (query-conventions). Both are
 # private to the read adapter; the cross-module reuse is the design's (see
-# design decision 4 and 2 of this change).
-from mcp_gentoo.portage_read import _PORTAGE_LOCK, _build_atom_validator
+# design decision 4 and 2 of this change). The set-scoped search composes
+# the same way: resolution lives here, the filtered tree scan is
+# portage_read's (design decision 3 of extend-package-search-to-sets).
+from mcp_gentoo.portage_read import (
+    _PORTAGE_LOCK,
+    SearchMatch,
+    SearchUnreadable,
+    _build_atom_validator,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -406,6 +416,228 @@ def get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> SetMember
         total=total,
         offset=offset,
         limit=limit,
+    )
+
+
+# --- The read side: the set-scoped search --------------------------------------------
+
+
+class SetSearchStatus(StrEnum):
+    """The outcome of one set-scoped search.
+
+    ``found`` carries the scan result. ``set_not_found`` is the defensive
+    path for a set that disappears between the handler's existence check
+    and this module's resolution — the handler shapes the same status it
+    produces for its own pre-scan check (design decision 6 of
+    ``extend-package-search-to-sets``).
+    """
+
+    FOUND = "found"
+    SET_NOT_FOUND = "set_not_found"
+
+
+@dataclass(frozen=True, slots=True)
+class SetMember:
+    """One resolved member of a package set.
+
+    Attributes:
+        atom: The member as the set writes it, stringified — an operator
+            form keeps its operator, so the ``not_in_tree`` accounting is
+            honest about the set's content.
+        cp: The bare ``category/package`` the member names — Portage's own
+            ``Atom.cp``, with operator, version, slot, and USE suffixes
+            removed (design decision 4 of ``extend-package-search-to-sets``).
+            Tree membership is tested by this.
+    """
+
+    atom: str
+    cp: str
+
+
+@dataclass(frozen=True, slots=True)
+class SetSearchResult:
+    """The outcome of one set-scoped search (the ``@set`` scope).
+
+    Attributes:
+        status: What happened.
+        matches: The matching ``(repository, package)`` pairs, sorted by
+            (package, repository) — the tree scan's deterministic order.
+        unreadable: The members' versions whose metadata could not be read,
+            sorted by (cpv, repository) — surfaced, never silently dropped.
+        absent: The set members the configured trees do not carry, sorted
+            by (cp, atom) — the ``not_in_tree`` accounting.
+        reason: The explanation for a ``FOUND`` result with no matches;
+            ``None`` when at least one pair matched. ``None`` for
+            ``SET_NOT_FOUND`` — the handler owns that status's wording.
+    """
+
+    status: SetSearchStatus
+    matches: tuple[SearchMatch, ...]
+    unreadable: tuple[SearchUnreadable, ...]
+    absent: tuple[SetMember, ...]
+    reason: str | None
+
+
+def set_exists(name: str) -> bool:
+    """Whether the host's set registry carries a set named *name*.
+
+    The cheap existence half of the set scope (design decision 6 of
+    ``extend-package-search-to-sets``): the registry is built per call — set
+    construction is cheap and the expensive parts of set loading are lazy
+    (ADR 0008's rationale) — while the full member resolution lives in
+    :func:`resolve_set_members` and runs inside the scan thread. Read only:
+    no set is created, modified, or deleted, and no lock is held when the
+    call returns.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        registry = _build_set_registry()
+    _log_registry_errors(registry)
+    return name in registry.sets
+
+
+def resolve_set_members(name: str) -> tuple[SetMember, ...] | None:
+    """Resolve *name*'s members to ``(atom as written, bare CP)`` pairs.
+
+    Membership is the set's **resolved** members — references to other sets
+    expanded — through Portage's own ``SetConfig.getSetAtoms``, the same
+    resolution ``get_set`` reports. Each member's bare ``category/package``
+    comes from the ``Atom`` object's ``cp`` — Portage's parser, never string
+    parsing (design decision 4 of ``extend-package-search-to-sets``) — so
+    an operator form like ``>=sys-apps/baselayout-2`` names
+    ``sys-apps/baselayout``.
+
+    Args:
+        name: The set name, without any ``@`` prefix.
+
+    Returns:
+        The members sorted by ``(cp, atom)`` for a deterministic order, or
+        ``None`` when no set of that name exists on the host.
+
+    Raises:
+        Exception: A failure inside Portage — including a set whose load
+            fails — propagates unchanged rather than becoming a status.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
+        Resolving reference-bearing sets walks profile data, so a call can
+        take a moment; membership is re-read per call (ADR 0008, no caching).
+    """
+    with _PORTAGE_LOCK:
+        registry = _build_set_registry()
+        _log_registry_errors(registry)
+        if name not in registry.sets:
+            return None
+        atoms = registry.config.getSetAtoms(name)
+    # The Atom objects do not order with < — stringify, take the bare CP,
+    # and sort for a deterministic order (the get_set precedent).
+    members = tuple(SetMember(atom=str(atom), cp=str(atom.cp)) for atom in atoms)
+    return tuple(sorted(members, key=lambda member: (member.cp, member.atom)))
+
+
+def _select_absent_members(
+    members: Sequence[SetMember],
+    tree_cps: frozenset[str],
+    pattern: re.Pattern[str] | None,
+) -> tuple[SetMember, ...]:
+    """The set members the configured trees do not carry — pure.
+
+    Absent means the member's bare CP is in no repository's enumeration
+    (design decision 5 of ``extend-package-search-to-sets``). With a
+    pattern, only the absent members whose CP matches the pattern are
+    selected — the result answers the query; without one (list-all), every
+    absent member is selected. Kept Portage-free so the unit suite pins the
+    selection rules with fake members.
+    """
+    selected = [member for member in members if member.cp not in tree_cps]
+    if pattern is not None:
+        selected = [member for member in selected if pattern.search(member.cp) is not None]
+    return tuple(sorted(selected, key=lambda member: (member.cp, member.atom)))
+
+
+def _set_no_match_reason(name: str, pattern: re.Pattern[str] | None) -> str:
+    """The set scope's no-match reason.
+
+    The tree scan's generic wording replaced with set-aware phrasing: the
+    reason must answer the query that was asked (the response echoes the
+    scope)."""
+    if pattern is None:
+        return f"no member of set @{name} is present in the configured repositories"
+    return f"no member of set @{name} — atom or version description — matches {pattern.pattern!r}"
+
+
+def search_packages_in_set(
+    pattern: re.Pattern[str] | None,
+    name: str,
+    *,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> SetSearchResult:
+    """Search the tree restricted to one set's resolved members.
+
+    The set scope's blocking core (design decisions 2 and 7 of
+    ``extend-package-search-to-sets``): resolve the set's members, run the
+    membership-filtered tree scan, and account for the members the trees do
+    not carry — one blocking call the scan runner executes on the worker
+    thread, so member resolution (which walks profile data for
+    reference-bearing sets) never runs on the event loop. Read only: nothing
+    is created, modified, or deleted, and no package database lock is held
+    when the call returns.
+
+    Args:
+        pattern: A compiled search pattern, or ``None`` to list every
+            member present in the tree; the caller validated it.
+        name: The set name, without the ``@`` prefix.
+        progress: Called periodically as ``(done, total)`` while the scan
+            runs.
+        should_abort: Polled periodically; when it returns true the scan
+            stops early and the partial result is returned.
+
+    Returns:
+        The :class:`SetSearchResult` — ``found`` with the matches, the
+        unreadable members' versions, and the absent members, or
+        ``set_not_found`` for a set that disappeared after the handler's
+        existence check.
+
+    Raises:
+        Exception: A failure inside Portage itself propagates unchanged.
+
+    Note:
+        The set registry and the tree scan each take :data:`_PORTAGE_LOCK`
+        in turn — sequentially, never nested, so no deadlock path exists.
+    """
+    members = resolve_set_members(name)
+    if members is None:
+        return SetSearchResult(
+            status=SetSearchStatus.SET_NOT_FOUND,
+            matches=(),
+            unreadable=(),
+            absent=(),
+            reason=None,
+        )
+    result = portage_read.search_packages(
+        pattern,
+        member_filter=frozenset(member.cp for member in members),
+        progress=progress,
+        should_abort=should_abort,
+    )
+    absent = _select_absent_members(members, result.tree_cps, pattern)
+    reason = _set_no_match_reason(name, pattern) if result.reason is not None else None
+    logger.debug(
+        "searched set @%s: %s matches, %s absent, %s unreadable",
+        name,
+        len(result.matches),
+        len(absent),
+        len(result.unreadable),
+    )
+    return SetSearchResult(
+        status=SetSearchStatus.FOUND,
+        matches=result.matches,
+        unreadable=result.unreadable,
+        absent=absent,
+        reason=reason,
     )
 
 

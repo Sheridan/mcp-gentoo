@@ -25,7 +25,9 @@ import fcntl
 import json
 import os
 import re
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -387,6 +389,10 @@ def test_an_invalid_scope_is_reported_with_the_valid_scopes(
     assert payload["packages"] == []
     assert payload["unreadable"] == []
     assert payload["total"] == 0
+    # The reason teaches the set-reference convention and names the
+    # discovery tool (design decision 8 of extend-package-search-to-sets).
+    assert "@" in payload["reason"]
+    assert "list_sets" in payload["reason"]
 
 
 def test_the_installed_and_orphans_scopes_change_nothing_and_hold_no_lock(
@@ -413,3 +419,205 @@ def test_the_installed_and_orphans_scopes_change_nothing_and_hold_no_lock(
     with confmem.open("r") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises if held
         fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+# --- extend-package-search-to-sets tasks 4.1/4.2: the set scope ------------------------
+#
+# The set registry is isolated per test (MCP_GENTOO_PORTAGE_CONFIG_ROOT, the
+# pattern from tests/integration/test_package_sets.py): the server builds the
+# set registry from a tmp config root and user sets are seeded as plain
+# files under <root>/etc/portage/sets — the real /etc/portage/sets is never
+# touched. The tree scan always reads the real tree (portage_read uses
+# config_root="/"), so the seeded members are real curated atoms and the
+# absent member is genuinely absent from every configured tree. The three
+# scanning calls below are the whole set scope's integration cost; the error
+# paths never reach the scan.
+
+
+@dataclass(frozen=True)
+class _Isolated:
+    """An isolated Portage config root: the server's set tools build their
+    registry from — and the tests seed user sets into — this directory,
+    never the real ``/etc/portage/sets``."""
+
+    root: Path
+    usersets: Path
+
+
+@pytest.fixture
+def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Isolated:
+    """Set ``MCP_GENTOO_PORTAGE_CONFIG_ROOT`` to a tmp config root for one
+    test. The server subprocess inherits the variable, so its set registry
+    comes from the tmp root. pytest removes ``tmp_path`` afterwards, so no
+    host state is touched."""
+    root = tmp_path / "portage-root"
+    root.mkdir()
+    monkeypatch.setenv("MCP_GENTOO_PORTAGE_CONFIG_ROOT", str(root))
+    return _Isolated(root=root, usersets=root / "etc" / "portage" / "sets")
+
+
+def _unique_name() -> str:
+    """A set name no existing set or file can collide with."""
+    return f"mcp-gentoo-test-{uuid.uuid4().hex}"
+
+
+def _seed_set(isolated: _Isolated, name: str, atoms: Sequence[str]) -> str:
+    """Write a user set file — one atom per line — and return the
+    ``@``-prefixed scope that names it."""
+    isolated.usersets.mkdir(parents=True, exist_ok=True)
+    (isolated.usersets / name).write_text("\n".join(atoms) + "\n", encoding="utf-8")
+    return f"@{name}"
+
+
+def _two_atom_cases(package_list: tuple[str, ...], portdb: Any) -> tuple[str, str]:
+    """Two distinct curated atoms the tree carries — the plain member and
+    the operator member's target."""
+    carried = [atom for atom in package_list if portdb.cp_list(atom)]
+    if len(carried) < 2 or carried[0] == carried[1]:
+        raise AssertionError(f"the tree carries fewer than two curated packages: {package_list}")
+    return carried[0], carried[1]
+
+
+def _absent_atom(package_list: tuple[str, ...], portdb: Any) -> str:
+    """A grammatically valid atom no configured tree carries: a real
+    category from the tree plus a uuid-derived package name, so the name
+    cannot exist."""
+    atom = _atom_case(package_list, portdb)
+    category = atom.split("/", 1)[0]
+    return f"{category}/mcp-gentoo-absent-{uuid.uuid4().hex}"
+
+
+def _tree_entries(atom: str, portdb: Any) -> set[tuple[str, str]]:
+    """The (repository name, package) pairs the tree scan reports for an
+    atom — derived from the test process's own portdb handles, the same tree
+    the server scans in its own process."""
+    entries: set[tuple[str, str]] = set()
+    for repo in portdb.porttrees:
+        if portdb.cp_list(atom, mytree=repo):
+            entries.add((str(portdb.getRepositoryName(repo)), atom))
+    return entries
+
+
+def test_the_set_scope_filters_the_tree_to_the_sets_members(
+    start_server: Callable[..., LiveServer],
+    tree: tuple[Any, Any, Any],
+    package_list: tuple[str, ...],
+    isolated: _Isolated,
+) -> None:
+    """Spec: the set scope is a tree search restricted to the set's resolved
+    members — a member matches by atom, an operator-form member matches by
+    its bare CP, a matching non-member is not reported, and the absent
+    member lands in ``not_in_tree`` when the pattern matches it. The pattern
+    ``.`` matches everything, so every reported pair must be a member and
+    every member present in the tree must be reported."""
+    server = start_server()
+    _, portdb, _ = tree
+    atom_a, atom_b = _two_atom_cases(package_list, portdb)
+    absent = _absent_atom(package_list, portdb)
+    name = _unique_name()
+    scope = _seed_set(isolated, name, [atom_a, f">={atom_b}-0", absent])
+
+    payload = _payload(_call(server, {"pattern": ".", "scope": scope}))
+
+    assert payload["status"] == "found"
+    assert payload["scope"] == scope
+    assert payload["reason"] is None
+    expected = _tree_entries(atom_a, portdb) | _tree_entries(atom_b, portdb)
+    reported = {(entry["repository"], entry["package"]) for entry in payload["packages"]}
+    assert reported == expected
+    assert payload["total"] == len(expected)
+    # The operator-form member matched by its bare CP: atom_b is reported
+    # under its own atom, without the operator or the version.
+    assert any(entry["package"] == atom_b for entry in payload["packages"])
+    # The absent member, whose CP the pattern matches, is reported under
+    # not_in_tree with a reason — never silently dropped.
+    assert [entry["atom"] for entry in payload["not_in_tree"]] == [absent]
+    assert payload["not_in_tree"][0]["reason"]
+
+
+def test_the_set_scope_matches_a_members_description(
+    start_server: Callable[..., LiveServer],
+    tree: tuple[Any, Any, Any],
+    package_list: tuple[str, ...],
+    isolated: _Isolated,
+) -> None:
+    """Spec: a set scope matches like the tree scope — the DESCRIPTION of
+    any version matches → the pair is reported; an absent member whose CP
+    the pattern does not match is not listed."""
+    server = start_server()
+    _, portdb, _ = tree
+    atom, word = _description_case(package_list, portdb)
+    absent = _absent_atom(package_list, portdb)
+    name = _unique_name()
+    scope = _seed_set(isolated, name, [atom, absent])
+
+    payload = _payload(_call(server, {"pattern": word, "scope": scope}))
+
+    assert payload["status"] == "found"
+    assert payload["scope"] == scope
+    assert any(entry["package"] == atom for entry in payload["packages"])
+    # The scenario's premise: the derived word must not occur in the derived
+    # absent name — a pathological collision fails loudly here instead of
+    # rotting the assertion.
+    assert re.search(word, absent) is None, "the derived word collides with the absent name"
+    assert payload["not_in_tree"] == []
+
+
+def test_the_set_scope_lists_every_absent_member_when_the_pattern_is_omitted(
+    start_server: Callable[..., LiveServer],
+    tree: tuple[Any, Any, Any],
+    package_list: tuple[str, ...],
+    isolated: _Isolated,
+) -> None:
+    """Spec: an omitted pattern lists the set's members present in the tree
+    (paginated, without matching), and ``not_in_tree`` lists every absent
+    member."""
+    server = start_server()
+    _, portdb, _ = tree
+    atom = _atom_case(package_list, portdb)
+    absent = _absent_atom(package_list, portdb)
+    name = _unique_name()
+    scope = _seed_set(isolated, name, [atom, absent])
+
+    payload = _payload(_call(server, {"scope": scope}))
+
+    assert payload["status"] == "found"
+    assert payload["scope"] == scope
+    assert payload["pattern"] is None
+    assert payload["reason"] is None
+    reported = {(entry["repository"], entry["package"]) for entry in payload["packages"]}
+    assert reported == _tree_entries(atom, portdb)
+    assert [entry["atom"] for entry in payload["not_in_tree"]] == [absent]
+
+
+def test_the_set_not_found_is_reported_without_scanning(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    """Spec: an @-scope naming no set reports ``set_not_found`` with a reason
+    naming the set and pointing at ``list_sets`` — and the call returns
+    without scanning."""
+    server = start_server()
+    scope = f"@{_unique_name()}"
+
+    payload = _payload(_call(server, {"pattern": "mg", "scope": scope}))
+
+    assert payload["status"] == "set_not_found"
+    assert scope[1:] in payload["reason"]
+    assert "list_sets" in payload["reason"]
+    assert payload["packages"] == []
+    assert payload["not_in_tree"] == []
+    assert payload["total"] == 0
+
+
+def test_set_not_found_precedes_invalid_pattern(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    """The scope phase runs before pattern compilation (design decision 6):
+    an unknown set with a pattern that cannot compile reports
+    ``set_not_found``, not ``invalid_pattern``."""
+    server = start_server()
+    scope = f"@{_unique_name()}"
+
+    payload = _payload(_call(server, {"pattern": "[", "scope": scope}))
+
+    assert payload["status"] == "set_not_found"

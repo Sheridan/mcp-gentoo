@@ -18,7 +18,7 @@ from typing import Any
 import anyio
 import pytest
 
-from mcp_gentoo import package_search, portage_read
+from mcp_gentoo import package_search, portage_read, portage_sets
 from mcp_gentoo.portage_read import (
     InstalledSearchMatch,
     InstalledSearchResult,
@@ -28,6 +28,7 @@ from mcp_gentoo.portage_read import (
     SearchUnreadable,
     UnreadablePackage,
 )
+from mcp_gentoo.portage_sets import SetMember, SetSearchResult, SetSearchStatus
 
 
 class FakeContext:
@@ -84,6 +85,23 @@ def installed_search_result(
     }
     fields.update(overrides)
     return InstalledSearchResult(**fields)
+
+
+def set_search_result(
+    matches: tuple[SearchMatch, ...] = (),
+    absent: tuple[SetMember, ...] = (),
+    unreadable: tuple[SearchUnreadable, ...] = (),
+    **overrides: Any,
+) -> SetSearchResult:
+    fields: dict[str, Any] = {
+        "status": SetSearchStatus.FOUND,
+        "matches": matches,
+        "unreadable": unreadable,
+        "absent": absent,
+        "reason": None,
+    }
+    fields.update(overrides)
+    return SetSearchResult(**fields)
 
 
 # --- task 2.2: shape and delegation ------------------------------------------------
@@ -389,3 +407,198 @@ def test_search_tree_response_echoes_the_scope(monkeypatch: pytest.MonkeyPatch) 
 
     assert result["scope"] == "tree"
     assert result["packages"] == [{"repository": "gentoo", "package": "app-editors/mg"}]
+
+
+# --- extend-package-search-to-sets task 3.1: the set scope --------------------------
+
+
+SET_RESPONSE_KEYS = {
+    "status",
+    "pattern",
+    "scope",
+    "reason",
+    "packages",
+    "unreadable",
+    "not_in_tree",
+    "total",
+    "offset",
+    "limit",
+}
+
+
+def test_search_set_scope_dispatches_and_shapes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """scope=@myset dispatches to the set facade with the compiled pattern
+    and the bare set name, and shapes the set-scope response: tree-style
+    entries, ``not_in_tree`` accounting, and the ``scope`` echo (spec)."""
+    captured: dict[str, Any] = {}
+
+    def fake_set_exists(name: str) -> bool:
+        return name == "myset"
+
+    def fake_in_set(pattern: Any, name: str, **kwargs: Any) -> SetSearchResult:
+        captured["pattern"] = pattern.pattern if pattern is not None else None
+        captured["name"] = name
+        kwargs["progress"](2, 2)
+        return set_search_result(
+            matches=(match("gentoo", "aaa/one"), match("gentoo", "bbb/two")),
+            unreadable=(SearchUnreadable(repository="gentoo", cpv="cat/pkg-9", reason="broken"),),
+            absent=(SetMember(atom=">=ccc/ghost-1.0", cp="ccc/ghost"),),
+        )
+
+    monkeypatch.setattr(portage_sets, "set_exists", fake_set_exists)
+    monkeypatch.setattr(portage_sets, "search_packages_in_set", fake_in_set)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages(
+            "one", scope="@myset", offset=1, limit=1, ctx=FakeContext()
+        )
+    )
+
+    assert captured == {"pattern": "one", "name": "myset"}
+    assert result["status"] == "found"
+    assert result["scope"] == "@myset"
+    assert result["pattern"] == "one"
+    # offset=1, limit=1 → the second entry only; the page shape is the
+    # tree's, and total counts every match.
+    assert result["packages"] == [{"repository": "gentoo", "package": "bbb/two"}]
+    assert result["total"] == 2
+    assert result["unreadable"] == [
+        {"repository": "gentoo", "cpv": "cat/pkg-9", "reason": "broken"}
+    ]
+    assert len(result["not_in_tree"]) == 1
+    (absent_entry,) = result["not_in_tree"]
+    assert set(absent_entry) == {"atom", "reason"}
+    assert absent_entry["atom"] == ">=ccc/ghost-1.0"
+    assert absent_entry["reason"]
+    assert set(result) == SET_RESPONSE_KEYS
+
+
+def test_search_set_not_found_is_reported_without_scanning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An @-scope the registry does not carry yields ``set_not_found`` with a
+    reason naming the set and pointing at ``list_sets`` — and no scan runs
+    (spec: the tool performs no search)."""
+    monkeypatch.setattr(portage_sets, "set_exists", lambda name: False)
+    monkeypatch.setattr(portage_sets, "search_packages_in_set", never_scan)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages(
+            "mg", scope="@nosuchset", offset=2, limit=9, ctx=FakeContext()
+        )
+    )
+
+    assert result["status"] == "set_not_found"
+    assert "nosuchset" in result["reason"]
+    assert "list_sets" in result["reason"]
+    assert result["scope"] == "@nosuchset"
+    assert set(result) == SET_RESPONSE_KEYS
+    assert result["packages"] == []
+    assert result["unreadable"] == []
+    assert result["not_in_tree"] == []
+    assert result["total"] == 0
+    assert result["offset"] == 2
+    assert result["limit"] == 9
+
+
+def test_set_not_found_precedes_invalid_pattern(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scope phase runs before pattern compilation (design decision 6):
+    an unknown set with a pattern that cannot compile reports
+    ``set_not_found``, not ``invalid_pattern``."""
+    monkeypatch.setattr(portage_sets, "set_exists", lambda name: False)
+    monkeypatch.setattr(portage_sets, "search_packages_in_set", never_scan)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("[", scope="@ghost", ctx=FakeContext())
+    )
+
+    assert result["status"] == "set_not_found"
+    assert result["pattern"] == "["
+
+
+def test_set_scope_invalid_pattern_carries_not_in_tree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The set exists but the pattern cannot compile: ``invalid_pattern`` —
+    the set scope's variant of the response, carrying ``not_in_tree``
+    (design decision 5) — and no scan."""
+    monkeypatch.setattr(portage_sets, "set_exists", lambda name: True)
+    monkeypatch.setattr(portage_sets, "search_packages_in_set", never_scan)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("[", scope="@myset", ctx=FakeContext())
+    )
+
+    assert result["status"] == "invalid_pattern"
+    assert "regular expression" in result["reason"]
+    assert result["scope"] == "@myset"
+    assert result["not_in_tree"] == []
+    assert set(result) == SET_RESPONSE_KEYS
+
+
+def test_set_scope_reports_a_set_that_vanished_mid_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The defensive path (design decision 6): the set disappears between
+    the existence check and the resolution — the scan comes back
+    ``set_not_found`` and the handler shapes the same response."""
+    monkeypatch.setattr(portage_sets, "set_exists", lambda name: True)
+    monkeypatch.setattr(
+        portage_sets,
+        "search_packages_in_set",
+        lambda pattern, name, **kwargs: set_search_result(status=SetSearchStatus.SET_NOT_FOUND),
+    )
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("mg", scope="@myset", ctx=FakeContext())
+    )
+
+    assert result["status"] == "set_not_found"
+    assert "myset" in result["reason"]
+    assert "list_sets" in result["reason"]
+    assert result["not_in_tree"] == []
+
+
+def test_a_bare_set_name_is_invalid_scope_and_the_reason_teaches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A set name without the ``@`` prefix is not a set reference (design
+    decision 8): ``invalid_scope`` — the registry is never consulted — and
+    the reason teaches the convention and names ``list_sets``."""
+
+    def no_set_calls(name: str) -> bool:
+        raise AssertionError("the set registry must not be consulted for a non-@ scope")
+
+    monkeypatch.setattr(portage_sets, "set_exists", no_set_calls)
+    monkeypatch.setattr(portage_read, "search_packages", never_scan)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("mg", scope="world", ctx=FakeContext())
+    )
+
+    assert result["status"] == "invalid_scope"
+    assert result["valid_scopes"] == ["tree", "installed", "orphans"]
+    assert "@" in result["reason"]
+    assert "list_sets" in result["reason"]
+
+
+def test_set_scope_paginates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The set scope paginates: offset/limit slice the entries and total
+    counts every match (query-conventions; spec: set-scope results are
+    ordered and paginate)."""
+    entries = tuple(match(package=f"cat/pkg-{i:04d}") for i in range(5))
+    monkeypatch.setattr(portage_sets, "set_exists", lambda name: True)
+    monkeypatch.setattr(
+        portage_sets,
+        "search_packages_in_set",
+        lambda pattern, name, **kwargs: set_search_result(matches=entries),
+    )
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages(
+            scope="@myset", offset=1, limit=2, ctx=FakeContext()
+        )
+    )
+
+    assert result["total"] == 5
+    assert [entry["package"] for entry in result["packages"]] == ["cat/pkg-0001", "cat/pkg-0002"]

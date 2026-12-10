@@ -1638,15 +1638,19 @@ def run_search(
     pattern: str | None,
     *,
     repos: dict[str, dict[str, list[tuple[str, str | None]]]] | None = None,
+    member_filter: frozenset[str] | None = None,
     progress: Callable[[int, int], None] | None = None,
     should_abort: Callable[[], bool] | None = None,
     reads: list[tuple[str, str]] | None = None,
+    cp_lists: list[tuple[str, str]] | None = None,
 ) -> SearchResult:
     """Run the search core against a fake multi-repository tree.
 
     ``repos`` maps a repository path to ``{cp: [(cpv, description_or_None),
     ...]}``; a ``None`` description means the version's metadata could not
-    be read. ``reads`` records every ``(repo, cpv)`` the core asked for.
+    be read. ``reads`` records every ``(repo, cpv)`` the core asked for;
+    ``cp_lists`` records every ``(repo, cp)`` version enumeration the core
+    ran — both stay silent for pairs the membership filter skips.
     """
     tree = SEARCH_REPOS if repos is None else repos
     cps: dict[str, dict[str, list[str]]] = {}
@@ -1661,6 +1665,8 @@ def run_search(
         return list(cps.get(repo_path, {}))
 
     def cp_list(repo_path: str, cp: str) -> list[str]:
+        if cp_lists is not None:
+            cp_lists.append((repo_path, cp))
         return list(cps.get(repo_path, {}).get(cp, []))
 
     def read_description(repo_path: str, cpv: str) -> list[str] | None:
@@ -1676,6 +1682,7 @@ def run_search(
         cp_all=cp_all,
         cp_list=cp_list,
         read_description=read_description,
+        member_filter=member_filter,
         progress=progress,
         should_abort=should_abort,
     )
@@ -1798,6 +1805,52 @@ def test_search_tree_list_all_reports_every_pair_without_reads() -> None:
         SearchMatch(repository="gentoo", package="net-misc/ipcalc-ng"),
     )
     assert result.reason is None
+
+
+# --- extend-package-search-to-sets: the membership filter ---------------------------
+
+
+def test_search_with_member_filter_never_touches_non_members() -> None:
+    """The filter skips non-member pairs at enumeration (design decision 2
+    of ``extend-package-search-to-sets``): neither the version enumeration
+    nor the DESCRIPTION reads run for them, and only the members are
+    reported."""
+    reads: list[tuple[str, str]] = []
+    cp_lists: list[tuple[str, str]] = []
+    result = run_search(
+        "mg",
+        member_filter=frozenset({"app-editors/mg"}),
+        reads=reads,
+        cp_lists=cp_lists,
+    )
+    assert result.matches == (
+        SearchMatch(repository="gentoo", package="app-editors/mg"),
+        SearchMatch(repository="overlay", package="app-editors/mg"),
+    )
+    # The non-member was enumerated as a CP but never version-listed, and
+    # its metadata was never read.
+    assert {cp for _, cp in cp_lists} == {"app-editors/mg"}
+    assert all(cpv.startswith("app-editors/mg") for _, cpv in reads)
+
+
+def test_search_with_member_filter_reports_every_enumerated_tree_cp() -> None:
+    """``tree_cps`` carries every CP the scan enumerated — filtered or not
+    — so the caller can account for members the tree does not carry (design
+    decision 3): the filter must not shrink it to the members alone."""
+    reads: list[tuple[str, str]] = []
+    result = run_search(None, member_filter=frozenset({"app-editors/mg"}), reads=reads)
+    assert result.tree_cps == frozenset({"app-editors/mg", "net-misc/ipcalc-ng"})
+    # List-all under the filter: the members' pairs, no description reads.
+    assert {match.package for match in result.matches} == {"app-editors/mg"}
+    assert reads == []
+
+
+def test_search_without_member_filter_reports_the_whole_tree_cps() -> None:
+    """Without a filter the scan is unchanged, and ``tree_cps`` still
+    reports the full enumeration."""
+    result = run_search("ipcalc")
+    assert result.tree_cps == frozenset({"app-editors/mg", "net-misc/ipcalc-ng"})
+    assert result.matches == (SearchMatch(repository="gentoo", package="net-misc/ipcalc-ng"),)
 
 
 # --- extend-package-search-to-installed: the installed scan core ----------------------

@@ -4,10 +4,11 @@ The `search_packages` tool answers the discovery question the other tools
 assume away: **which packages match this string?** — and, with the pattern
 omitted, **what packages are in this scope?** It matches a search pattern
 against package atoms and version descriptions in the selected `scope` — the
-configured tree, the installed database, or the orphans. It is **read only** —
-it never installs, removes, merges, unmerges, or syncs, and no package
-database lock is held after a call returns. The formal requirements live in
-the `package-search` capability spec; the shared request/response conventions
+configured tree, the installed database, the orphans, or the tree restricted
+to one package set's resolved members. It is **read only** — it never
+installs, removes, merges, unmerges, or syncs, and no package database lock
+is held after a call returns. The formal requirements live in the
+`package-search` capability spec; the shared request/response conventions
 live in [Query conventions](query-conventions.md).
 
 ## Calling it
@@ -15,7 +16,7 @@ live in [Query conventions](query-conventions.md).
 | Argument | Required | Meaning |
 |---|---|---|
 | `pattern` | no | A case-sensitive regular expression with [search semantics](query-conventions.md#search-strings), matched against package atoms and version descriptions. Omit it to list every package in the scope. |
-| `scope` | no | Where to search: `tree` (the default), `installed`, or `orphans`. |
+| `scope` | no | Where to search: `tree` (the default), `installed`, `orphans`, or an `@`-prefixed package-set reference such as `@world` — `list_sets` discovers the set names. |
 | `offset` | no | How many entries to skip (at least 0). |
 | `limit` | no | The page size (at least 1, default 512, no hard maximum). |
 
@@ -39,6 +40,19 @@ behaviour, so every existing call is unchanged.
   both a whole-package orphan (every installed version is absent from the
   trees) and a package that carries individual orphan versions while other
   versions are still in a tree.
+- **`@set`** — a package set, named with Portage's own set syntax: any
+  `scope` beginning with `@` is a set reference (`@world`, `@security`, or a
+  user set — `list_sets` discovers the names). The search is the `tree`
+  scope restricted to the set's **resolved** members: references to other
+  sets expanded, exactly what [`get_set`](package-sets.md) reports, so
+  `@world` carries its true membership rather than the literal body of its
+  definition. A pair is reported when its package atom is a member and the
+  pair matches as in `tree`; a member written with an operator, slot, or
+  USE suffix (`>=sys-apps/baselayout-2`) matches by its bare
+  `category/package`. The result unit is the `tree` one, and the set members
+  no configured tree carries are reported under `not_in_tree` — never
+  silently dropped. An `@`-scope naming no set on the host is reported as
+  `set_not_found` before the pattern is compiled.
 
 ## What a match means
 
@@ -48,15 +62,20 @@ A package matches when the pattern matches either:
   searchable too; or
 - the **`DESCRIPTION`** recorded for **any version** of that package in the
   scope — for `installed`, any installed version; for `orphans`, any orphan
-  version; for `tree`, any version of that repository's copy. It is the
-  same field [`inspect_package`](package-inspection.md) reports.
+  version; for `tree` and `@set`, any version of that repository's copy. It
+  is the same field [`inspect_package`](package-inspection.md) reports.
+
+The set scope matches exactly as `tree` does, over the members' tree copies:
+the set narrows the candidates, the pattern still does the matching.
 
 `metadata.xml` (`<longdescription>`, GLEP 56) and USE-flag descriptions
 are deliberately not searched: "description" means the ebuild
 `DESCRIPTION`. The pattern is case-sensitive — `MG` does not match `mg`.
 
 When `pattern` is **omitted**, no matching happens: every package in the
-scope is listed (paginated) and no version description is read.
+scope is listed (paginated) and no version description is read. For a set
+scope that means the members present in the trees are listed and `not_in_tree`
+carries every member the trees do not carry.
 
 ## The result unit
 
@@ -67,6 +86,9 @@ The entry shape depends on `scope`:
   ```json
   {"repository": "gentoo", "package": "net-misc/ipcalc-ng"}
   ```
+
+- **`@set`** — the `tree` unit, `{repository, package}`, **no version**,
+  plus the `not_in_tree` list for the members no tree carries (below).
 
 - **`installed` / `orphans`** — `{package, versions}`, **no repository**:
 
@@ -85,6 +107,23 @@ A package present in several configured repositories yields **one `tree`
 entry per repository whose copy matches**. On the reference host 211 CPVs are
 duplicated across the 14 configured repositories, so this is a real,
 exercised case.
+
+### not_in_tree (set scope only)
+
+A set member present in no configured tree is reported under `not_in_tree`
+instead of vanishing: each entry is `{atom, reason}`, the atom **as the set
+writes it** — an operator form keeps its operator, honest about the set's
+content:
+
+```json
+{"atom": ">=sys-apps/baselayout-2", "reason": "the set names this atom but no configured repository carries it"}
+```
+
+With a `pattern`, only the absent members whose atom matches the pattern are
+listed — the result answers the query; with the pattern omitted (list-all),
+every absent member is listed. The key appears only in set-scope responses —
+including those scopes' error responses — so the three plain scopes keep
+their shapes byte for byte.
 
 ### Tree copies are evaluated independently
 
@@ -106,11 +145,14 @@ of the answer.
 
 Versions whose metadata Portage cannot read (broken ebuilds, missing
 ebuild files) are listed under `unreadable` with a `reason` — never silently
-dropped. For `tree`, each entry also carries the `repository` it belongs to
-(an unreadable copy in one repository says nothing about the same package's
-copy in another); for `installed`/`orphans`, each entry carries the `cpv`
-only. A **name match never depends on readable metadata**: a package whose
-every version is unreadable is still reported when its atom matches.
+dropped. For `tree` and `@set` (whose scan reads the tree), each entry also
+carries the `repository` it belongs to (an unreadable copy in one repository
+says nothing about the same package's copy in another); for
+`installed`/`orphans`, each entry carries the `cpv` only. A **name match
+never depends on readable metadata**: a package whose every version is
+unreadable is still reported when its atom matches. For a set scope the
+unreadable versions are the members' — the scan reads no non-member's
+metadata at all.
 
 ## Response shape
 
@@ -136,13 +178,35 @@ response additionally carries `valid_scopes` — the list of accepted scope
 values. `total` counts every matching entry; `packages` carries the page,
 ordered by package atom (and then repository name for `tree`).
 
+A set-scope response carries the tree-shaped entries plus `not_in_tree`:
+
+```json
+{
+  "status": "found",
+  "pattern": "ipcalc",
+  "scope": "@myset",
+  "reason": null,
+  "packages": [
+    {"repository": "gentoo", "package": "net-misc/ipcalc-ng"}
+  ],
+  "unreadable": [],
+  "not_in_tree": [
+    {"atom": ">=cat/example-ghost-1.0", "reason": "the set names this atom but no configured repository carries it"}
+  ],
+  "total": 1,
+  "offset": 0,
+  "limit": 512
+}
+```
+
 ## Statuses
 
 | `status` | When |
 |---|---|
 | `found` | The scan ran — with matches, or with none: a pattern that matches nothing is a **successful empty result** with a `reason`, never an error. |
 | `invalid_pattern` | The pattern cannot compile as a regular expression. |
-| `invalid_scope` | `scope` is not `tree`, `installed`, or `orphans`. The response carries a `valid_scopes` list naming the accepted values. |
+| `invalid_scope` | `scope` is not `tree`, `installed`, `orphans`, or an `@`-prefixed set reference. The response carries a `valid_scopes` list naming the accepted values, and the reason points at the `@` convention and `list_sets`. |
+| `set_not_found` | An `@`-prefixed `scope` names no set on this host. The reason names the set and points at `list_sets`. Reported in the scope phase — before the pattern is compiled — and no search runs. |
 
 A failure inside Portage itself propagates and fails the call rather than
 guessing.
@@ -156,7 +220,13 @@ USE-flag scan: **~157 s cold, ~8 s warm** on the reference host. The
 `installed` and `orphans` scopes read the small installed database instead —
 **~0.5 s** for the full `DESCRIPTION` walk on the reference host — and the
 `orphans` scope additionally enumerates the tree's CPVs (~1 s) to decide
-what is absent. Consequences, by design:
+what is absent. The `@set` scope enumerates the tree's CPVs like any tree
+scan but reads `DESCRIPTION` only for the set's members — the membership
+filter applies at enumeration, so non-members' metadata is never touched.
+Resolving the set itself goes through Portage's `getSetAtoms` (**~35 ms**
+for `@world`'s 633 members on the reference host; reference-bearing sets
+walk profile data), so a narrow set costs the enumeration plus its members'
+metadata, not the whole tree's walk. Consequences, by design:
 
 - **Pagination**: `offset`/`limit` (default limit **512**, no hard
   maximum) with a `total` count and deterministic order

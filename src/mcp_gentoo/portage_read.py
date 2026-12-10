@@ -1917,12 +1917,19 @@ class SearchResult:
             by (cpv, repository) — surfaced, never silently dropped.
         reason: The explanation for a ``FOUND`` result with no matches;
             ``None`` when at least one pair matched.
+        tree_cps: Every ``category/package`` the scan enumerated across the
+            configured repositories, members of any filter included — the
+            set the set scope intersects with its members to find the
+            members the tree does not carry (design decision 3 of
+            ``extend-package-search-to-sets``). Empty only for results that
+            did not come from a tree scan.
     """
 
     status: SearchStatus
     matches: tuple[SearchMatch, ...]
     unreadable: tuple[SearchUnreadable, ...]
     reason: str | None
+    tree_cps: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1983,6 +1990,7 @@ def _search_tree(
     cp_all: Callable[[str], Sequence[str]],
     cp_list: Callable[[str, str], Sequence[str]],
     read_description: Callable[[str, str], list[str] | None],
+    member_filter: frozenset[str] | None = None,
     progress: Callable[[int, int], None] | None = None,
     should_abort: Callable[[], bool] | None = None,
 ) -> SearchResult:
@@ -2008,6 +2016,14 @@ def _search_tree(
     processed when the abort arrives is not reported, exactly like the
     pairs after it.
 
+    ``member_filter`` restricts the scan to a set of ``category/package``
+    atoms (the set scope, design decision 2 of
+    ``extend-package-search-to-sets``): a pair whose package is not in the
+    filter is skipped at enumeration, so ``cp_list`` and the description
+    reads never run for it. The scan reports every CP it enumerated —
+    filtered or not — through ``SearchResult.tree_cps``, so the caller can
+    find the members the tree does not carry.
+
     With ``pattern=None`` no description is read (design decision 4 of
     ``extend-package-search-to-installed``): every pair with at least one
     version is reported and ``unreadable`` stays empty.
@@ -2015,9 +2031,13 @@ def _search_tree(
     # Phase 1: enumerate the work list, so the progress total is known
     # before the first metadata read.
     work: dict[tuple[str, str], list[str]] = {}
+    tree_cps: set[str] = set()
     total = 0
     for repo_path in porttrees:
         for cp in cp_all(repo_path):
+            tree_cps.add(cp)
+            if member_filter is not None and cp not in member_filter:
+                continue
             cpvs = list(cp_list(repo_path, cp))
             if cpvs:
                 work[(repo_path, cp)] = cpvs
@@ -2078,6 +2098,7 @@ def _search_tree(
         matches=tuple(sorted(matches, key=lambda match: (match.package, match.repository))),
         unreadable=tuple(sorted(unreadable, key=lambda entry: (entry.cpv, entry.repository))),
         reason=reason,
+        tree_cps=frozenset(tree_cps),
     )
 
 
@@ -2249,6 +2270,7 @@ def _search_orphans(
 def search_packages(
     pattern: re.Pattern[str] | None,
     *,
+    member_filter: frozenset[str] | None = None,
     progress: Callable[[int, int], None] | None = None,
     should_abort: Callable[[], bool] | None = None,
 ) -> SearchResult:
@@ -2267,11 +2289,19 @@ def search_packages(
     here. The call is read only: no package state changes and no database
     lock is held when it returns.
 
+    ``member_filter`` restricts the scan to a set of ``category/package``
+    atoms — the set scope (design decision 2 of
+    ``extend-package-search-to-sets``): pairs outside the filter are skipped
+    at enumeration, and the result's ``tree_cps`` carries every CP the scan
+    saw so the caller can account for members the tree does not carry.
+
     Args:
         pattern: A compiled search pattern, or ``None`` to list every pair;
             the caller validated it — the handler layer shapes
             ``invalid_pattern`` from the query-conventions grammar, so a
             pattern that cannot compile never reaches the scan.
+        member_filter: The ``category/package`` atoms to restrict the scan
+            to, or ``None`` for the whole tree.
         progress: Called periodically as ``(done, total)`` while the tree
             scan runs; ``total`` counts the (repository, version) pairs to
             read.
@@ -2300,6 +2330,7 @@ def search_packages(
             cp_all=_build_cp_all(portdb),
             cp_list=_build_cp_list(portdb),
             read_description=_build_description_reader(portdb),
+            member_filter=member_filter,
             progress=progress,
             should_abort=should_abort,
         )

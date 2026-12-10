@@ -47,3 +47,28 @@ rules:
   specs:
     - Write requirements as observable behavior with testable scenarios.
     - Do not restate toolchain conventions in specs; they live in docs/ and the ADRs.
+
+lifecycle:
+  actions:
+    commit-and-push:
+      title: Commit and push after archiving
+      description: >-
+        Commits the archived change and its synced specs, then pushes the
+        current branch to origin.
+      instructions: >-
+        This runs after the change has been archived and its delta specs
+        synced into openspec/specs/. Commit and push that finished work.
+        First run `git status` and review the changes. Stage the work this
+        change produced: the change directory now under
+        openspec/changes/archive/, the updated files under openspec/specs/,
+        and any source or docs edits that belong to it. Do not sweep in
+        unrelated untracked files. Create one commit with a concise message
+        such as "Archive <change-name>: <one-line summary>". Then push the
+        current branch to its remote (origin); never force-push. If there is
+        nothing to commit, or the push fails (authentication or
+        non-fast-forward), stop and report the error instead of retrying or
+        forcing.
+  triggers:
+    - on: change.archive.completed
+      action: commit-and-push
+      mode: auto

@@ -2534,3 +2534,164 @@ def _tree_cpvs(portdb: Any) -> frozenset[str]:
             for cpv in portdb.cp_list(cp, mytree=repo):
                 tree.add(str(cpv))
     return frozenset(tree)
+
+
+# --- Portage environment: types ---------------------------------------------------------
+
+
+class EnvironmentSource(StrEnum):
+    """The configuration origins an environment variable is attributed to.
+
+    The four file labels name the ``settings.configdict`` layer that
+    mentions the variable (design decision 2): ``defaults`` and
+    ``features`` both label as :attr:`PROFILE`. :attr:`PORTAGE_COMPUTED`
+    is not a file at all — it marks the variables Portage injects into
+    its settings without any file mentioning them (``PORTAGE_CONFIGROOT``,
+    ``ROOT``, ``EPREFIX``).
+    """
+
+    MAKE_CONF = "make.conf"
+    MAKE_GLOBALS = "make.globals"
+    PROFILE = "profile"
+    ENV_D = "/etc/env.d"
+    PORTAGE_COMPUTED = "computed by portage"
+
+
+@dataclass(frozen=True, slots=True)
+class EnvironmentVariable:
+    """One variable of the host's effective Portage configuration.
+
+    Attributes:
+        name: The variable name (``MAKEOPTS``).
+        value: The effective value exactly as Portage computes it — raw,
+            never interpreted, split, or truncated; the empty string is a
+            value, not an absence (spec: empty values are shown).
+        sources: Every file layer that mentions the variable, deduplicated
+            and in merge precedence (least significant first), or the
+            single :attr:`EnvironmentSource.PORTAGE_COMPUTED` when no
+            file mentions it (design decision 2).
+    """
+
+    name: str
+    value: str
+    sources: tuple[EnvironmentSource, ...]
+
+
+_EXCLUDED_VARIABLES = frozenset({"PORTAGE_REPOSITORIES"})
+"""Variables never reported, whatever their provenance.
+
+``PORTAGE_REPOSITORIES`` is Portage's raw repos.conf blob (227 lines on
+the target host); structured repositories are deferred to their own tool
+(recorded in TODO.md), so the blob stays out of the variable listing
+(design decision 1).
+"""
+
+_FILE_LAYERS: tuple[tuple[str, EnvironmentSource], ...] = (
+    ("env.d", EnvironmentSource.ENV_D),
+    ("features", EnvironmentSource.PROFILE),
+    ("globals", EnvironmentSource.MAKE_GLOBALS),
+    ("defaults", EnvironmentSource.PROFILE),
+    ("conf", EnvironmentSource.MAKE_CONF),
+)
+"""The reportable file layers of ``settings.configdict``, in merge
+precedence — least significant first (the merge order verified on
+Portage 3.0.83).
+
+The package-context layers (``repo``, ``pkg``, ``pkginternal``) are
+deliberately absent: Portage populates them only through ``setcpv()``,
+which the environment read never calls (verified: all three are empty
+without it), and including them would risk reporting per-package state
+as host configuration (design decision 1).
+"""
+
+
+# --- Portage environment: the testable core ----------------------------------------------
+
+
+def _assemble_environment(
+    *,
+    merged: Mapping[str, str],
+    file_layers: Mapping[str, Container[str]],
+    env_layer: Iterable[str],
+    process_env: Iterable[str],
+) -> tuple[EnvironmentVariable, ...]:
+    """Assemble the environment report from injected plain values.
+
+    Nothing here imports Portage, which is what lets the unit suite
+    exercise the whole scope rule with fakes.
+
+    The scope rule (design decision 1): a merged variable is reported
+    when a file layer mentions it, or when Portage injected it — the
+    ``env`` layer minus the process environment. The remainder is the
+    copied-environment noise the rule cuts (``KITTY_PID`` and friends),
+    and :data:`_EXCLUDED_VARIABLES` applies on top of everything.
+
+    The source rule (design decision 2): every file layer that mentions
+    the variable, deduplicated, in merge order; the injected ``env``
+    layer is never an additional source — Portage's env-layer copies of
+    file-backed variables are echoes of the merged value — so
+    :attr:`EnvironmentSource.PORTAGE_COMPUTED` is attributed only when
+    no file mentions the variable.
+    """
+    injected = set(env_layer) - set(process_env)
+    entries: list[EnvironmentVariable] = []
+    for name in sorted(merged):
+        if name in _EXCLUDED_VARIABLES:
+            continue
+        sources = tuple(
+            dict.fromkeys(
+                source for layer, source in _FILE_LAYERS if name in file_layers.get(layer, ())
+            )
+        )
+        if not sources:
+            if name not in injected:
+                continue  # copied environment noise — not configuration
+            sources = (EnvironmentSource.PORTAGE_COMPUTED,)
+        entries.append(EnvironmentVariable(name=name, value=merged[name], sources=sources))
+    return tuple(entries)
+
+
+# --- Portage environment: the public entry point ------------------------------------------
+
+
+def get_environment() -> tuple[EnvironmentVariable, ...]:
+    """Report the host's effective Portage configuration.
+
+    One ``portage.config`` is constructed per call through
+    :func:`_build_settings` — the shape every other read uses — so the
+    report is what Portage itself computes on this host, fresh on every
+    call (spec: no caching; an edit to make.conf shows up on the next
+    call). The call is read only: no configuration file and no database
+    changes.
+
+    Settings are read through ``keys()`` membership and ``.get()`` only:
+    indexing settings for a possibly-absent key raises ``NameError``
+    inside Portage's own warning path (trap 17), and the deprecated
+    ``mygcfg`` crashes the same way (trap 18).
+
+    Returns:
+        Every reported variable, sorted by name.
+
+    Raises:
+        Exception: A failure inside Portage itself propagates unchanged
+            (spec: failures surface as call errors, never partial reports).
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK`:
+        Portage's lazy global state is not thread-safe (trap 7). The
+        assembly itself is pure and runs outside the lock.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        configdict = settings.configdict
+        merged = {str(key): str(settings.get(key)) for key in settings.keys()}
+        file_layers = {
+            layer: {str(name) for name in configdict.get(layer, {})} for layer, _ in _FILE_LAYERS
+        }
+        env_layer = {str(name) for name in configdict.get("env", {})}
+    return _assemble_environment(
+        merged=merged,
+        file_layers=file_layers,
+        env_layer=env_layer,
+        process_env=os.environ,
+    )

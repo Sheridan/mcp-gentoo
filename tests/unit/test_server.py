@@ -31,6 +31,7 @@ from mcp_gentoo import (
     package_info,
     package_search,
     package_sets,
+    portage_environment,
     use_flags,
 )
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
@@ -127,7 +128,8 @@ def test_build_server_registers_every_tool() -> None:
     """Registration touches no Portage state: a server that exists is a
     server that serves the tools (add-package-info task 2.4,
     add-package-dependencies task 2.2, add-use-flags task 2.2,
-    add-package-search task 2.3, add-package-sets task 3.2)."""
+    add-package-search task 2.3, add-package-sets task 3.2,
+    add-portage-environment task 2.2)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -136,6 +138,7 @@ def test_build_server_registers_every_tool() -> None:
         *use_flags.TOOL_NAMES,
         package_search.TOOL_NAME,
         *package_sets.TOOL_NAMES,
+        portage_environment.TOOL_NAME,
     ]
 
 
@@ -204,6 +207,18 @@ def test_the_package_set_tool_schemas_match_their_parameters() -> None:
     assert sorted(adder.input_schema.get("required", [])) == ["atoms", "name"]
     assert adder.input_schema["properties"]["atoms"]["type"] == "array"
     assert adder.input_schema["properties"]["atoms"]["items"]["type"] == "string"
+
+
+def test_the_environment_tool_schema_takes_no_parameters() -> None:
+    """``get_portage_environment`` takes nothing — the whole report is one
+    call, no filters (add-portage-environment task 2.2); the schema exposes
+    no parameters and hides no injected context."""
+    server = build_server(CONFIG)
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+
+    environment = tools["get_portage_environment"]
+    assert sorted(environment.input_schema["properties"]) == []
+    assert environment.input_schema.get("required", []) == []
 
 
 def test_the_tool_schema_requires_a_package_and_offers_a_version() -> None:

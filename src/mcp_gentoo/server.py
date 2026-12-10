@@ -40,6 +40,7 @@ from mcp_gentoo import (
     package_info,
     package_search,
     package_sets,
+    portage_environment,
     use_flags,
 )
 from mcp_gentoo.auth import AuthRejectionLogger, StaticTokenVerifier, build_auth_settings
@@ -114,11 +115,12 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     The package information tool (``add-package-info``), the five
     dependency tools (``add-package-dependencies``), the four USE-flag
     tools (``add-use-flags``), the package search tool
-    (``add-package-search``), and the five package-set tools
-    (``add-package-sets``) are registered here, on the same server that
-    carries the gate: registration touches no Portage state, so a server
-    that exists is a server that serves the tools — reads happen only when
-    a call arrives.
+    (``add-package-search``), the five package-set tools
+    (``add-package-sets``), and the environment tool
+    (``add-portage-environment``) are registered here, on the same server
+    that carries the gate: registration touches no Portage state, so a
+    server that exists is a server that serves the tools — reads happen
+    only when a call arrives.
 
     Args:
         config: The validated server configuration.
@@ -146,6 +148,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     use_flags.register(server)
     package_search.register(server)
     package_sets.register(server)
+    portage_environment.register(server)
     logger.info(
         "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",
         SERVER_NAME,

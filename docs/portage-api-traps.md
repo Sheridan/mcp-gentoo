@@ -7,10 +7,10 @@ verified against **Portage 3.0.83** on the target host by running them — not
 read from documentation. Published tutorials predate Portage 3.x and mostly
 do not import. Four traps cost the original spike its time, two more were
 verified while building the dependency core, one more surfaced under
-concurrent load, five more while building the USE-flag core, and four more
-while building the package-set adapter; they are recorded here so
-implementation and future maintenance do not rediscover them. Each is also
-marked at its call site inside the adapter.
+concurrent load, five more while building the USE-flag core, four more while
+building the package-set adapter, and two more while building the environment
+read; they are recorded here so implementation and future maintenance do not
+rediscover them. Each is also marked at its call site inside the adapter.
 
 Portage 3.x reorganized the Python API: `portage.repo` and `portage.portdb`
 no longer exist; the surface is `portage.repository`, `portage.dbapi.*`,
@@ -243,6 +243,36 @@ Portage's editable set API (`StaticFileSet` inherits `EditablePackageSet`) does 
 The `usersets` multiset (`StaticFileSet.multiBuilder`) walks the usersets directory and, per file: skips names starting with `.`, ending with `~`, or ending with `.metadata`; and names the set by the file's **full relative path** (a file `foo.bar` is the set `foo.bar`; a file under a subdirectory is named `sub/name`). A set the daemon creates must not collide with those skip rules — a created `.hidden` or `foo~` would never be listed by Portage or by `list_sets`.
 
 **Resolution:** `create_set` rejects names beginning with `.`, ending with `~`, or ending with `.metadata` — alongside `/`, a leading `@`, and emptiness — as `invalid_set_name`, so a created set is always one Portage shows. Dotted names (`foo.bar`) are accepted; the loader keeps them.
+
+## 17. Indexing settings for an absent key raises `NameError`, not `KeyError`
+
+`settings[var]` for a variable the settings do not carry is supposed to
+raise `KeyError`. On Portage 3.0.83 it does not: `_getitem` raises the
+`KeyError`, and `__getitem__`'s except-handler then calls
+`warnings.warn(...)` for its deprecated-key check — but `warnings` is never
+imported in `portage/package/ebuild/config.py`'s scope, so the handler
+itself dies with `NameError: name 'warnings' is not defined`. The caller
+sees a `NameError` instead of the `KeyError` and loses the signal about
+which key was missing. Verified with `EMERGE_DEFAULT_OPTS`, which the
+target host's configuration does not carry: `settings["EMERGE_DEFAULT_OPTS"]`
+raises `NameError`, while `settings.get("EMERGE_DEFAULT_OPTS")` returns
+`None` — the `.get` path never enters the broken handler.
+
+**Resolution:** the environment read enumerates `settings.keys()` once and
+reads values through `.get()` only — never index settings for a key that
+has not been seen in `keys()` (`get_environment` in `portage_read.py`).
+
+## 18. The deprecated `mygcfg` property crashes the same way
+
+`settings.mygcfg` — the raw make.conf dict — is deprecated, and its getter
+calls `warnings.warn("portage.config.mygcfg is deprecated", ...)`
+unconditionally: the same unimported `warnings` name as trap 17, so
+accessing the property raises `NameError` instead of emitting a
+deprecation warning or returning the dict. Verified on Portage 3.0.83.
+
+**Resolution:** the environment read never touches `mygcfg`; the per-layer
+provenance it needs comes from `settings.configdict`, whose `conf` layer
+carries the make.conf content without the deprecated property.
 
 ## When the traps resurface
 

@@ -16,12 +16,13 @@ this file) adds fakes for the dep-key ``aux_get`` and for
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import threading
 import time
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Container, Iterable, Mapping
 from typing import Any
 
 import pytest
@@ -31,6 +32,8 @@ from mcp_gentoo.portage_read import (
     DependencyResult,
     DependencyStatus,
     DepType,
+    EnvironmentSource,
+    EnvironmentVariable,
     FlagPackageEntry,
     InspectionResult,
     InspectionStatus,
@@ -2211,3 +2214,227 @@ def test_search_installed_packages_wires_the_handles_and_releases_the_lock(
     )
     assert portage_read._PORTAGE_LOCK.acquire(blocking=False)
     portage_read._PORTAGE_LOCK.release()
+
+
+# --- Portage environment: the scope and source rules ------------------------------------
+
+
+def _env_report(
+    merged: Mapping[str, str],
+    *,
+    file_layers: Mapping[str, Container[str]] | None = None,
+    env_layer: Iterable[str] = (),
+    process_env: Iterable[str] = (),
+) -> tuple[EnvironmentVariable, ...]:
+    """Run the environment core over a minimal fake world."""
+    return portage_read._assemble_environment(
+        merged=merged,
+        file_layers=file_layers if file_layers is not None else {},
+        env_layer=env_layer,
+        process_env=process_env,
+    )
+
+
+def test_a_file_layer_variable_is_reported_with_its_layer() -> None:
+    entries = _env_report({"MAKEOPTS": "-j16"}, file_layers={"conf": {"MAKEOPTS"}})
+    assert entries == (
+        EnvironmentVariable(name="MAKEOPTS", value="-j16", sources=(EnvironmentSource.MAKE_CONF,)),
+    )
+
+
+def test_an_injected_only_variable_is_reported_as_computed_by_portage() -> None:
+    """PORTAGE_CONFIGROOT exists only because Portage injects it — no file
+    mentions it, and the report must still carry it (the env-layer cut is
+    per key, not per layer)."""
+    entries = _env_report({"PORTAGE_CONFIGROOT": "/"}, env_layer={"PORTAGE_CONFIGROOT"})
+    assert entries == (
+        EnvironmentVariable(
+            name="PORTAGE_CONFIGROOT",
+            value="/",
+            sources=(EnvironmentSource.PORTAGE_COMPUTED,),
+        ),
+    )
+
+
+def test_a_copied_environment_variable_is_excluded() -> None:
+    """The noise the rule cuts: in the process environment, in the env
+    layer, in no file layer — not configuration."""
+    entries = _env_report(
+        {"KITTY_PID": "1234", "HOME": "/root"},
+        env_layer={"KITTY_PID"},
+        process_env={"KITTY_PID", "HOME"},
+    )
+    assert entries == ()
+
+
+def test_an_exported_variable_a_file_defines_is_reported_with_the_file_source() -> None:
+    """CONFIG_PROTECT is exported by the environment and defined by
+    /etc/env.d: the file layer keeps it, and the copy adds no source."""
+    entries = _env_report(
+        {"CONFIG_PROTECT": "/etc"},
+        file_layers={"env.d": {"CONFIG_PROTECT"}},
+        env_layer={"CONFIG_PROTECT"},
+        process_env={"CONFIG_PROTECT"},
+    )
+    assert entries == (
+        EnvironmentVariable(
+            name="CONFIG_PROTECT", value="/etc", sources=(EnvironmentSource.ENV_D,)
+        ),
+    )
+
+
+def test_portage_repositories_is_excluded_whatever_its_provenance() -> None:
+    """The denylist applies on top of the scope rule: injected or in a
+    file layer, the repos.conf blob never reaches the report."""
+    injected = _env_report({"PORTAGE_REPOSITORIES": "blob"}, env_layer={"PORTAGE_REPOSITORIES"})
+    assert injected == ()
+    filed = _env_report(
+        {"PORTAGE_REPOSITORIES": "blob"}, file_layers={"conf": {"PORTAGE_REPOSITORIES"}}
+    )
+    assert filed == ()
+
+
+def test_an_empty_value_is_reported_not_omitted() -> None:
+    """EPREFIX="" is a meaningful value (a non-prefix host), never an
+    absence (spec: empty values are shown)."""
+    entries = _env_report({"EPREFIX": ""}, env_layer={"EPREFIX"})
+    assert entries == (
+        EnvironmentVariable(
+            name="EPREFIX", value="", sources=(EnvironmentSource.PORTAGE_COMPUTED,)
+        ),
+    )
+
+
+def test_the_profile_layers_deduplicate_to_one_source() -> None:
+    """``defaults`` and ``features`` both label as profile; a variable in
+    both carries the label once."""
+    entries = _env_report(
+        {"USE": "ssl"},
+        file_layers={"features": {"USE"}, "defaults": {"USE"}},
+    )
+    assert entries[0].sources == (EnvironmentSource.PROFILE,)
+
+
+def test_sources_follow_merge_order() -> None:
+    """One variable in every reportable layer: sources run in merge
+    precedence, least significant first, with the duplicate profile
+    label collapsed."""
+    entries = _env_report(
+        {"CONFIG_PROTECT": "/etc"},
+        file_layers={
+            "env.d": {"CONFIG_PROTECT"},
+            "features": {"CONFIG_PROTECT"},
+            "globals": {"CONFIG_PROTECT"},
+            "defaults": {"CONFIG_PROTECT"},
+            "conf": {"CONFIG_PROTECT"},
+        },
+    )
+    assert entries[0].sources == (
+        EnvironmentSource.ENV_D,
+        EnvironmentSource.PROFILE,
+        EnvironmentSource.MAKE_GLOBALS,
+        EnvironmentSource.MAKE_CONF,
+    )
+
+
+def test_an_echoed_injected_variable_gains_no_computed_source() -> None:
+    """FEATURES is in the env layer and in file layers; the env-layer copy
+    is an echo of the merged value, so the sources are the files only."""
+    entries = _env_report(
+        {"FEATURES": "sandbox"},
+        file_layers={"globals": {"FEATURES"}, "conf": {"FEATURES"}},
+        env_layer={"FEATURES"},
+    )
+    assert entries[0].sources == (
+        EnvironmentSource.MAKE_GLOBALS,
+        EnvironmentSource.MAKE_CONF,
+    )
+
+
+def test_the_report_is_sorted_by_name() -> None:
+    entries = _env_report(
+        {"USE": "ssl", "ACCEPT_KEYWORDS": "amd64", "MAKEOPTS": "-j16"},
+        file_layers={"conf": {"USE", "ACCEPT_KEYWORDS", "MAKEOPTS"}},
+    )
+    assert [entry.name for entry in entries] == ["ACCEPT_KEYWORDS", "MAKEOPTS", "USE"]
+
+
+def test_package_context_variables_never_reach_the_report() -> None:
+    """A variable the package-context layers would carry (P, PV without
+    setcpv) is in merged but in no reportable layer: not host
+    configuration, never reported."""
+    entries = _env_report({"P": "openssl-3.0.0", "PV": "3.0.0"})
+    assert entries == ()
+
+
+def test_file_layers_exclude_the_package_context_layers() -> None:
+    """The rule excludes repo/pkg/pkginternal by construction, not by
+    observation: they are populated only through setcpv(), which the
+    environment read never calls."""
+    layers = {layer for layer, _ in portage_read._FILE_LAYERS}
+    assert layers == {"env.d", "features", "globals", "defaults", "conf"}
+    assert not layers & {"repo", "pkg", "pkginternal"}
+
+
+class FakeEnvSettings:
+    """Stands in for ``portage.config`` for the environment read: the
+    merged keys, their values, and the layer dict — nothing else."""
+
+    def __init__(self, merged: dict[str, str], configdict: dict[str, dict[str, str]]) -> None:
+        self._merged = merged
+        self.configdict = configdict
+
+    def keys(self) -> list[str]:
+        return list(self._merged)
+
+    def get(self, key: str, default: object = None) -> object:
+        return self._merged.get(key, default)
+
+
+def test_get_environment_wires_the_settings_and_releases_the_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The entry point extracts the plain data under the lock, assembles
+    outside it, and releases the lock when it returns (trap 7). The
+    denylist applies on the way: PORTAGE_REPOSITORIES is in the merged
+    settings and never reported; the env-layer echo of a file-backed
+    variable adds no source."""
+    monkeypatch.setattr(
+        portage_read,
+        "_build_settings",
+        lambda: FakeEnvSettings(
+            {"MAKEOPTS": "-j16", "PORTAGE_REPOSITORIES": "blob"},
+            {
+                "conf": {"MAKEOPTS": "-j16"},
+                "env": {"MAKEOPTS": "-j16", "PORTAGE_REPOSITORIES": "blob"},
+            },
+        ),
+    )
+
+    entries = portage_read.get_environment()
+
+    assert entries == (
+        EnvironmentVariable(name="MAKEOPTS", value="-j16", sources=(EnvironmentSource.MAKE_CONF,)),
+    )
+    assert portage_read._PORTAGE_LOCK.acquire(blocking=False)
+    portage_read._PORTAGE_LOCK.release()
+
+
+def test_get_environment_cuts_keys_the_process_environment_carries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The process environment flows into the rule: a key the process
+    exports, in the env layer, in no file layer — noise, never reported."""
+    monkeypatch.setattr(os, "environ", {"NOISE_KEY": "x"})
+    monkeypatch.setattr(
+        portage_read,
+        "_build_settings",
+        lambda: FakeEnvSettings(
+            {"MAKEOPTS": "-j16", "NOISE_KEY": "x"},
+            {"conf": {"MAKEOPTS": "-j16"}, "env": {"NOISE_KEY": "x"}},
+        ),
+    )
+
+    entries = portage_read.get_environment()
+
+    assert [entry.name for entry in entries] == ["MAKEOPTS"]

@@ -12,8 +12,9 @@ Portage and the unit suite stays independent of Gentoo (real-Portage
 coverage lives in ``tests/integration``).
 
 The API facts encoded here were verified against Portage 3.0.83 on the
-target host. The four traps that cost the original spike its time are
-recorded in ``docs/portage-api-traps.md`` and marked at their call sites.
+target host. The traps that cost the original spike its time — and the
+ones verified while building the dependency core — are recorded in
+``docs/portage-api-traps.md`` and marked at their call sites.
 """
 
 from __future__ import annotations
@@ -21,12 +22,27 @@ from __future__ import annotations
 import logging
 import os
 import re
+import threading
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+_PORTAGE_LOCK = threading.Lock()
+"""Serializes every Portage access in the process.
+
+Portage's module-level lazy state is not thread-safe: the legacy-global
+proxies construct on first use and their construction in
+``_get_legacy_global`` races (the ``portage._initializing_globals``
+set/delete has no reentrancy guard — trap 7 in
+``docs/portage-api-traps.md``), and every ``config`` construction clears
+a module-level EAPI cache. The MCP server runs tool handlers in worker
+threads, so concurrent cold calls race inside Portage itself. The reads
+are fast; serializing them matches Portage's single-threaded assumption
+and changes no result.
+"""
 
 _METADATA_KEYS = ("DESCRIPTION", "KEYWORDS", "IUSE")
 """The ebuild metadata fields the adapter reads, in response order."""
@@ -123,6 +139,65 @@ class InspectionResult:
     package: PackageInfo | None
 
 
+class DepType(StrEnum):
+    """The five Gentoo dependency variables the dependency tools report.
+
+    Each value doubles as the ebuild aux key ``aux_get`` reads, so one
+    tool per type reports exactly one variable and never mixes in another
+    (spec: dependencies are reported per type).
+    """
+
+    BDEPEND = "BDEPEND"
+    DEPEND = "DEPEND"
+    RDEPEND = "RDEPEND"
+    PDEPEND = "PDEPEND"
+    IDEPEND = "IDEPEND"
+
+
+class DependencyStatus(StrEnum):
+    """The outcome of one dependency report.
+
+    The four failure statuses are distinct outcomes the spec separates:
+    a package absent from the tree, a package with no version for the
+    host architecture, a package whose versions are all masked, and a
+    named version that does not exist.
+    """
+
+    FOUND = "found"
+    PACKAGE_NOT_FOUND = "package_not_found"
+    VERSION_NOT_FOUND = "version_not_found"
+    NO_VERSION_FOR_ARCHITECTURE = "no_version_for_architecture"
+    ALL_VERSIONS_MASKED = "all_versions_masked"
+
+
+@dataclass(frozen=True, slots=True)
+class DependencyResult:
+    """The outcome of one dependency report.
+
+    ``FOUND`` carries the resolved version with its dependency entries;
+    a failure status carries ``None`` and no entries, and ``reason`` is
+    phrased to be understood and relayed by an LLM client (design
+    decision 5) — the status remains the stable machine contract.
+
+    Attributes:
+        status: What happened.
+        version: The resolved ``category/package-version`` the report
+            describes — the named version, or the newest unmasked one;
+            ``None`` unless ``status`` is :attr:`DependencyStatus.FOUND`.
+        dependencies: Structured entries — ``{"atom": ...}`` for a
+            declared atom, ``{"or": [...]}`` for an OR group,
+            ``{"blocker": ...}`` for a blocker (design decision 4);
+            empty unless ``status`` is ``FOUND``.
+        reason: The explanation for a failure status; ``None`` when
+            ``status`` is ``FOUND``.
+    """
+
+    status: DependencyStatus
+    version: str | None
+    dependencies: tuple[dict[str, Any], ...]
+    reason: str | None
+
+
 def inspect_package(atom: str, version: str | None = None) -> InspectionResult:
     """Inspect *atom*, reporting every version or the one named.
 
@@ -148,22 +223,85 @@ def inspect_package(atom: str, version: str | None = None) -> InspectionResult:
             lookup that raises) propagates unchanged. Every version in a
             successful result states a definitive masked value; guessing a
             flag instead of reporting one would not.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK`:
+        Portage's lazy global state is not thread-safe (trap 7).
     """
-    settings = _build_settings()
-    portdb = _build_portdb(settings)
-    vardb = _build_vardb(settings)
-    result = _collect(
-        atom,
-        version,
-        settings=settings,
-        portdb=portdb,
-        vardb=vardb,
-        masking_lookup=_build_masking_lookup(settings, portdb),
-        cpv_sort_key=_build_cp_sort_key(),
-    )
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        portdb = _build_portdb(settings)
+        vardb = _build_vardb(settings)
+        result = _collect(
+            atom,
+            version,
+            settings=settings,
+            portdb=portdb,
+            vardb=vardb,
+            masking_lookup=_build_masking_lookup(settings, portdb),
+            cpv_sort_key=_build_cp_sort_key(),
+        )
     logger.debug(
         "inspected %s (version=%s): %s",
         atom,
+        version,
+        result.status.value,
+    )
+    return result
+
+
+def get_dependencies(atom: str, version: str | None, dep_type: DepType) -> DependencyResult:
+    """Report the declared dependencies of *atom* for one dependency type.
+
+    One ``portage.config`` and one tree handle are constructed per call
+    and passed through, so the resolved version and its dependencies are
+    evaluated against the same view of the system (design decision 6).
+    The call is read only: no package state changes and no database lock
+    is held when it returns.
+
+    Args:
+        atom: A ``category/package`` atom.
+        version: A version; when named, it is validated against the
+            tree's version list and reported even when masked, and a
+            version the tree does not carry is reported as not found
+            rather than substituted. When omitted, the newest version
+            unmasked for the host architecture is resolved by descending
+            from the highest (design decision 3).
+        dep_type: Which dependency variable to report — only that type's
+            entries are returned (spec: dependencies are reported per
+            type).
+
+    Returns:
+        The :class:`DependencyResult`.
+
+    Raises:
+        InvalidCpvError: If a Portage entry point is reached with a string
+            that is not a full CPV — a programming error, given the
+            adapter resolves versions through ``cp_list`` first.
+        Exception: A failure inside Portage itself (for example, a masking
+            lookup that raises) propagates unchanged.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK`:
+        Portage's lazy global state is not thread-safe (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        portdb = _build_portdb(settings)
+        result = _resolve_dependencies(
+            atom,
+            version,
+            dep_type,
+            settings=settings,
+            portdb=portdb,
+            masking_lookup=_build_masking_lookup(settings, portdb),
+            cpv_sort_key=_build_cp_sort_key(),
+            use_reduce=_build_use_reduce(),
+        )
+    logger.debug(
+        "dependencies of %s (%s, version=%s): %s",
+        atom,
+        dep_type.value,
         version,
         result.status.value,
     )
@@ -200,10 +338,14 @@ def _build_vardb(settings: Any) -> Any:
     """Open the installed-database.
 
     Trap 1 again: the class is ``vardbapi`` and lives in ``vartree``.
+    Trap 7: bind settings as a keyword — ``vardbapi``'s first positional
+    parameter is an unused legacy ``categories``, so a positional call
+    silently discards the settings snapshot and falls back to the global
+    legacy-settings proxy, which races on cold concurrent starts.
     """
     from portage.dbapi.vartree import vardbapi
 
-    return vardbapi(settings)
+    return vardbapi(settings=settings)
 
 
 def _build_masking_lookup(settings: Any, portdb: Any) -> Callable[[str], list[str]]:
@@ -234,6 +376,20 @@ def _build_cp_sort_key() -> Any:
     from portage.versions import cpv_sort_key
 
     return cpv_sort_key()
+
+
+def _build_use_reduce() -> Any:
+    """Bind Portage's USE-conditional evaluator.
+
+    The evaluator is the design's contract for "what this package declares
+    it needs on this host" (design decision 1). Trap 5: it must be called
+    with ``flat=False`` — the call site in :func:`_extract_dependencies`
+    passes it, and a unit test pins it. The return is typed ``Any`` like
+    the other builders: ``portage`` ships no type information.
+    """
+    from portage.dep import use_reduce
+
+    return use_reduce
 
 
 # --- The testable core: injected handles, no Portage import --------------
@@ -363,3 +519,197 @@ def _split_use_flags(
     enabled = tuple(flag for flag in available if flag in enabled_names)
     disabled = tuple(flag for flag in available if flag not in enabled_names)
     return enabled, disabled
+
+
+# --- The dependency core: injected handles, no Portage import ---------------
+
+
+#: The token ``use_reduce(flat=False)`` emits before an OR group's
+#: alternatives (design decision 4; trap 5 in
+#: ``docs/portage-api-traps.md``).
+_OR_MARKER = "||"
+
+#: A ``getmaskingstatus`` keyword reason — ``~amd64 keyword``,
+#: ``-arm keyword``, ``missing keyword`` (design decision 5).
+_KEYWORD_REASON = re.compile(r"^([~\-]?)([A-Za-z0-9_]+) keyword$")
+
+
+def _resolve_dependencies(
+    atom: str,
+    version: str | None,
+    dep_type: DepType,
+    *,
+    settings: Any,
+    portdb: Any,
+    masking_lookup: Callable[[str], list[str]],
+    cpv_sort_key: Any,
+    use_reduce: Callable[..., Any],
+) -> DependencyResult:
+    """Resolve the version and read the dependencies from injected handles.
+
+    Every Portage object arrives from the builders above; nothing here
+    imports Portage, which is what lets the unit suite exercise the whole
+    path with fakes.
+    """
+    cpvs = tuple(sorted(portdb.cp_list(atom), key=cpv_sort_key))
+    if not cpvs:
+        return DependencyResult(
+            status=DependencyStatus.PACKAGE_NOT_FOUND,
+            version=None,
+            dependencies=(),
+            reason=f"the tree carries no package matching {atom!r}",
+        )
+
+    if version is not None:
+        cpv = f"{atom}-{version}"
+        if cpv not in cpvs:
+            return DependencyResult(
+                status=DependencyStatus.VERSION_NOT_FOUND,
+                version=None,
+                dependencies=(),
+                reason=(f"{atom} has no version {version} in the tree; no version was substituted"),
+            )
+    else:
+        # Descend from the highest (design decision 3); collect the
+        # masking reasons on the way so the unresolvable case below can
+        # phrase them without a second pass over the tree.
+        reasons: dict[str, list[str]] = {}
+        resolved: str | None = None
+        for candidate in reversed(cpvs):
+            lookup = masking_lookup(candidate)
+            reasons[candidate] = lookup
+            if not lookup:
+                resolved = candidate
+                break
+        if resolved is None:
+            return _unresolvable(atom, cpvs, reasons)
+        cpv = resolved
+
+    return DependencyResult(
+        status=DependencyStatus.FOUND,
+        version=cpv,
+        dependencies=_extract_dependencies(
+            cpv, dep_type, settings=settings, portdb=portdb, use_reduce=use_reduce
+        ),
+        reason=None,
+    )
+
+
+def _unresolvable(
+    atom: str, cpvs: Sequence[str], reasons: dict[str, list[str]]
+) -> DependencyResult:
+    """The failure result when no version resolves (design decision 5).
+
+    ``getmaskingstatus``'s ``missing keyword`` reason is exactly the
+    signal that a version carries no keyword for the host architecture at
+    all; a version masked for anything else — ``package.mask``, an
+    unaccepted testing keyword — does carry the architecture. So "no
+    version for the architecture" is when *every* version reports
+    ``missing keyword``, and "all versions masked" is otherwise.
+    """
+    count = len(cpvs)
+    plural = "s" if count != 1 else ""
+    masked = [(cpv, reasons[cpv]) for cpv in reversed(cpvs)]
+    with_arch = [(cpv, why) for cpv, why in masked if "missing keyword" not in why]
+    if not with_arch:
+        return DependencyResult(
+            status=DependencyStatus.NO_VERSION_FOR_ARCHITECTURE,
+            version=None,
+            dependencies=(),
+            reason=(
+                f"{atom} is in the tree, but none of its {count} version{plural} "
+                "carries a keyword for this host's architecture"
+            ),
+        )
+    cpv, why = with_arch[0]  # newest-first: the newest carrying the architecture
+    return DependencyResult(
+        status=DependencyStatus.ALL_VERSIONS_MASKED,
+        version=None,
+        dependencies=(),
+        reason=(
+            f"every one of {atom}'s {count} version{plural} is masked for this "
+            f"host; the newest carrying a host-architecture keyword ({cpv}) is "
+            f"masked: {_phrase_reasons(why)}"
+        ),
+    )
+
+
+def _phrase_reasons(reasons: Sequence[str]) -> str:
+    """Phrase ``getmaskingstatus`` reasons for an LLM client.
+
+    The raw reasons are internal strings the project does not guarantee;
+    the phrasing keeps their content — which keyword, which mask — but
+    not their form (design decision 5). Anything outside the
+    keyword/package.mask vocabulary — LICENSE, PROPERTIES, RESTRICT,
+    invalid — passes through unchanged.
+    """
+    phrases: list[str] = []
+    for reason in reasons:
+        match = _KEYWORD_REASON.match(reason)
+        if reason == "package.mask":
+            phrases.append("package.mask")
+        elif reason == "missing keyword":
+            phrases.append("no keyword for this host's architecture")
+        elif match is not None and match.group(1) == "~":
+            phrases.append(f"unaccepted testing keyword {match.group(2)}")
+        elif match is not None and match.group(1) == "-":
+            phrases.append(f"keyword explicitly masked ({reason.split()[0]})")
+        else:
+            phrases.append(reason)
+    return ", ".join(phrases)
+
+
+def _extract_dependencies(
+    cpv: str,
+    dep_type: DepType,
+    *,
+    settings: Any,
+    portdb: Any,
+    use_reduce: Callable[..., Any],
+) -> tuple[dict[str, Any], ...]:
+    """Read one CPV's dependency string and reduce it to structured entries.
+
+    ``aux_get`` returns the raw string — operators, slots, USE
+    conditionals, blockers, and OR groups included; ``use_reduce``
+    evaluates the USE conditionals against the host's effective USE, the
+    design's contract for "what this package declares it needs on this
+    host" (design decision 1). Trap 5: ``flat=False`` is what keeps
+    OR-group extents unambiguous, and the EAPI read alongside the dep key
+    keeps the evaluator as strict as the ebuild demands.
+    """
+    _require_cpv(cpv)  # trap 2 guard: aux_get demands a full CPV
+    raw, eapi = portdb.aux_get(cpv, (dep_type.value, "EAPI"))
+    reduced = use_reduce(
+        raw,
+        uselist=settings["USE"].split(),
+        eapi=eapi.strip() or None,
+        flat=False,
+    )
+    return tuple(_dependency_entries(reduced))
+
+
+def _dependency_entries(tokens: Sequence[Any]) -> list[dict[str, Any]]:
+    """Collapse a ``use_reduce(flat=False)`` token list into entries.
+
+    The ``||`` marker is followed by its alternatives as a nested list;
+    it becomes an ``or`` entry wrapping them, parsed the same way
+    (design decision 4). A ``!``/``!!`` token is a blocker and keeps its
+    markers, as declared. Everything else is a declared atom, kept
+    exactly as written — operators (``>=``), slots (``:0=``, ``:=``), and
+    package-side USE deps (``[ssl]``) included (spec: declared atoms are
+    returned, not resolved versions).
+    """
+    entries: list[dict[str, Any]] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == _OR_MARKER:
+            entries.append({"or": _dependency_entries(tokens[index + 1])})
+            index += 2
+        elif isinstance(token, str) and token.startswith("!"):
+            entries.append({"blocker": token})
+            index += 1
+        else:
+            entries.append({"atom": token})
+            index += 1
+    return entries

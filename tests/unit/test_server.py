@@ -25,7 +25,7 @@ import pytest
 import uvicorn
 from mcp.server import MCPServer
 
-from mcp_gentoo import logging_setup, package_info
+from mcp_gentoo import logging_setup, package_dependencies, package_info
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.logging_setup import LOG_LEVEL_ENV_VAR
@@ -116,12 +116,16 @@ def test_build_server_formats_ipv6_authorities() -> None:
 # --- add-package-info task 2.4: the tool rides on the base server -------------
 
 
-def test_build_server_registers_the_package_info_tool() -> None:
+def test_build_server_registers_the_info_and_dependency_tools() -> None:
     """Registration touches no Portage state: a server that exists is a
-    server that serves the tool."""
+    server that serves the tools (add-package-info task 2.4,
+    add-package-dependencies task 2.2)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
-    assert [tool.name for tool in tools] == [package_info.TOOL_NAME]
+    assert [tool.name for tool in tools] == [
+        package_info.TOOL_NAME,
+        *package_dependencies.TOOL_NAMES,
+    ]
 
 
 def test_the_tool_schema_requires_a_package_and_offers_a_version() -> None:

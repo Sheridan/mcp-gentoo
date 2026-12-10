@@ -10,6 +10,7 @@ nav:
   - Home: index.md
   - Access model: access.md
   - Package inspection: package-inspection.md
+  - Package dependencies: package-dependencies.md
   - Deployment: deployment.md
   - Logging: logging.md
   - Test packages: test-packages.md

@@ -86,7 +86,12 @@ def _atom_with_one_version(package_list: tuple[str, ...], portdb: Any) -> tuple[
 
 def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServer]) -> None:
     """A client discovers the tool, its schema, and calls it — the calls
-    below are the "calls it successfully with a valid credential" half."""
+    below are the "calls it successfully with a valid credential" half.
+
+    The dependency tools (add-package-dependencies task 2.2) ride on the
+    same server; the list is pinned so a tool that silently disappears is
+    caught here.
+    """
     server = start_server()
 
     async def run() -> Any:  # the SDK's list of MCPTool
@@ -98,8 +103,16 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
                     return (await session.list_tools()).tools
 
     tools = asyncio.run(run())
-    assert [tool.name for tool in tools] == ["inspect_package"]
-    schema: dict[str, Any] = tools[0].input_schema
+    by_name = {tool.name: tool for tool in tools}
+    assert set(by_name) == {
+        "inspect_package",
+        "get_build_dependencies",
+        "get_target_build_dependencies",
+        "get_runtime_dependencies",
+        "get_post_dependencies",
+        "get_install_phase_dependencies",
+    }
+    schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"
     assert "version" in schema["properties"]
     assert schema.get("required") == ["package"]

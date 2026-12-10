@@ -16,10 +16,12 @@ this file) adds fakes for the dep-key ``aux_get`` and for
 
 from __future__ import annotations
 
+import re
 import sys
 import threading
 import time
 import types
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -35,6 +37,9 @@ from mcp_gentoo.portage_read import (
     InvalidCpvError,
     PackageFlagDescription,
     PackageInfo,
+    SearchMatch,
+    SearchResult,
+    SearchStatus,
     UnreadablePackage,
     UseExpandValue,
     UseFlagInfo,
@@ -61,6 +66,7 @@ from mcp_gentoo.portage_read import (
     _scan_profile_descriptions,
     _scan_tree,
     _ScannedCpv,
+    _search_tree,
     _split_use_flags,
     _strip_use_defaults,
     inspect_package,
@@ -1593,3 +1599,175 @@ def test_public_scan_abort_releases_the_portage_lock(
     # the server for every other tool.
     assert portage_read._PORTAGE_LOCK.acquire(blocking=False)
     portage_read._PORTAGE_LOCK.release()
+
+
+# --- add-package-search task 1.2: the search core ----------------------------------
+
+
+SEARCH_REPO_NAMES = {"repo-main": "gentoo", "repo-overlay": "overlay"}
+"""The fake repository paths' names, for the search core's entries."""
+
+SEARCH_REPOS: dict[str, dict[str, list[tuple[str, str | None]]]] = {
+    "repo-main": {
+        "app-editors/mg": [
+            ("app-editors/mg-20240709", "MicroGnuEmacs, a port from the BSDs"),
+            ("app-editors/mg-20260719", ""),
+        ],
+        "net-misc/ipcalc-ng": [
+            ("net-misc/ipcalc-ng-1.2.0", "IP address calculation tool"),
+        ],
+    },
+    "repo-overlay": {
+        "app-editors/mg": [
+            ("app-editors/mg-20260719", "MicroGnuEmacs with overlay fixes"),
+        ],
+    },
+}
+"""Two repositories: the main tree and an overlay carrying mg as well."""
+
+
+def run_search(
+    pattern: str,
+    *,
+    repos: dict[str, dict[str, list[tuple[str, str | None]]]] | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+    reads: list[tuple[str, str]] | None = None,
+) -> SearchResult:
+    """Run the search core against a fake multi-repository tree.
+
+    ``repos`` maps a repository path to ``{cp: [(cpv, description_or_None),
+    ...]}``; a ``None`` description means the version's metadata could not
+    be read. ``reads`` records every ``(repo, cpv)`` the core asked for.
+    """
+    tree = SEARCH_REPOS if repos is None else repos
+    cps: dict[str, dict[str, list[str]]] = {}
+    descriptions: dict[tuple[str, str], str | None] = {}
+    for repo_path, entries in tree.items():
+        cps[repo_path] = {cp: [cpv for cpv, _ in versions] for cp, versions in entries.items()}
+        for cp, versions in entries.items():
+            for cpv, description in versions:
+                descriptions[(repo_path, cpv)] = description
+
+    def cp_all(repo_path: str) -> list[str]:
+        return list(cps.get(repo_path, {}))
+
+    def cp_list(repo_path: str, cp: str) -> list[str]:
+        return list(cps.get(repo_path, {}).get(cp, []))
+
+    def read_description(repo_path: str, cpv: str) -> list[str] | None:
+        if reads is not None:
+            reads.append((repo_path, cpv))
+        description = descriptions[(repo_path, cpv)]
+        return None if description is None else [description]
+
+    return _search_tree(
+        re.compile(pattern),
+        porttrees=list(tree),
+        repo_names=SEARCH_REPO_NAMES,
+        cp_all=cp_all,
+        cp_list=cp_list,
+        read_description=read_description,
+        progress=progress,
+        should_abort=should_abort,
+    )
+
+
+def test_search_matches_by_atom() -> None:
+    """The atom matches → the pair is reported; case-sensitivity holds
+    (query-conventions): ``IPCALC`` matches neither atom nor description."""
+    result = run_search("ipcalc")
+    assert result.status is SearchStatus.FOUND
+    assert result.matches == (SearchMatch(repository="gentoo", package="net-misc/ipcalc-ng"),)
+    assert result.reason is None
+
+    upper = run_search("IPCALC")
+    assert upper.matches == ()
+    assert upper.reason is not None
+
+
+def test_search_matches_a_description_in_any_version() -> None:
+    """``BSDs`` is recorded by the *older* version only — the pair still
+    matches: any version's DESCRIPTION counts."""
+    result = run_search("BSDs")
+    assert result.matches == (SearchMatch(repository="gentoo", package="app-editors/mg"),)
+
+
+def test_search_without_matches_is_a_successful_empty_result() -> None:
+    """Empty is never an error (spec): FOUND with no matches and a reason."""
+    result = run_search("zzz-no-such-thing")
+    assert result.status is SearchStatus.FOUND
+    assert result.matches == ()
+    assert "zzz-no-such-thing" in (result.reason or "")
+
+
+def test_search_reports_one_entry_per_repository() -> None:
+    """The same package in two repositories matches by atom → one entry
+    per repository (spec: each matching repository copy is one entry)."""
+    result = run_search("mg")
+    assert result.matches == (
+        SearchMatch(repository="gentoo", package="app-editors/mg"),
+        SearchMatch(repository="overlay", package="app-editors/mg"),
+    )
+
+
+def test_search_evaluates_copies_independently() -> None:
+    """The overlay-only description reports the overlay copy alone —
+    the main tree's copy matches nothing and is not reported (spec)."""
+    result = run_search("overlay fixes")
+    assert result.matches == (SearchMatch(repository="overlay", package="app-editors/mg"),)
+
+
+def test_search_records_unreadable_versions_and_name_still_matches() -> None:
+    """Spec: a name matches although every version is unreadable — the
+    entry is still reported and the unreadable versions are listed with
+    their repository, never silently dropped."""
+    repos = {
+        "repo-main": {"app-editors/mg": [("app-editors/mg-20260719", None)]},
+        "repo-overlay": {"app-editors/mg": [("app-editors/mg-20260719", None)]},
+    }
+    result = run_search("mg", repos=repos)
+    assert len(result.matches) == 2
+    assert {(entry.repository, entry.cpv) for entry in result.unreadable} == {
+        ("gentoo", "app-editors/mg-20260719"),
+        ("overlay", "app-editors/mg-20260719"),
+    }
+    assert all(entry.reason for entry in result.unreadable)
+
+
+def test_search_orders_by_package_then_repository() -> None:
+    """The deterministic order is (package, repository) (spec)."""
+    result = run_search(".")
+    assert [(match.package, match.repository) for match in result.matches] == [
+        ("app-editors/mg", "gentoo"),
+        ("app-editors/mg", "overlay"),
+        ("net-misc/ipcalc-ng", "gentoo"),
+    ]
+
+
+def test_search_reports_progress(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(portage_read, "_PROGRESS_EVERY", 1)
+    seen: list[tuple[int, int]] = []
+    run_search("mg", progress=lambda done, total: seen.append((done, total)))
+    # Four versions across the two repositories, polled every version,
+    # then the closing (total, total).
+    assert seen[:4] == [(1, 4), (2, 4), (3, 4), (4, 4)]
+    assert seen[-1] == (4, 4)
+
+
+def test_search_abort_stops_early(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An abort stops the scan and returns the partial result — the basis
+    for cancellation releasing the Portage lock (design decision 13)."""
+    monkeypatch.setattr(portage_read, "_PROGRESS_EVERY", 100)
+    reads: list[tuple[str, str]] = []
+    polls = {"n": 0}
+
+    def should_abort() -> bool:
+        polls["n"] += 1
+        return polls["n"] > 3
+
+    result = run_search("mg", should_abort=should_abort, reads=reads)
+    assert len(reads) == 3
+    # The first pair (the main tree's mg) was evaluated and matched; the
+    # scan stopped before the remaining versions.
+    assert result.matches == (SearchMatch(repository="gentoo", package="app-editors/mg"),)

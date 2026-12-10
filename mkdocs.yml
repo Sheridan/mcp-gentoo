@@ -11,6 +11,7 @@ nav:
   - Access model: access.md
   - Package inspection: package-inspection.md
   - Package dependencies: package-dependencies.md
+  - Package search: package-search.md
   - USE flags: use-flags.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md

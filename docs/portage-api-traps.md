@@ -177,6 +177,15 @@ repository name per version comes from `findname2(cpv)`, which returns
 (`_build_repo_of`). Package entries name the winning repository, and a
 package present in several repositories is reported once.
 
+The package search tool (`search_packages`) deliberately does **not**
+apply this resolution: its result unit is the `(repository, package)`
+pair, so it walks each repository on its own — `cp_all(trees=[repo])`
+and `cp_list(cp, mytree=repo)` — reads each version's metadata from that
+repository with `aux_get(cpv, keys, mytree=repo)`, and reports one entry
+per repository whose copy matches. Duplicates are the point, not an
+artifact to collapse (design decision 1 of `add-package-search`; see
+[Package search](package-search.md)).
+
 ## 11. The atom matcher and the atom validator are not the same thing
 
 `xmatch` and `Atom` disagree at the edges, in the direction that matters

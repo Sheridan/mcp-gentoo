@@ -1840,3 +1840,293 @@ def _expand_of(
         if any(flag == f"{stem}_{value}" for value in described.expand_values.get(stem, {})):
             return variable
     return None
+
+
+# --- Package search: types ---------------------------------------------------------
+
+
+class SearchStatus(StrEnum):
+    """The outcome of one package search.
+
+    The facade only ever answers ``found`` — a pattern that matches nothing
+    is a successful empty result (spec: empty is never an error), and a
+    pattern that cannot compile never reaches the scan: the handler layer
+    shapes ``invalid_pattern`` from the query-conventions grammar, the
+    ``UseFlagStatus`` precedent.
+    """
+
+    FOUND = "found"
+    INVALID_PATTERN = "invalid_pattern"
+
+
+@dataclass(frozen=True, slots=True)
+class SearchMatch:
+    """One (repository, package) pair matching a search pattern.
+
+    The pair — not the package — is the result unit (design decision 1):
+    a package present in several repositories yields one entry per
+    repository whose copy matches.
+
+    Attributes:
+        repository: The configured repository providing the matching copy,
+            by its repository name.
+        package: The ``category/package`` atom of the matching copy,
+            without a version.
+    """
+
+    repository: str
+    package: str
+
+
+@dataclass(frozen=True, slots=True)
+class SearchUnreadable:
+    """One version whose metadata Portage could not read during a search.
+
+    The repository is carried because the scan is per-repository: a broken
+    ebuild in one repository says nothing about the same package's copy in
+    another.
+
+    Attributes:
+        repository: The repository whose copy of the package carries the
+            unreadable version.
+        cpv: The unreadable ``category/package-version``.
+        reason: Why the metadata could not be read.
+    """
+
+    repository: str
+    cpv: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class SearchResult:
+    """The outcome of one package search.
+
+    ``FOUND`` carries every matching (repository, package) pair, ordered by
+    (package, repository), plus the unreadable versions encountered; a
+    pattern that matches nothing is a ``FOUND`` result with an empty match
+    list and a reason (spec: empty is never an error).
+
+    Attributes:
+        status: What happened.
+        matches: Every matching pair, sorted by (package, repository).
+        unreadable: The versions whose metadata could not be read, sorted
+            by (cpv, repository) — surfaced, never silently dropped.
+        reason: The explanation for a ``FOUND`` result with no matches;
+            ``None`` when at least one pair matched.
+    """
+
+    status: SearchStatus
+    matches: tuple[SearchMatch, ...]
+    unreadable: tuple[SearchUnreadable, ...]
+    reason: str | None
+
+
+# --- Package search: the scan core ------------------------------------------------
+
+
+def _search_tree(
+    pattern: re.Pattern[str],
+    *,
+    porttrees: Sequence[str],
+    repo_names: Mapping[str, str],
+    cp_all: Callable[[str], Sequence[str]],
+    cp_list: Callable[[str, str], Sequence[str]],
+    read_description: Callable[[str, str], list[str] | None],
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> SearchResult:
+    """Match one compiled pattern against every repository's copies.
+
+    Each configured repository is walked on its own (design decision 2):
+    its CPs through ``cp_all``, its versions through ``cp_list``, and each
+    version's ``DESCRIPTION`` through the fault-tolerant reader. CPVs are
+    never deduplicated across repositories — the ``(repository, package)``
+    pair is the result unit (design decision 1), so trap 10's resolution
+    is deliberately not applied here.
+
+    A pair matches when the pattern matches its atom ``category/package``
+    or the ``DESCRIPTION`` of any of that repository's versions. Copies
+    are evaluated independently: a description matching in one repository
+    does not report another repository's copy of the same package. A
+    version whose metadata cannot be read becomes an ``unreadable`` entry
+    carrying its repository, never a silently dropped one, and a name
+    match never depends on readable metadata. ``progress`` and
+    ``should_abort`` are polled every ``_PROGRESS_EVERY`` versions; an
+    abort stops the scan and returns the partial result — the pair being
+    processed when the abort arrives is not reported, exactly like the
+    pairs after it.
+    """
+    # Phase 1: enumerate the work list, so the progress total is known
+    # before the first metadata read.
+    work: dict[tuple[str, str], list[str]] = {}
+    total = 0
+    for repo_path in porttrees:
+        for cp in cp_all(repo_path):
+            cpvs = list(cp_list(repo_path, cp))
+            if cpvs:
+                work[(repo_path, cp)] = cpvs
+                total += len(cpvs)
+
+    # Phase 2: read every version's description and evaluate each pair.
+    matches: list[SearchMatch] = []
+    unreadable: list[SearchUnreadable] = []
+    done = 0
+    aborted = False
+    for (repo_path, cp), cpvs in work.items():
+        if aborted:
+            break
+        repo_name = repo_names.get(repo_path, os.path.basename(repo_path))
+        matched = pattern.search(cp) is not None
+        for cpv in cpvs:
+            if should_abort is not None and should_abort():
+                aborted = True
+                break
+            values = read_description(repo_path, cpv)
+            done += 1
+            if values is None:
+                unreadable.append(
+                    SearchUnreadable(repository=repo_name, cpv=cpv, reason=_UNREADABLE_REASON)
+                )
+            elif not matched and pattern.search(values[0]):
+                matched = True
+            if progress is not None and done % _PROGRESS_EVERY == 0:
+                progress(done, total)
+        if matched and not aborted:
+            matches.append(SearchMatch(repository=repo_name, package=cp))
+    if progress is not None:
+        progress(total, total)
+    reason = None
+    if not matches:
+        reason = (
+            "no package atom and no version description in the configured "
+            f"repositories matches {pattern.pattern!r}"
+        )
+    return SearchResult(
+        status=SearchStatus.FOUND,
+        matches=tuple(sorted(matches, key=lambda match: (match.package, match.repository))),
+        unreadable=tuple(sorted(unreadable, key=lambda entry: (entry.cpv, entry.repository))),
+        reason=reason,
+    )
+
+
+# --- Package search: the public entry point ------------------------------------------
+
+
+def search_packages(
+    pattern: re.Pattern[str],
+    *,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> SearchResult:
+    """Match one compiled pattern against the tree's package atoms and descriptions.
+
+    Each configured repository is walked on its own and every
+    (repository, package) pair is evaluated independently (design decision
+    1): the pair matches when the pattern matches its ``category/package``
+    atom or the ``DESCRIPTION`` of any of that repository's versions. A
+    package present in several repositories is reported once per repository
+    whose copy matches — trap 10's deduplication is deliberately not applied
+    here. The call is read only: no package state changes and no database
+    lock is held when it returns.
+
+    Args:
+        pattern: A compiled search pattern; the caller validated it — the
+            handler layer shapes ``invalid_pattern`` from the
+            query-conventions grammar, so a pattern that cannot compile
+            never reaches the scan.
+        progress: Called periodically as ``(done, total)`` while the tree
+            scan runs; ``total`` counts the (repository, version) pairs to
+            read.
+        should_abort: Polled periodically; when it returns true the scan
+            stops early and the partial result is returned (design
+            decision 13).
+
+    Returns:
+        The :class:`SearchResult`.
+
+    Raises:
+        Exception: A failure inside Portage itself propagates unchanged.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK`:
+        Portage's lazy global state is not thread-safe (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        portdb = _build_portdb(settings)
+        porttrees = tuple(portdb.porttrees)
+        result = _search_tree(
+            pattern,
+            porttrees=porttrees,
+            repo_names={path: str(portdb.getRepositoryName(path)) for path in porttrees},
+            cp_all=_build_cp_all(portdb),
+            cp_list=_build_cp_list(portdb),
+            read_description=_build_description_reader(portdb),
+            progress=progress,
+            should_abort=should_abort,
+        )
+    logger.debug(
+        "searched the tree: %s matches, %s unreadable",
+        len(result.matches),
+        len(result.unreadable),
+    )
+    return result
+
+
+# --- Package search: Portage wiring ---------------------------------------------------
+
+
+def _build_cp_all(portdb: Any) -> Callable[[str], Sequence[str]]:
+    """Bind the per-repository CP enumeration (design decision 2).
+
+    ``cp_all(trees=[repo])`` lists one repository's category/package
+    directories with Portage's own atom validation; a category the
+    repository does not carry is survived silently by
+    ``portage.util.listdir`` (verified on the target host).
+    """
+
+    def cp_all(repo_path: str) -> Sequence[str]:
+        # Coerce: portdb is untyped (no stubs by design), and the declared
+        # return type must hold against a real list.
+        return list(portdb.cp_all(trees=[repo_path]))
+
+    return cp_all
+
+
+def _build_cp_list(portdb: Any) -> Callable[[str, str], Sequence[str]]:
+    """Bind the per-repository version enumeration.
+
+    ``cp_list(cp, mytree=repo)`` lists that repository's versions from its
+    ebuild filenames through ``pkgsplit`` and ``ver_regexp`` — the same
+    validation Portage itself applies. The results are ``_pkg_str`` objects
+    (a ``str`` subclass), which the scan core treats as plain strings.
+    """
+
+    def cp_list(repo_path: str, cp: str) -> Sequence[str]:
+        return list(portdb.cp_list(cp, mytree=repo_path))
+
+    return cp_list
+
+
+def _build_description_reader(portdb: Any) -> Callable[[str, str], list[str] | None]:
+    """Bind the per-repository DESCRIPTION reader, fault-tolerantly.
+
+    ``aux_get(cpv, keys, mytree=repo)`` reads the repository's own copy of
+    the version — its md5-cache entry, with the metadata phase as the
+    fallback — so a duplicated CPV is read once per repository it lives in
+    (design decision 1: trap 10's deduplication is deliberately not
+    applied). Trap 8's failure modes become ``None``: ``PortageKeyError``
+    on a broken or missing ebuild, ``CorruptionKeyError`` on a corrupt
+    cache entry. With several trees ``mytree`` is honoured; on a single-tree
+    host it is ignored safely — the winner is the only repository there.
+    """
+    from portage.exception import CorruptionKeyError, PortageKeyError
+
+    def read_description(repo_path: str, cpv: str) -> list[str] | None:
+        try:
+            return list(portdb.aux_get(cpv, ("DESCRIPTION",), mytree=repo_path))
+        except (PortageKeyError, CorruptionKeyError):
+            return None
+
+    return read_description

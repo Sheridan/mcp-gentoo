@@ -88,10 +88,11 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
     """A client discovers the tool, its schema, and calls it — the calls
     below are the "calls it successfully with a valid credential" half.
 
-    The dependency tools (add-package-dependencies task 2.2) and the
-    USE-flag tools (add-use-flags task 2.2) ride on the same server; the
-    list is pinned so a tool that silently disappears — or appears — is
-    caught here.
+    The dependency tools (add-package-dependencies task 2.2), the USE-flag
+    tools (add-use-flags task 2.2), and the package search tool
+    (add-package-search task 2.3) ride on the same server; the list is
+    pinned so a tool that silently disappears — or appears — is caught
+    here.
     """
     server = start_server()
 
@@ -116,6 +117,7 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "find_packages_using_use_flag",
         "list_use_flags",
         "list_use_expand_flags",
+        "search_packages",
     }
     schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"

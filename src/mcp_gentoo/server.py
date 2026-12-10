@@ -34,7 +34,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.types import ASGIApp
 
-from mcp_gentoo import __version__, package_dependencies, package_info, use_flags
+from mcp_gentoo import __version__, package_dependencies, package_info, package_search, use_flags
 from mcp_gentoo.auth import AuthRejectionLogger, StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.logging_setup import DEFAULT_LOG_LEVEL, LOG_LEVEL_ENV_VAR, resolve_level
@@ -105,8 +105,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         the same.
 
     The package information tool (``add-package-info``), the five
-    dependency tools (``add-package-dependencies``), and the four USE-flag
-    tools (``add-use-flags``) are registered here, on the same server that
+    dependency tools (``add-package-dependencies``), the four USE-flag
+    tools (``add-use-flags``), and the package search tool
+    (``add-package-search``) are registered here, on the same server that
     carries the gate: registration touches no Portage state, so a server
     that exists is a server that serves the tools — reads happen only when
     a call arrives.
@@ -135,6 +136,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_info.register(server)
     package_dependencies.register(server)
     use_flags.register(server)
+    package_search.register(server)
     logger.info(
         "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",
         SERVER_NAME,

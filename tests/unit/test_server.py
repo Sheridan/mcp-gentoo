@@ -25,7 +25,7 @@ import pytest
 import uvicorn
 from mcp.server import MCPServer
 
-from mcp_gentoo import logging_setup, package_dependencies, package_info, use_flags
+from mcp_gentoo import logging_setup, package_dependencies, package_info, package_search, use_flags
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.logging_setup import LOG_LEVEL_ENV_VAR
@@ -119,14 +119,28 @@ def test_build_server_formats_ipv6_authorities() -> None:
 def test_build_server_registers_every_tool() -> None:
     """Registration touches no Portage state: a server that exists is a
     server that serves the tools (add-package-info task 2.4,
-    add-package-dependencies task 2.2, add-use-flags task 2.2)."""
+    add-package-dependencies task 2.2, add-use-flags task 2.2,
+    add-package-search task 2.3)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
         package_info.TOOL_NAME,
         *package_dependencies.TOOL_NAMES,
         *use_flags.TOOL_NAMES,
+        package_search.TOOL_NAME,
     ]
+
+
+def test_the_search_tool_schema_requires_a_pattern_and_hides_the_context() -> None:
+    """``pattern`` is the tool's required input; ``offset``/``limit`` carry
+    their defaults; the injected ``Context`` never surfaces in the schema
+    (add-package-search task 2.3, SDK 2.3.0 context injection)."""
+    server = build_server(CONFIG)
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+
+    search = tools["search_packages"]
+    assert sorted(search.input_schema["properties"]) == ["limit", "offset", "pattern"]
+    assert search.input_schema.get("required", []) == ["pattern"]
 
 
 def test_the_use_flag_tool_schemas_hide_the_injected_context() -> None:

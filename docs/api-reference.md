@@ -27,6 +27,10 @@ page.
 
 ::: mcp_gentoo.package_dependencies
 
+## mcp_gentoo.package_search
+
+::: mcp_gentoo.package_search
+
 ## mcp_gentoo.portage_read
 
 ::: mcp_gentoo.portage_read

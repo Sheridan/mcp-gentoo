@@ -35,9 +35,17 @@ page.
 
 ::: mcp_gentoo.portage_read
 
+## mcp_gentoo.portage_sets
+
+::: mcp_gentoo.portage_sets
+
 ## mcp_gentoo.use_flags
 
 ::: mcp_gentoo.use_flags
+
+## mcp_gentoo.package_sets
+
+::: mcp_gentoo.package_sets
 
 ## mcp_gentoo.warmup
 

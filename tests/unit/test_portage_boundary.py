@@ -1,8 +1,12 @@
-"""Audit: only the typed adapter may import ``portage`` (task 1.7).
+"""Audit: only the typed adapters may import ``portage`` (task 1.7).
 
-ADR 0003 puts the whole untyped Portage surface behind one module. This
-test fails when a second module in the shipped package imports it, so
-the boundary is enforced by the suite rather than by review alone.
+ADR 0003 puts the whole untyped Portage surface behind a thin, fully
+type-annotated adapter layer. This test fails when a module in the shipped
+package outside the sanctioned adapters imports ``portage``, so the
+the boundary is enforced by the suite rather than by review alone. The
+sanctioned set is exactly two files: ``portage_read.py`` (the read
+adapter) and ``portage_sets.py`` (the package-set adapter of
+``add-package-sets``, whose write boundary is recorded in ADR 0009).
 
 Scope is the shipped package (``src/mcp_gentoo``). Two sanctioned
 consumers live outside it and are deliberately not audited: ``tools/
@@ -20,7 +24,7 @@ from pathlib import Path
 import mcp_gentoo
 
 PACKAGE_DIR = Path(mcp_gentoo.__file__).parent
-ADAPTER_FILE = "portage_read.py"
+ADAPTER_FILES = frozenset({"portage_read.py", "portage_sets.py"})
 UNIT_TEST_DIR = Path(__file__).parent
 
 
@@ -50,17 +54,17 @@ def test_detects_both_import_forms() -> None:
     assert not _imports_portage("import portageutils")
 
 
-def test_only_the_adapter_imports_portage() -> None:
-    """No module outside the adapter imports ``portage`` directly; the
-    test fails when a second module does."""
+def test_only_the_adapters_import_portage() -> None:
+    """No module outside the sanctioned adapters imports ``portage``
+    directly; the test fails when an unlisted module does."""
     offenders = sorted(
         path.name
         for path in PACKAGE_DIR.rglob("*.py")
-        if path.name != ADAPTER_FILE and _imports_portage(path.read_text(encoding="utf-8"))
+        if path.name not in ADAPTER_FILES and _imports_portage(path.read_text(encoding="utf-8"))
     )
     assert offenders == [], (
-        f"modules outside the typed adapter import portage directly: {offenders}; "
-        f"route the access through {ADAPTER_FILE} (ADR 0003)"
+        f"modules outside the typed adapters import portage directly: {offenders}; "
+        f"route the access through a sanctioned adapter {sorted(ADAPTER_FILES)} (ADR 0003)"
     )
 
 

@@ -8,7 +8,7 @@
 UV := uv
 
 .PHONY: install lint format typecheck test test-unit test-integration doc \
-        clean release run check doctor
+        clean release run sudo_run check doctor
 
 ## Create the venv (with --system-site-packages), sync dependencies, and run
 ## the environment preflight so a broken environment fails here, not at runtime.
@@ -69,6 +69,19 @@ release:
 ## on loopback port 1337 with the placeholder credential from that file.
 run:
 	$(UV) run mcp-gentoo-server --config deployment/config.example.toml
+
+## Run the same foreground server as root, via sudo. Root is the privilege the
+## package-set write tools need: `create_set`/`add_to_set`/`remove_from_set`/
+## `delete_set` create and edit files under /etc/portage/sets, which a
+## non-root `run` cannot (the integration suite isolates a config root for the
+## very same reason). The venv's entry point is invoked directly rather than
+## `$(UV) run`: sudo does not carry the user's PATH (uv is user-installed,
+## outside sudo's secure_path), and `sudo uv run` would resolve a root-owned
+## environment. `install` first guarantees the venv — and its preflight — so
+## the root run never starts against a half-built one. Same development
+## example configuration and loopback bind as `run`.
+sudo_run: install
+	sudo .venv/bin/mcp-gentoo-server --config deployment/config.example.toml
 
 ## Run every check: environment, lint, types, tests.
 check: install lint typecheck test-unit test-integration doctor

@@ -25,7 +25,14 @@ import pytest
 import uvicorn
 from mcp.server import MCPServer
 
-from mcp_gentoo import logging_setup, package_dependencies, package_info, package_search, use_flags
+from mcp_gentoo import (
+    logging_setup,
+    package_dependencies,
+    package_info,
+    package_search,
+    package_sets,
+    use_flags,
+)
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.logging_setup import LOG_LEVEL_ENV_VAR
@@ -120,7 +127,7 @@ def test_build_server_registers_every_tool() -> None:
     """Registration touches no Portage state: a server that exists is a
     server that serves the tools (add-package-info task 2.4,
     add-package-dependencies task 2.2, add-use-flags task 2.2,
-    add-package-search task 2.3)."""
+    add-package-search task 2.3, add-package-sets task 3.2)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -128,6 +135,7 @@ def test_build_server_registers_every_tool() -> None:
         *package_dependencies.TOOL_NAMES,
         *use_flags.TOOL_NAMES,
         package_search.TOOL_NAME,
+        *package_sets.TOOL_NAMES,
     ]
 
 
@@ -170,6 +178,32 @@ def test_the_use_flag_tool_schemas_hide_the_injected_context() -> None:
 
     expands = tools["list_use_expand_flags"]
     assert sorted(expands.input_schema["properties"]) == ["pattern"]
+
+
+def test_the_package_set_tool_schemas_match_their_parameters() -> None:
+    """``list_sets`` takes nothing; ``get_set`` takes a required ``name`` plus
+    optional ``offset``/``limit``; create/delete take a required ``name``;
+    add/remove take a ``name`` and an array of ``atoms`` — the project's first
+    list parameter (add-package-sets tasks 3.2, 5.2)."""
+    server = build_server(CONFIG)
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+
+    assert sorted(tools["list_sets"].input_schema["properties"]) == []
+
+    membership = tools["get_set"]
+    assert sorted(membership.input_schema["properties"]) == ["limit", "name", "offset"]
+    assert membership.input_schema.get("required") == ["name"]
+    assert membership.input_schema["properties"]["limit"]["default"] == 512
+
+    creator = tools["create_set"]
+    assert sorted(creator.input_schema["properties"]) == ["name"]
+    assert creator.input_schema.get("required") == ["name"]
+
+    adder = tools["add_to_set"]
+    assert sorted(adder.input_schema["properties"]) == ["atoms", "name"]
+    assert sorted(adder.input_schema.get("required", [])) == ["atoms", "name"]
+    assert adder.input_schema["properties"]["atoms"]["type"] == "array"
+    assert adder.input_schema["properties"]["atoms"]["items"]["type"] == "string"
 
 
 def test_the_tool_schema_requires_a_package_and_offers_a_version() -> None:

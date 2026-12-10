@@ -15,6 +15,7 @@ nav:
   - Package dependencies: package-dependencies.md
   - Package search: package-search.md
   - USE flags: use-flags.md
+  - Package sets: package-sets.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
   - Logging: logging.md
@@ -30,6 +31,7 @@ nav:
       - "0006 — static-token authorization": adr/0006-static-token-authorization.md
       - "0007 — the read/write split, applied": adr/0007-read-write-split-applied.md
       - "0008 — scan per call, warmed at startup": adr/0008-scan-per-call-with-warmup.md
+      - "0009 — the sets write boundary": adr/0009-sets-write-boundary.md
 
 markdown_extensions:
   - toc:

@@ -1,14 +1,16 @@
 # Portage API traps
 
-The typed adapter (`src/mcp_gentoo/portage_read.py`) is the only module in
-the shipped package that imports `portage`, and its entry points were
+The typed adapters (`src/mcp_gentoo/portage_read.py` and
+`src/mcp_gentoo/portage_sets.py`) are the only modules in the shipped
+package that import `portage`, and their entry points were
 verified against **Portage 3.0.83** on the target host by running them — not
 read from documentation. Published tutorials predate Portage 3.x and mostly
 do not import. Four traps cost the original spike its time, two more were
 verified while building the dependency core, one more surfaced under
-concurrent load, and five more while building the USE-flag core; they are
-recorded here so implementation and future maintenance do not rediscover
-them. Each is also marked at its call site inside the adapter.
+concurrent load, five more while building the USE-flag core, and four more
+while building the package-set adapter; they are recorded here so
+implementation and future maintenance do not rediscover them. Each is also
+marked at its call site inside the adapter.
 
 Portage 3.x reorganized the Python API: `portage.repo` and `portage.portdb`
 no longer exist; the surface is `portage.repository`, `portage.dbapi.*`,
@@ -215,6 +217,32 @@ first hyphen after the package name whose remainder is a version.
 (`_build_cpv_split`), which returns `(category, package, version, rev)`
 with `rev` defaulting to the implicit `"r0"`; the version is reassembled
 with its revision unless it is `r0`.
+
+## 13. `load_default_config` demands the root-level trees dict
+
+The set registry loads through `portage._sets.load_default_config(settings, trees)`. Its `_getfiles` helper does `trees["porttree"].dbapi.repositories`, and the set builders reach for `trees["vartree"].dbapi` and `trees["bintree"].dbapi` (the `rebuilt-binaries` builder), so `trees` must be the **root-level** dict from `portage.create_trees(...)` — `trees["/"]`, a lazy-singleton dict keyed `porttree` / `vartree` / `bintree` / `virtuals`, where each value is a tree exposing `.dbapi`. A hand-built `{name: dbapi}` mapping fails immediately: `trees["porttree"].dbapi` raises `AttributeError` (a bare dbapi has no `.dbapi`), and patching that reveals the next gap, `KeyError: 'bintree'`. The outer `create_trees` return is keyed by eroot, so the root level is `trees["/"]`.
+
+**Resolution:** the adapter calls `portage.create_trees(config_root=…, env=…)`, takes `trees["/"]`, and reads `settings` from `trees["/"]["porttree"].dbapi.settings` (verified on Portage 3.0.83). Set *construction* is cheap — the expensive parts (`OwnerSet` file walks, GLSA loads) live in lazy `load()` calls the adapter never makes, so listing needs no warm-up (ADR 0008).
+
+## 14. A set's `creator` is its sets.conf section name, and a duplicate name only warns
+
+Every set object carries `creator` — the sets.conf **section name** that built it (`world`, `system`, … for the global config; `mva sets`, `rion sets` for a repository's own section). That attribute is the only signal separating the user sets (built by the `usersets` section) from everything else; there is no `is_user` flag, and the adapter classifies on `creator == "usersets"`.
+
+A duplicate set name is **not** an error: `SetConfig` appends a "Redefinition of set" note to `SetConfig.errors` and then `psets.update()` lets the later definition silently shadow the earlier one. A user file named `world` would therefore replace the system `world` in the registry with no exception raised.
+
+**Resolution:** the adapter reads `creator` for classification and logs `SetConfig.errors` at WARNING (diagnostics on the stderr log, not tool output — ADR 0002). Because a duplicate only warns, `create_set` refuses any name already in the registry — or already a file on disk — with `set_exists` rather than trusting Portage to catch the shadowing.
+
+## 15. `EditablePackageSet.add()` silently parks an invalid atom
+
+Portage's editable set API (`StaticFileSet` inherits `EditablePackageSet`) does **not** validate on the way in: `add()`/`update()` try `Atom(a, allow_wildcard=True, allow_repo=True)` and, on `InvalidAtom`, move the string into `_nonatoms` instead of raising. An apparently successful `add()` can therefore have stored nothing usable, with no signal to the caller.
+
+**Resolution:** the adapter never routes writes through `EditablePackageSet`. It validates every atom itself — the query-conventions grammar, through the lock-free `Atom` closure `portage_read._build_atom_validator()` returns — before any file edit, reports each rejected atom as `invalid_atom`, and writes the set file by line surgery. An invalid atom is reported, never silently parked (ADR 0009).
+
+## 16. The `usersets` loader skips dotfiles, `~` backups, and `.metadata`, and names a set by its full relative filename
+
+The `usersets` multiset (`StaticFileSet.multiBuilder`) walks the usersets directory and, per file: skips names starting with `.`, ending with `~`, or ending with `.metadata`; and names the set by the file's **full relative path** (a file `foo.bar` is the set `foo.bar`; a file under a subdirectory is named `sub/name`). A set the daemon creates must not collide with those skip rules — a created `.hidden` or `foo~` would never be listed by Portage or by `list_sets`.
+
+**Resolution:** `create_set` rejects names beginning with `.`, ending with `~`, or ending with `.metadata` — alongside `/`, a leading `@`, and emptiness — as `invalid_set_name`, so a created set is always one Portage shows. Dotted names (`foo.bar`) are accepted; the loader keeps them.
 
 ## When the traps resurface
 

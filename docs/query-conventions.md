@@ -1,0 +1,97 @@
+# Query conventions
+
+The conventions every mcp-gentoo tool follows for its parameters and its
+results. They exist so that a client learns one grammar once and applies
+it everywhere: the same atom parameter behaves the same in every tool,
+the same pagination contract pages every unbounded list, and every
+invalid input gets the same kind of structured answer. The formal
+requirements live in the `query-conventions` capability spec; the tools
+that consume them are documented in
+[Package inspection](package-inspection.md),
+[Package dependencies](package-dependencies.md), and
+[USE flags](use-flags.md).
+
+## Package-atom parameters
+
+A package-atom parameter accepts exactly the atom forms Portage itself
+validates:
+
+| Form | Example | Accepted |
+|---|---|---|
+| `category/package` | `dev-libs/libbsd` | yes |
+| `=category/package-version` | `=dev-libs/libbsd-0.11.8` | yes |
+| Version glob after a digit | `=dev-libs/libbsd-0.11*` | yes |
+| Operator forms | `>=dev-libs/libbsd-0.7`, `<=…`, `~…` | yes |
+| Slot suffix | `dev-libs/libbsd:0` | yes |
+| USE-dependency suffix | `sys-apps/portage[test]` | yes |
+| Name glob | `dev-libs/*` | **no** — `invalid_atom` |
+| Bare category | `dev-libs` | **no** — `invalid_atom` |
+
+The rejected forms fail loudly with `invalid_atom` and a `reason` — they
+are never silently widened into "everything" or "nothing". Validation
+goes through Portage's atom parser, not its matcher: the matcher would
+accept a bare category and silently match nothing, which is a worse
+answer than a rejection (see
+[Portage API traps](portage-api-traps.md), trap 11).
+
+Note: the older tools' `package` parameter (`inspect_package`,
+`get_*_dependencies`) accepts the narrower `category/package` form and
+is not retroactively widened — the general grammar governs the tools
+built on `query-conventions`.
+
+## Search strings
+
+A search-string parameter (a `pattern`) is a **case-sensitive regular
+expression** with **search semantics**: an unanchored substring match,
+the Python `re.search` behaviour. `python` matches
+`python_targets_python3_13`; `PYTHON` matches nothing in that set. A
+pattern that cannot compile is reported as `invalid_pattern` with the
+compiler's message in the `reason` — it never reaches the scan.
+
+## USE-flag names
+
+A USE-flag parameter accepts names matching the PMS flag grammar:
+letters, digits, and the characters `+`, `_`, `@`, `-`. A name
+violating the grammar is reported as `invalid_flag` with a `reason`.
+
+## Omitted filters yield the full set
+
+A filter parameter the caller omits yields the complete result set for
+the named subject — no implicit filtering, sampling, or recency bias.
+`list_use_flags()` with no pattern lists every flag;
+`find_packages_using_use_flag("ssl")` with no atom filter scans the
+whole tree.
+
+## Pagination
+
+A tool whose result list is unbounded paginates it:
+
+| Parameter | Meaning |
+|---|---|
+| `offset` | How many entries to skip. At least 0; a negative value is a tool error, not a repair. |
+| `limit` | The page size. At least 1; default **512**; no hard maximum — the response size is the caller's choice. |
+| `total` | In every response: how many entries match in total. |
+
+Results are sorted deterministically, so pages are stable for an
+unchanged tree and every entry is reachable by advancing the `offset`.
+Each page reflects the tree **as of its own call** — there is no
+cross-page snapshot guarantee, and a tree sync between calls can shift
+entries. Truncation exists only through pagination: a response never
+silently drops entries (see *Nothing hidden* below).
+
+## Progress notifications
+
+A tool whose execution may take a long time emits **progress
+notifications** when the request carries a progress token — the client
+mechanism for asking "tell me while you work". A client that carries no
+token gets the ordinary result: the reporting is a no-op, and the
+response is identical.
+
+## Nothing hidden
+
+Tool output surfaces what it could not read and where its data came
+from: unreadable packages appear in an explicit `unreadable` section
+with a reason; description tiers identify their source repository;
+failure statuses carry a human- and LLM-readable `reason`; and large
+results paginate with a `total` instead of being capped silently. A
+partial answer always says so.

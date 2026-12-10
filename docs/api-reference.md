@@ -23,9 +23,21 @@ page.
 
 ::: mcp_gentoo.package_info
 
+## mcp_gentoo.package_dependencies
+
+::: mcp_gentoo.package_dependencies
+
 ## mcp_gentoo.portage_read
 
 ::: mcp_gentoo.portage_read
+
+## mcp_gentoo.use_flags
+
+::: mcp_gentoo.use_flags
+
+## mcp_gentoo.warmup
+
+::: mcp_gentoo.warmup
 
 ## mcp_gentoo.logging_setup
 

@@ -1,0 +1,145 @@
+# Spec Delta
+
+## Purpose
+
+Defines the shared request and response conventions every mcp-gentoo tool
+follows: the grammars of package-atom, regular-expression, and flag-name
+parameters with their invalid-input statuses, pagination of unbounded lists,
+progress signalling for long-running calls, and the principle that tool output
+hides nothing.
+
+## ADDED Requirements
+
+### Requirement: Package-atom parameters accept the PMS atom subset Portage validates
+
+A package-atom parameter SHALL accept the atom forms Portage validates:
+`category/package`, `=category/package-version` with a version glob after a
+digit, operator forms (`>=`, `<=`, `~`), slot suffixes, and USE-dependency
+suffixes. Forms Portage rejects — name globs such as `category/*` and bare
+category names — SHALL be reported as `invalid_atom` with a reason, never
+silently widened.
+
+#### Scenario: A plain package atom is accepted
+
+- **WHEN** the caller passes `category/package`
+- **THEN** the tool proceeds with it as the filter
+
+#### Scenario: A name glob is rejected
+
+- **WHEN** the caller passes a name glob such as `category/*`
+- **THEN** the tool reports `invalid_atom` with a reason
+
+#### Scenario: A bare category is rejected
+
+- **WHEN** the caller passes a bare category name
+- **THEN** the tool reports `invalid_atom` with a reason
+
+### Requirement: Search-string parameters are case-sensitive regular expressions
+
+A search-string parameter SHALL be interpreted as a case-sensitive regular
+expression with search (unanchored substring) semantics. An invalid pattern
+SHALL be reported as `invalid_pattern` with a reason.
+
+#### Scenario: A substring pattern matches
+
+- **WHEN** the pattern matches part of a candidate string
+- **THEN** candidates containing that substring match
+
+#### Scenario: Case differs
+
+- **WHEN** a candidate differs from the pattern only by case
+- **THEN** it does not match
+
+#### Scenario: An invalid pattern is reported
+
+- **WHEN** the caller passes a pattern that cannot compile
+- **THEN** the tool reports `invalid_pattern` with a reason
+
+### Requirement: USE-flag names follow the flag-name grammar
+
+A USE-flag parameter SHALL accept names matching the PMS flag grammar —
+letters, digits, and the characters `+`, `_`, `@`, `-`. A name violating the
+grammar SHALL be reported as `invalid_flag` with a reason.
+
+#### Scenario: A valid flag name is accepted
+
+- **WHEN** the caller passes a name matching the grammar
+- **THEN** the tool proceeds with it
+
+#### Scenario: An invalid flag name is rejected
+
+- **WHEN** the name contains a character outside the grammar
+- **THEN** the tool reports `invalid_flag` with a reason
+
+### Requirement: Omitted filter parameters yield the full result set
+
+A filter parameter the caller omits SHALL yield the complete result set for
+the named subject; no implicit filtering, sampling, or recency bias is applied.
+
+#### Scenario: No filter supplied
+
+- **WHEN** a list tool is called without a filter
+- **THEN** the result covers every matching entry, subject to pagination
+
+### Requirement: Unbounded list results paginate with offset, limit, and total
+
+A tool whose result list is unbounded SHALL accept `offset` and `limit`
+parameters (default limit 512, offset at least 0, no hard maximum) and SHALL
+report the total number of matching entries. Results SHALL be sorted
+deterministically so pages are stable for an unchanged tree, and every entry
+SHALL be reachable by advancing the offset. Each page reflects the tree as of
+its own call.
+
+#### Scenario: The first page of a large result
+
+- **WHEN** the matching entries exceed the limit
+- **THEN** the result carries the first page and the total
+
+#### Scenario: Advancing the offset
+
+- **WHEN** the caller requests a later offset
+- **THEN** the result carries the corresponding page and the same total
+
+#### Scenario: The offset is beyond the end
+
+- **WHEN** the offset reaches or passes the total
+- **THEN** the result carries an empty page and the total
+
+### Requirement: Long-running tools signal progress to clients that ask for it
+
+A tool whose execution may take a long time SHALL emit progress notifications
+during its work when the request carries a progress token, and SHALL return
+the ordinary result when the request carries none.
+
+#### Scenario: A client supplies a progress token
+
+- **WHEN** a long-running tool is called with a progress token
+- **THEN** progress notifications are emitted while the work proceeds
+
+#### Scenario: A client supplies no token
+
+- **WHEN** the same tool is called without a token
+- **THEN** it returns the ordinary result without progress notifications
+
+### Requirement: Tool output hides nothing
+
+Tool output SHALL surface data it could not read with a reason, SHALL identify
+the source of the data it reports, and SHALL truncate a result only through
+pagination — never through a silent cap. Failure statuses SHALL carry a
+human- and LLM-readable reason.
+
+#### Scenario: A package cannot be read
+
+- **WHEN** a scan encounters a package whose metadata is unreadable
+- **THEN** the result lists it explicitly with a reason instead of omitting it
+
+#### Scenario: A reported description has a source
+
+- **WHEN** a description is reported
+- **THEN** the result identifies where it was read from
+
+#### Scenario: A large list is not silently capped
+
+- **WHEN** the matching entries exceed what one response carries
+- **THEN** the result paginates and reports the total rather than dropping
+  entries silently

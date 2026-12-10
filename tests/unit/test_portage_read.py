@@ -29,15 +29,38 @@ from mcp_gentoo.portage_read import (
     DependencyResult,
     DependencyStatus,
     DepType,
+    FlagPackageEntry,
     InspectionResult,
     InspectionStatus,
     InvalidCpvError,
+    PackageFlagDescription,
     PackageInfo,
+    UnreadablePackage,
+    UseExpandValue,
+    UseFlagInfo,
+    UseFlagStatus,
+    VersionCoverage,
     VersionInfo,
+    _assemble_expands,
+    _assemble_flag_info,
+    _assemble_flag_names,
+    _assemble_flag_packages,
     _collect,
+    _conditional_pattern,
+    _expand_of,
+    _flag_tiers,
+    _group_flag_usage,
+    _host_state,
+    _HostState,
     _phrase_reasons,
+    _ProfileDescriptions,
+    _references_flag,
     _require_cpv,
     _resolve_dependencies,
+    _scan_package_descriptions,
+    _scan_profile_descriptions,
+    _scan_tree,
+    _ScannedCpv,
     _split_use_flags,
     _strip_use_defaults,
     inspect_package,
@@ -879,3 +902,694 @@ def test_dependency_result_is_a_plain_value_object() -> None:
     with pytest.raises(AttributeError):
         result.version = "tampered"  # type: ignore[misc]
     assert not hasattr(result, "__dict__")
+
+
+# ---------------------------------------------------------------------------
+# USE-flag core (add-use-flags tasks 1.2–1.7)
+#
+# The scan, grouping, reference detection, description sources, and the
+# assembly functions all take injected handles and plain values, so the whole
+# path is exercised here with fakes — no Portage, no Gentoo (openspec rule).
+# The builders that bind the real Portage entry points are verified in
+# tests/integration.
+# ---------------------------------------------------------------------------
+
+FLAG = "ssl"
+
+CPV_A = CPV_OLD  # app-editors/mg-20240709
+CPV_B = CPV_NEW  # app-editors/mg-20260719
+
+
+def make_aux_get(metadata: dict[str, dict[str, str] | None]):
+    """Fake ``aux_get``: per-CPV key maps; ``None`` means unreadable."""
+
+    def aux_get(cpv: str, keys: tuple[str, ...]) -> list[str] | None:
+        entry = metadata.get(cpv)
+        if entry is None:
+            return None
+        return [entry.get(key, "") for key in keys]
+
+    return aux_get
+
+
+def fake_split(cpv: str) -> tuple[str, str]:
+    """Stand-in for the bound ``catpkgsplit`` split on test-shaped CPVs."""
+    slash = cpv.rfind("/")
+    hyphen = cpv.index("-", slash)
+    return cpv[:hyphen], cpv[hyphen + 1 :]
+
+
+def scan_record(cpv: str, iuse: str = "", deps: tuple[tuple[str, str], ...] = ()) -> _ScannedCpv:
+    return _ScannedCpv(cpv=cpv, iuse=iuse, deps=deps)
+
+
+def group(
+    records: tuple[_ScannedCpv, ...],
+    unreadable: tuple[UnreadablePackage, ...] = (),
+    repos: dict[str, str] | None = None,
+) -> tuple[FlagPackageEntry, ...]:
+    """Run the grouping core with fakes wired to the standard shape."""
+    mapping = {} if repos is None else repos
+    return _group_flag_usage(
+        records,
+        unreadable,
+        flag=FLAG,
+        repo_of=lambda cpv: mapping.get(cpv, "main"),
+        split_cpv=fake_split,
+        cpv_sort_key=str,
+    )
+
+
+def make_repo(
+    tmp_path, name: str, *, use_desc: str | None = None, desc_files: dict[str, str] | None = None
+) -> str:
+    """A fake repository with optional profile description files."""
+    repo = tmp_path / name
+    profiles = repo / "profiles"
+    profiles.mkdir(parents=True)
+    if use_desc is not None:
+        (profiles / "use.desc").write_text(use_desc, encoding="utf-8")
+    if desc_files:
+        desc_dir = profiles / "desc"
+        desc_dir.mkdir()
+        for filename, content in desc_files.items():
+            (desc_dir / filename).write_text(content, encoding="utf-8")
+    return str(repo)
+
+
+def host(
+    use: str = "",
+    *,
+    forced: tuple[str, ...] = (),
+    masked: tuple[str, ...] = (),
+    expand: tuple[str, ...] = (),
+) -> _HostState:
+    return _HostState(
+        use=frozenset(use.split()),
+        forced=frozenset(forced),
+        masked=frozenset(masked),
+        use_expand=expand,
+    )
+
+
+def described(
+    by_flag: dict[str, tuple[tuple[str, str], ...]] | None = None,
+    expand_values: dict[str, dict[str, tuple[tuple[str, str], ...]]] | None = None,
+) -> _ProfileDescriptions:
+    return _ProfileDescriptions(by_flag=by_flag or {}, expand_values=expand_values or {})
+
+
+# --- task 1.3: the fault-tolerant scan ---------------------------------------
+
+
+def test_scan_tree_deduplicates_and_reads_every_version() -> None:
+    """Duplicate CPVs (the same version in several repositories) are read
+    once — ``aux_get`` resolves a duplicated CPV to the winning repository
+    anyway (design decision 8)."""
+    metadata = {CPV_A: {"IUSE": "doc"}, CPV_B: {"IUSE": "+ssl doc"}}
+    records, unreadable = _scan_tree(
+        [CPV_A, CPV_B, CPV_A],
+        keys=("IUSE",),
+        aux_get=make_aux_get(metadata),
+    )
+    assert [rec.cpv for rec in records] == [CPV_A, CPV_B]
+    assert unreadable == ()
+
+
+def test_scan_tree_records_unreadable_versions() -> None:
+    """A version whose metadata cannot be read becomes an ``unreadable``
+    entry with a reason, never a failed scan (design decision 2)."""
+    metadata = {CPV_A: {"IUSE": "doc"}, CPV_B: None}
+    records, unreadable = _scan_tree(
+        [CPV_A, CPV_B],
+        keys=("IUSE",),
+        aux_get=make_aux_get(metadata),
+    )
+    assert [rec.cpv for rec in records] == [CPV_A]
+    assert len(unreadable) == 1
+    assert unreadable[0].cpv == CPV_B
+    assert unreadable[0].reason
+
+
+def test_scan_tree_reads_dep_keys_beside_iuse() -> None:
+    metadata = {CPV_A: {"IUSE": "ssl", "RDEPEND": "ssl? ( dev-libs/openssl )"}}
+    records, _ = _scan_tree(
+        [CPV_A],
+        keys=("IUSE", "RDEPEND"),
+        aux_get=make_aux_get(metadata),
+    )
+    assert records[0].iuse == "ssl"
+    assert records[0].deps == (("RDEPEND", "ssl? ( dev-libs/openssl )"),)
+
+
+def test_scan_tree_reports_progress(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(portage_read, "_PROGRESS_EVERY", 2)
+    cpvs = [f"cat/pkg-{i:04d}" for i in range(4)]
+    metadata = {cpv: {"IUSE": "doc"} for cpv in cpvs}
+    seen: list[tuple[int, int]] = []
+    _scan_tree(
+        cpvs,
+        keys=("IUSE",),
+        aux_get=make_aux_get(metadata),
+        progress=lambda done, total: seen.append((done, total)),
+    )
+    assert (2, 4) in seen
+    assert (4, 4) in seen
+
+
+def test_scan_tree_abort_stops_early(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An abort stops the scan and returns the partial result — the basis
+    for cancellation releasing the Portage lock (design decision 13)."""
+    monkeypatch.setattr(portage_read, "_PROGRESS_EVERY", 100)
+    cpvs = [f"cat/pkg-{i:04d}" for i in range(10)]
+    metadata = {cpv: {"IUSE": "doc"} for cpv in cpvs}
+    calls = {"n": 0}
+
+    def should_abort() -> bool:
+        calls["n"] += 1
+        return calls["n"] > 3
+
+    records, _unreadable = _scan_tree(
+        cpvs,
+        keys=("IUSE",),
+        aux_get=make_aux_get(metadata),
+        should_abort=should_abort,
+    )
+    assert len(records) == 3
+
+
+def test_group_flag_usage_all_versions() -> None:
+    """Every version declares the flag → ``all_versions``, no version list."""
+    records = (scan_record(CPV_A, "doc ssl"), scan_record(CPV_B, "+ssl doc"))
+    entries = group(records)
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.package == "app-editors/mg"
+    assert entry.repository == "main"
+    assert entry.declared == VersionCoverage(all_versions=True, versions=())
+    assert entry.referenced == VersionCoverage(all_versions=False, versions=())
+
+
+def test_group_flag_usage_some_versions() -> None:
+    """Only some versions declare → the explicit version list."""
+    records = (scan_record(CPV_A, "doc"), scan_record(CPV_B, "ssl doc"))
+    entries = group(records)
+    assert entries[0].declared == VersionCoverage(all_versions=False, versions=("20260719",))
+
+
+def test_group_flag_usage_unreadable_blocks_all_versions() -> None:
+    """An unreadable version of the package blocks the all-versions claim
+    even when every readable version declares the flag (design decision 2)."""
+    records = (scan_record(CPV_A, "ssl doc"),)
+    unreadable = (UnreadablePackage(cpv=CPV_B, reason="broken"),)
+    entries = group(records, unreadable)
+    assert entries[0].declared == VersionCoverage(all_versions=False, versions=("20240709",))
+    assert entries[0].referenced.all_versions is False
+
+
+def test_group_flag_usage_reference_dimension() -> None:
+    """The referenced dimension is computed from the dep strings."""
+    records = (
+        scan_record(CPV_A, "doc", deps=(("RDEPEND", "ssl? ( dev-libs/openssl )"),)),
+        scan_record(CPV_B, "doc", deps=(("RDEPEND", "dev-libs/openssl[ssl]"),)),
+    )
+    entries = group(records)
+    assert entries[0].referenced == VersionCoverage(all_versions=True, versions=())
+    assert entries[0].declared == VersionCoverage(all_versions=False, versions=())
+
+
+def test_group_flag_usage_repository_is_the_newest_versions() -> None:
+    """The entry names the winning repository of the package's newest
+    version (design decision 8)."""
+    records = (scan_record(CPV_A, "ssl"), scan_record(CPV_B, "ssl"))
+    entries = group(records, repos={CPV_A: "main", CPV_B: "overlay"})
+    assert entries[0].repository == "overlay"
+
+
+def test_group_flag_usage_skips_packages_without_the_flag() -> None:
+    records = (scan_record(CPV_A, "doc"), scan_record("dev-libs/openssl-3.0.0", "doc"))
+    assert group(records) == ()
+
+
+# --- task 1.4: reference detection --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "ssl? ( dev-libs/openssl )",
+        "(ssl? ( dev-libs/openssl ) )",
+        "|| ( ssl? ( a ) b )",
+        "G? ( ssl? ( a ) )",
+        "x10baseT? ( a ) ssl? ( dev-libs/openssl )",
+    ],
+)
+def test_references_flag_conditional(raw: str) -> None:
+    """``flag?`` conditionals count, nested and inside OR groups included —
+    detection is positional, so nesting depth is irrelevant."""
+    assert _references_flag(raw, FLAG)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "dev-libs/openssl[ssl]",
+        "dev-libs/openssl[+ssl]",
+        "dev-libs/openssl[-ssl]",
+        "dev-libs/openssl[ssl?]",
+        "dev-libs/openssl[ssl=]",
+        "dev-libs/openssl[ssl,http]",
+        "dev-libs/openssl[ssl http]",
+    ],
+)
+def test_references_flag_usedep_forms(raw: str) -> None:
+    """``pkg[flag]`` USE-dependencies count with every modifier the spec
+    names — the manner is detected but not reported."""
+    assert _references_flag(raw, FLAG)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "myssl? ( dev-libs/openssl )",
+        "abi_x86_ssl? ( a )",
+        "dev-libs/openssl[myssl]",
+        "dev-libs/openssl[sslx]",
+        ">=dev-libs/openssl-3.0.0",
+        "dev-libs/openssl:0=",
+        "!net-misc/ipcalc",
+        "doc? ( dev-libs/openssl )",
+        "",
+    ],
+)
+def test_references_flag_no_false_positives(raw: str) -> None:
+    """Longer flag names ending in the queried one are different tokens;
+    plain atoms, slots, blockers, and other flags never match."""
+    assert not _references_flag(raw, FLAG)
+
+
+def test_references_flag_hyphenated_names_are_whole_tokens() -> None:
+    """A hyphen inside a flag name does not split the token: ``big-endian``
+    matches itself, not its trailing ``endian``."""
+    assert _references_flag("big-endian? ( a )", "big-endian")
+    assert not _references_flag("big-endian? ( a )", "endian")
+
+
+def test_conditional_pattern_is_cached_per_flag() -> None:
+    """The token pattern compiles once per flag — the scan calls this per
+    version per dep key."""
+    assert _conditional_pattern("ssl") is _conditional_pattern("ssl")
+
+
+# --- task 1.5: the description sources -----------------------------------------
+
+
+def test_scan_profile_descriptions_merges_and_tiers(tmp_path) -> None:
+    repo_a = make_repo(
+        tmp_path, "main", use_desc="# comment\nssl - Enables SSL support\ndoc - Docs\n"
+    )
+    repo_b = make_repo(tmp_path, "overlay", use_desc="ssl - TLS everywhere\n")
+    described_ = _scan_profile_descriptions([repo_a, repo_b], {repo_a: "main", repo_b: "overlay"})
+    assert described_.by_flag["ssl"] == (
+        ("main", "Enables SSL support"),
+        ("overlay", "TLS everywhere"),
+    )
+    assert described_.by_flag["doc"] == (("main", "Docs"),)
+    # Agreement across repositories is the global tier; disagreement is
+    # reported per repository (design decision 4).
+    text, repositories = _flag_tiers("doc", described_)
+    assert text == "Docs"
+    assert repositories == ()
+    text, repositories = _flag_tiers("ssl", described_)
+    assert text is None
+    assert [(repo.description, repo.repository) for repo in repositories] == [
+        ("Enables SSL support", "main"),
+        ("TLS everywhere", "overlay"),
+    ]
+
+
+def test_scan_profile_descriptions_reads_expand_files(tmp_path) -> None:
+    repo = make_repo(
+        tmp_path,
+        "main",
+        desc_files={"python_targets.desc": "python3_13 - Python 3.13 support\n"},
+    )
+    described_ = _scan_profile_descriptions([repo], {repo: "main"})
+    assert described_.by_flag["python_targets_python3_13"] == (("main", "Python 3.13 support"),)
+    assert described_.expand_values["python_targets"]["python3_13"] == (
+        ("main", "Python 3.13 support"),
+    )
+
+
+def test_scan_profile_descriptions_skips_missing_files(tmp_path) -> None:
+    """Most overlays carry no description files at all — absence is normal,
+    never an error (verified on the target host)."""
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    described_ = _scan_profile_descriptions([str(bare)], {str(bare): "bare"})
+    assert described_.by_flag == {}
+    assert described_.expand_values == {}
+
+
+def make_pkg_tree(tmp_path, name: str, packages: list[str]) -> str:
+    """A fake repository with ``dev-libs/<pkg>`` directories; packages whose
+    name ends in ``-nomd`` get no metadata.xml (normal — they carry none)."""
+    repo = tmp_path / name
+    for pkg in packages:
+        pkg_dir = repo / "dev-libs" / pkg
+        pkg_dir.mkdir(parents=True)
+        if not pkg.endswith("-nomd"):
+            (pkg_dir / "metadata.xml").write_text("<pkgmetadata/>", encoding="utf-8")
+    return str(repo)
+
+
+def test_scan_package_descriptions_finds_hits(tmp_path) -> None:
+    repo = make_pkg_tree(tmp_path, "main", ["aml", "novhit-nomd"])
+    hits = {
+        str(tmp_path / "main" / "dev-libs" / "aml" / "metadata.xml"): {FLAG: {None: "Enable SSL"}}
+    }
+
+    def reader(path: str) -> dict[str, dict[str | None, str]]:
+        return hits.get(path, {})
+
+    found = _scan_package_descriptions([repo], {repo: "main"}, FLAG, reader)
+    assert found == (
+        PackageFlagDescription(
+            package="dev-libs/aml", repository="main", description="Enable SSL", restrict=None
+        ),
+    )
+
+
+def test_scan_package_descriptions_carries_restrict(tmp_path) -> None:
+    repo = make_pkg_tree(tmp_path, "main", ["aml"])
+    hits = {
+        str(tmp_path / "main" / "dev-libs" / "aml" / "metadata.xml"): {
+            FLAG: {">=portage-2.2": "SSL support"}
+        }
+    }
+
+    def reader(path: str) -> dict[str, dict[str | None, str]]:
+        return hits.get(path, {})
+
+    found = _scan_package_descriptions([repo], {repo: "main"}, FLAG, reader)
+    assert found[0].restrict == ">=portage-2.2"
+    assert found[0].description == "SSL support"
+
+
+def test_scan_package_descriptions_abort_stops_the_walk(tmp_path) -> None:
+    repo = make_pkg_tree(tmp_path, "main", ["aml", "other"])
+
+    def reader(path: str) -> dict[str, dict[str | None, str]]:
+        return {}
+
+    found = _scan_package_descriptions(
+        [repo], {repo: "main"}, FLAG, reader, should_abort=lambda: True
+    )
+    assert found == ()
+
+
+# --- task 1.6: host state, existence, and the expand listing -------------------
+
+
+class FakeFlagSettings:
+    """Stands in for ``portage.config`` for the host-state extraction."""
+
+    def __init__(
+        self,
+        use: str,
+        use_expand: str = "",
+        useforce: frozenset[str] = frozenset(),
+        usemask: frozenset[str] = frozenset(),
+    ) -> None:
+        self._use = use
+        self._expand = use_expand
+        self.useforce = useforce
+        self.usemask = usemask
+
+    def __getitem__(self, key: str) -> str:
+        if key == "USE":
+            return self._use
+        if key == "USE_EXPAND":
+            return self._expand
+        raise KeyError(key)
+
+
+def test_host_state_extracts_plain_values() -> None:
+    settings = FakeFlagSettings(
+        "ssl doc",
+        "PYTHON_TARGETS",
+        useforce=frozenset({"doc"}),
+        usemask=frozenset({"ssl"}),
+    )
+    state = _host_state(settings)
+    assert state.use == frozenset({"ssl", "doc"})
+    assert state.use_expand == ("PYTHON_TARGETS",)
+    assert state.forced == frozenset({"doc"})
+    assert state.masked == frozenset({"ssl"})
+
+
+def test_assemble_flag_info_status_ladder() -> None:
+    """The four outcomes of the metadata report, from the spec's statuses."""
+    described_ = described({"ssl": (("main", "SSL support"),)})
+    pkg = PackageFlagDescription(
+        package="dev-libs/aml", repository="main", description="x", restrict=None
+    )
+
+    found = _assemble_flag_info(
+        flag=FLAG, declared=False, described=described_, packages=(), host=host(use=FLAG)
+    )
+    assert found.status is UseFlagStatus.FOUND
+    assert found.description == "SSL support"
+    assert found.enabled_on_host is True
+    assert found.reason is None
+
+    declared_only = _assemble_flag_info(
+        flag=FLAG, declared=True, described=described(), packages=(), host=host()
+    )
+    assert declared_only.status is UseFlagStatus.FOUND
+    assert declared_only.description is None
+    assert declared_only.reason and "no profile file" in declared_only.reason
+
+    used_only = _assemble_flag_info(
+        flag=FLAG, declared=False, described=described(), packages=(), host=host(use=FLAG)
+    )
+    assert used_only.status is UseFlagStatus.USED_BUT_NOT_FOUND
+    assert used_only.enabled_on_host is True
+    assert used_only.reason
+
+    missing = _assemble_flag_info(
+        flag=FLAG, declared=False, described=described(), packages=(), host=host()
+    )
+    assert missing.status is UseFlagStatus.FLAG_NOT_FOUND
+    assert missing.reason
+    assert missing.enabled_on_host is False
+
+    # A package-tier description alone makes the flag found.
+    by_package = _assemble_flag_info(
+        flag=FLAG, declared=False, described=described(), packages=(pkg,), host=host()
+    )
+    assert by_package.status is UseFlagStatus.FOUND
+    assert by_package.packages == (pkg,)
+
+
+def test_assemble_flag_info_host_state_fields() -> None:
+    result = _assemble_flag_info(
+        flag=FLAG,
+        declared=True,
+        described=described(),
+        packages=(),
+        host=host(forced=(FLAG,), masked=(FLAG,)),
+    )
+    assert result.forced is True
+    assert result.masked is True
+
+
+def test_assemble_flag_info_expand_membership() -> None:
+    # A documented expand value lands in both maps of the real scan: the
+    # flag's own descriptions and the variable's value index.
+    desc = described(
+        by_flag={"python_targets_python3_13": (("main", "Python 3.13"),)},
+        expand_values={"python_targets": {"python3_13": (("main", "Python 3.13"),)}},
+    )
+    result = _assemble_flag_info(
+        flag="python_targets_python3_13",
+        declared=False,
+        described=desc,
+        packages=(),
+        host=host(expand=("PYTHON_TARGETS",)),
+    )
+    assert result.expand == "PYTHON_TARGETS"
+    assert result.status is UseFlagStatus.FOUND
+
+
+def test_expand_of_is_precise() -> None:
+    """Membership is by documented value, not by prefix: a package-local flag
+    that merely starts with some variable's lowercase name is not an expand
+    value."""
+    desc = described(expand_values={"python": {"x": (("main", "d"),)}})
+    assert _expand_of("python_x", desc, ("PYTHON",)) == "PYTHON"
+    assert _expand_of("python_xy", desc, ("PYTHON",)) is None
+    assert _expand_of("python_x", described(), ("PYTHON",)) is None
+
+
+def test_assemble_expands_values_states_and_empty_variables() -> None:
+    desc = described(expand_values={"python_targets": {"python3_13": (("main", "Python 3.13"),)}})
+    result = _assemble_expands(
+        variables=("PYTHON_TARGETS", "EMPTY_VAR"),
+        use_set=frozenset({"python_targets_python3_13"}),
+        described=desc,
+    )
+    assert result.status is UseFlagStatus.FOUND
+    assert [entry.variable for entry in result.expands] == ["EMPTY_VAR", "PYTHON_TARGETS"]
+    documented = result.expands[1]
+    assert documented.values == (
+        UseExpandValue(
+            value="python3_13",
+            flag="python_targets_python3_13",
+            description="Python 3.13",
+            enabled_on_host=True,
+        ),
+    )
+    assert result.expands[0].values == ()
+
+
+def test_assemble_flag_names_is_the_union() -> None:
+    """Documented flags union tree flags — 4,908 tree flags are documented
+    nowhere and 68 documented flags are absent from the tree on the target
+    host, so both directions contribute."""
+    records = (scan_record(CPV_A, "+ssl doc"),)
+    desc = described({"doc": (("main", "Docs"),), "obsolete_flag": (("main", "gone"),)})
+    result = _assemble_flag_names(records=records, described=desc)
+    assert result.status is UseFlagStatus.FOUND
+    assert result.flags == ("doc", "obsolete_flag", "ssl")
+
+
+def test_assemble_flag_packages_statuses() -> None:
+    entry = FlagPackageEntry(
+        package="app-editors/mg",
+        repository="main",
+        declared=VersionCoverage(all_versions=True, versions=()),
+        referenced=VersionCoverage(all_versions=False, versions=()),
+    )
+    found = _assemble_flag_packages(
+        flag=FLAG, entries=(entry,), described=described(), unreadable=()
+    )
+    assert found.status is UseFlagStatus.FOUND
+    assert found.reason is None
+
+    described_but_unused = _assemble_flag_packages(
+        flag=FLAG,
+        entries=(),
+        described=described({"ssl": (("main", "x"),)}),
+        unreadable=(),
+    )
+    assert described_but_unused.status is UseFlagStatus.FOUND
+    assert described_but_unused.packages == ()
+    assert described_but_unused.reason and "exists" in described_but_unused.reason
+
+    missing = _assemble_flag_packages(
+        flag=FLAG,
+        entries=(),
+        described=described(),
+        unreadable=(UnreadablePackage(cpv="cat/pkg-1", reason="broken"),),
+    )
+    assert missing.status is UseFlagStatus.FLAG_NOT_FOUND
+    assert len(missing.unreadable) == 1  # carried even on not-found: nothing hidden
+
+
+# --- task 1.7: atom validation behind the facade --------------------------------
+
+
+def test_is_valid_atom_delegates_to_the_bound_validator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The entry point mirrors the bound validator's verdict for every form
+    query-conventions names: plain atoms and operator/slot/USE-dep forms
+    pass; name globs and bare category names fail. The real ``Atom``
+    verdicts — verified on the target host — are pinned in integration."""
+    accepted = {
+        "dev-libs/libbsd",
+        "dev-libs/libbsd[ssl]",
+        "=dev-libs/libbsd-0.11*",
+        ">=dev-libs/libbsd-0.7",
+        "dev-libs/libbsd:0",
+    }
+
+    def fake_validator():
+        return lambda atom: atom in accepted
+
+    monkeypatch.setattr(portage_read, "_build_atom_validator", fake_validator)
+    assert portage_read.is_valid_atom("dev-libs/libbsd")
+    assert not portage_read.is_valid_atom("dev-libs/*")
+    assert not portage_read.is_valid_atom("dev-libs")
+
+
+# --- the boundary contract for the new results -----------------------------------
+
+
+def test_use_flag_results_are_plain_value_objects() -> None:
+    """What leaves the adapter is frozen, slotted dataclasses — no Portage
+    handle crosses the boundary (ADR 0003)."""
+    result = _assemble_flag_info(
+        flag=FLAG, declared=False, described=described(), packages=(), host=host()
+    )
+    assert isinstance(result, UseFlagInfo)
+    with pytest.raises(AttributeError):
+        result.flag = "tampered"  # type: ignore[misc]
+    assert not hasattr(result, "__dict__")
+
+
+def test_public_scan_abort_releases_the_portage_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The facade half of the cancellation contract (add-use-flags task
+    2.5): a scan whose ``should_abort`` flips mid-flight returns its
+    partial result, and the public entry point releases the process-wide
+    Portage lock so the next call proceeds. The handler half — the abort
+    being requested on client cancellation — is unit-tested in
+    ``tests/unit/test_use_flags.py``."""
+
+    class FakeTree:
+        porttrees = ("/fake-repo",)
+
+        def cpv_all(self) -> list[str]:
+            return [f"cat/pkg-{i:04d}" for i in range(20)]
+
+        def getRepositoryName(self, path: str) -> str:
+            return "fake"
+
+    class FakeSettings2:
+        useforce = frozenset()
+        usemask = frozenset()
+
+        def __getitem__(self, key: str) -> str:
+            if key in ("USE", "USE_EXPAND"):
+                return ""
+            raise KeyError(key)
+
+    monkeypatch.setattr(portage_read, "_build_settings", FakeSettings2)
+    monkeypatch.setattr(portage_read, "_build_portdb", lambda settings: FakeTree())
+    monkeypatch.setattr(
+        portage_read,
+        "_build_aux_get",
+        lambda portdb: lambda cpv, keys: ["ssl"] + [""] * (len(keys) - 1),
+    )
+    monkeypatch.setattr(portage_read, "_build_repo_of", lambda portdb: lambda cpv: "fake")
+    monkeypatch.setattr(portage_read, "_build_cpv_split", lambda: fake_split)
+    monkeypatch.setattr(portage_read, "_build_cp_sort_key", lambda: str)
+
+    polls = {"n": 0}
+
+    def should_abort() -> bool:
+        polls["n"] += 1
+        return polls["n"] > 3
+
+    result = portage_read.find_flag_packages("ssl", should_abort=should_abort)
+
+    # The scan stopped at the fourth poll: three records were read, not 20.
+    assert polls["n"] == 4
+    assert result.status is UseFlagStatus.FOUND
+    # The lock is free again — a cancelled (or aborted) scan cannot wedge
+    # the server for every other tool.
+    assert portage_read._PORTAGE_LOCK.acquire(blocking=False)
+    portage_read._PORTAGE_LOCK.release()

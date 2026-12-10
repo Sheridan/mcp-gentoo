@@ -19,11 +19,12 @@ ones verified while building the dependency core — are recorded in
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import re
 import threading
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -713,3 +714,1129 @@ def _dependency_entries(tokens: Sequence[Any]) -> list[dict[str, Any]]:
             entries.append({"atom": token})
             index += 1
     return entries
+
+
+# --- The USE-flag core: types --------------------------------------------------
+
+
+class UseFlagStatus(StrEnum):
+    """The outcome of one USE-flag tool call.
+
+    Each tool reports a subset of these statuses: the metadata tool uses
+    all four of its own (``found``, ``used_but_not_found``,
+    ``flag_not_found``, ``invalid_flag``); the package tool uses ``found``,
+    ``flag_not_found``, and the grammar/validation statuses ``invalid_flag``
+    and ``invalid_atom``; the two list tools use ``found`` and
+    ``invalid_pattern``. The validation statuses are shaped by the handler
+    layer from the query-conventions grammars — the facade only produces
+    ``found``, ``used_but_not_found``, and ``flag_not_found``.
+    """
+
+    FOUND = "found"
+    USED_BUT_NOT_FOUND = "used_but_not_found"
+    FLAG_NOT_FOUND = "flag_not_found"
+    INVALID_FLAG = "invalid_flag"
+    INVALID_PATTERN = "invalid_pattern"
+    INVALID_ATOM = "invalid_atom"
+
+
+@dataclass(frozen=True, slots=True)
+class RepositoryFlagDescription:
+    """One repository's description of a flag (description tier 2).
+
+    Attributes:
+        repository: The repository whose profile files carry the text.
+        description: The description exactly as the repository records it.
+    """
+
+    repository: str
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
+class PackageFlagDescription:
+    """One package's own description of a flag (description tier 3).
+
+    Attributes:
+        package: The ``category/package`` whose metadata describes the flag.
+        repository: The repository providing the package.
+        description: The package's own description text.
+        restrict: The ``restrict`` attribute of the ``<flag>`` element
+            (a version constraint on the flag), or ``None``.
+    """
+
+    package: str
+    repository: str
+    description: str
+    restrict: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class UseFlagInfo:
+    """The outcome of one flag metadata report.
+
+    ``FOUND`` carries every tier that has data plus the host state;
+    ``USED_BUT_NOT_FOUND`` carries the host state (the flag is enabled but
+    described nowhere and declared by no package); ``FLAG_NOT_FOUND``
+    carries nothing but the reason. A ``FOUND`` result with no description
+    anywhere carries ``reason`` stating that no description is recorded
+    (spec: the flag exists but is described nowhere).
+
+    Attributes:
+        status: What happened.
+        flag: The reported flag name.
+        reason: The explanation for a non-found status, or for a found
+            status with no description recorded; ``None`` otherwise.
+        description: The global-tier description (tier 1): the text all
+            repositories that define the flag agree on. ``None`` when no
+            profile file describes the flag or the repositories disagree.
+        repositories: The per-repository descriptions (tier 2), present
+            only when the repositories disagree; empty otherwise.
+        packages: The per-package descriptions (tier 3): every package
+            whose own metadata describes the flag, without comparison to
+            the other tiers. Empty when none does.
+        enabled_on_host: Whether the flag appears in the host's effective
+            USE setting.
+        forced: Whether host configuration forces the flag.
+        masked: Whether host configuration masks the flag.
+        expand: The USE_EXPAND variable the flag is a documented value of,
+            or ``None`` when it is not one.
+    """
+
+    status: UseFlagStatus
+    flag: str
+    reason: str | None
+    description: str | None
+    repositories: tuple[RepositoryFlagDescription, ...]
+    packages: tuple[PackageFlagDescription, ...]
+    enabled_on_host: bool
+    forced: bool
+    masked: bool
+    expand: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class VersionCoverage:
+    """Which versions of a package satisfy one dimension of flag usage.
+
+    ``all_versions`` is true only when every version of the package in the
+    considered set satisfies the dimension *and* no version was unreadable —
+    an unreadable version blocks the claim (design decision 2). Otherwise
+    ``versions`` lists exactly the satisfying versions, ordered by Gentoo
+    version semantics. A dimension the flag does not satisfy anywhere reads
+    as ``all_versions=False`` with empty ``versions``.
+
+    Attributes:
+        all_versions: Whether every considered version satisfies it.
+        versions: The satisfying versions, empty when ``all_versions``.
+    """
+
+    all_versions: bool
+    versions: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FlagPackageEntry:
+    """One package in a flag scan, with per-dimension coverage.
+
+    Attributes:
+        package: The ``category/package`` the entry reports.
+        repository: The repository providing the package — the one whose
+            version wins for its newest version (design decision 8), or
+            ``None`` when the repository could not be resolved.
+        declared: Coverage of the flag appearing in the package's declared
+            flags (IUSE).
+        referenced: Coverage of the flag appearing in the package's
+            dependency strings — a ``flag?`` conditional or a ``pkg[flag]``
+            USE-dependency, modifiers included (design decision 6).
+    """
+
+    package: str
+    repository: str | None
+    declared: VersionCoverage
+    referenced: VersionCoverage
+
+
+@dataclass(frozen=True, slots=True)
+class UnreadablePackage:
+    """A package version whose metadata Portage could not read.
+
+    Attributes:
+        cpv: The unreadable ``category/package-version``.
+        reason: Why the metadata could not be read.
+    """
+
+    cpv: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class FlagPackagesResult:
+    """The outcome of one flag package scan.
+
+    ``FOUND`` carries the full package list (the handler paginates it) and
+    the unreadable entries; a flag that exists but no package uses is a
+    success with an empty list and a reason (spec: empty is never an error).
+    ``FLAG_NOT_FOUND`` means the tree and the profile files mention the flag
+    nowhere — the host USE setting is not consulted by this tool.
+
+    Attributes:
+        status: What happened.
+        flag: The scanned flag name.
+        reason: The explanation for ``flag_not_found``, or for a found scan
+            with no matching packages; ``None`` otherwise.
+        packages: Every package that declares or references the flag,
+            sorted by package.
+        unreadable: The versions whose metadata could not be read, sorted
+            by CPV — surfaced, never silently dropped.
+    """
+
+    status: UseFlagStatus
+    flag: str
+    reason: str | None
+    packages: tuple[FlagPackageEntry, ...]
+    unreadable: tuple[UnreadablePackage, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FlagNamesResult:
+    """The outcome of one flag-name listing.
+
+    ``flags`` is the union of the documented flags (every repository's
+    profile description files) and the tree flags (every version's declared
+    flags), sorted alphabetically — the handler filters and paginates it.
+
+    Attributes:
+        status: What happened.
+        flags: The full union of flag names.
+        reason: Always ``None`` — the listing itself cannot fail.
+    """
+
+    status: UseFlagStatus
+    flags: tuple[str, ...]
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class UseExpandValue:
+    """One documented value of a USE_EXPAND variable.
+
+    Attributes:
+        value: The value as recorded (``python3_13``).
+        flag: The full flag form (``python_targets_python3_13``).
+        description: The documented description; the first repository in
+            configuration order wins when several document it.
+        enabled_on_host: Whether the host's effective USE enables the flag.
+    """
+
+    value: str
+    flag: str
+    description: str
+    enabled_on_host: bool
+
+
+@dataclass(frozen=True, slots=True)
+class UseExpandEntry:
+    """One USE_EXPAND variable and its documented values.
+
+    A variable whose values are not documented in any repository carries an
+    empty value list — it is reported, never omitted (spec: expand tool).
+
+    Attributes:
+        variable: The USE_EXPAND variable name (``PYTHON_TARGETS``).
+        values: Its documented values, sorted by value.
+    """
+
+    variable: str
+    values: tuple[UseExpandValue, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class UseExpandResult:
+    """The outcome of one USE_EXPAND listing.
+
+    Attributes:
+        status: What happened.
+        expands: Every USE_EXPAND variable the host configuration knows,
+            sorted by variable name.
+        reason: Always ``None`` — the listing itself cannot fail.
+    """
+
+    status: UseFlagStatus
+    expands: tuple[UseExpandEntry, ...]
+    reason: str | None
+
+
+# --- The USE-flag core: public entry points -------------------------------------
+
+
+def get_flag_info(
+    flag: str,
+    *,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> UseFlagInfo:
+    """Report one flag's metadata: descriptions in all three tiers and host state.
+
+    The IUSE existence scan runs under the Portage lock; the profile-file
+    reads and the package-metadata walk are plain file I/O and run outside
+    it (design decision 5), so the lock is held only for the scan itself.
+    The call is read only: no package state changes and no database lock is
+    held when it returns.
+
+    Args:
+        flag: A USE-flag name (already validated against the grammar by the
+            caller).
+        progress: Called periodically as ``(done, total)`` while the tree
+            scan and the package-metadata walk run; each phase reports its
+            own counts.
+        should_abort: Polled periodically; when it returns true the scans
+            stop early and the partial result is returned (design
+            decision 13).
+
+    Returns:
+        The :class:`UseFlagInfo`.
+
+    Raises:
+        Exception: A failure inside Portage itself propagates unchanged.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        portdb = _build_portdb(settings)
+        host = _host_state(settings)
+        porttrees = tuple(portdb.porttrees)
+        repo_names = {path: portdb.getRepositoryName(path) for path in porttrees}
+        records, _unreadable = _scan_tree(
+            list(portdb.cpv_all()),
+            keys=("IUSE",),
+            aux_get=_build_aux_get(portdb),
+            progress=progress,
+            should_abort=should_abort,
+        )
+    declared = any(flag in _strip_use_defaults(rec.iuse.split()) for rec in records)
+    described = _scan_profile_descriptions(porttrees, repo_names)
+    packages = _scan_package_descriptions(
+        porttrees,
+        repo_names,
+        flag,
+        _build_metadata_reader(),
+        progress=progress,
+        should_abort=should_abort,
+    )
+    return _assemble_flag_info(
+        flag=flag,
+        declared=declared,
+        described=described,
+        packages=packages,
+        host=host,
+    )
+
+
+def _assemble_flag_info(
+    *,
+    flag: str,
+    declared: bool,
+    described: _ProfileDescriptions,
+    packages: tuple[PackageFlagDescription, ...],
+    host: _HostState,
+) -> UseFlagInfo:
+    """Assemble the flag metadata report from injected plain values.
+
+    The status ladder is the spec's, in order: a flag described in any
+    profile file, described by any package metadata, or declared by any
+    package is ``FOUND``; a flag that is none of those but appears in the
+    host's USE setting is ``USED_BUT_NOT_FOUND``; a flag mentioned nowhere
+    is ``FLAG_NOT_FOUND``. A ``FOUND`` result with no description in any
+    tier carries the "no description is recorded" reason (spec: the flag
+    exists but is described nowhere).
+    """
+    profiles_hit = bool(described.by_flag.get(flag))
+    in_use = flag in host.use
+    if profiles_hit or packages or declared:
+        status = UseFlagStatus.FOUND
+    elif in_use:
+        status = UseFlagStatus.USED_BUT_NOT_FOUND
+    else:
+        status = UseFlagStatus.FLAG_NOT_FOUND
+    description, repositories = _flag_tiers(flag, described)
+    reason = None
+    if status is UseFlagStatus.FOUND and description is None and not repositories and not packages:
+        reason = (
+            f"the flag {flag!r} is used by the tree or the host, but no profile file "
+            "and no package metadata describes it"
+        )
+    elif status is UseFlagStatus.USED_BUT_NOT_FOUND:
+        reason = (
+            f"the flag {flag!r} appears in the host's USE setting, but no profile "
+            "file describes it and no package declares it"
+        )
+    elif status is UseFlagStatus.FLAG_NOT_FOUND:
+        reason = (
+            f"the flag {flag!r} is described in no profile file, declared by no "
+            "package in the tree, and absent from the host's USE setting"
+        )
+    return UseFlagInfo(
+        status=status,
+        flag=flag,
+        reason=reason,
+        description=description,
+        repositories=repositories,
+        packages=packages,
+        enabled_on_host=in_use,
+        forced=flag in host.forced,
+        masked=flag in host.masked,
+        expand=_expand_of(flag, described, host.use_expand),
+    )
+
+
+def find_flag_packages(
+    flag: str,
+    *,
+    atom_filter: str | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> FlagPackagesResult:
+    """Scan the tree for packages that declare or reference one flag.
+
+    Without a filter the whole tree is scanned (design decision 1); with
+    one, Portage's own matcher narrows the considered versions first, so
+    the scan covers only what the filter selects. The call is read only.
+
+    Args:
+        flag: A USE-flag name (already validated by the caller).
+        atom_filter: A package atom in the PMS subset Portage validates
+            (query-conventions); when named, only matching versions are
+            considered and granularity is computed within them.
+        progress: Called periodically as ``(done, total)`` while the scan
+            runs.
+        should_abort: Polled periodically; when true the scan stops early
+            and the partial result is returned.
+
+    Returns:
+        The :class:`FlagPackagesResult`.
+
+    Raises:
+        Exception: A failure inside Portage itself propagates unchanged.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        portdb = _build_portdb(settings)
+        if atom_filter is not None:
+            considered: list[str] = list(portdb.xmatch("match-all", atom_filter))
+        else:
+            considered = list(portdb.cpv_all())
+        records, unreadable = _scan_tree(
+            considered,
+            keys=_SCAN_KEYS,
+            aux_get=_build_aux_get(portdb),
+            progress=progress,
+            should_abort=should_abort,
+        )
+        repo_of = _build_repo_of(portdb)
+        split_cpv = _build_cpv_split()
+        cpv_sort_key = _build_cp_sort_key()
+        porttrees = tuple(portdb.porttrees)
+        repo_names = {path: portdb.getRepositoryName(path) for path in porttrees}
+    entries = _group_flag_usage(
+        records,
+        unreadable,
+        flag=flag,
+        repo_of=repo_of,
+        split_cpv=split_cpv,
+        cpv_sort_key=cpv_sort_key,
+    )
+    described = _scan_profile_descriptions(porttrees, repo_names)
+    return _assemble_flag_packages(
+        flag=flag,
+        entries=entries,
+        described=described,
+        unreadable=unreadable,
+    )
+
+
+def _assemble_flag_packages(
+    *,
+    flag: str,
+    entries: tuple[FlagPackageEntry, ...],
+    described: _ProfileDescriptions,
+    unreadable: tuple[UnreadablePackage, ...],
+) -> FlagPackagesResult:
+    """Assemble the package-scan report from injected plain values.
+
+    The flag "exists" when a package declares or references it, or a
+    profile file describes it; otherwise the scan reports
+    ``FLAG_NOT_FOUND`` — this tool does not consult the host USE setting,
+    so a flag only the host configuration mentions reads as not found here
+    (the metadata tool is the one that reports ``USED_BUT_NOT_FOUND``).
+    An existing flag with no matching packages is a success with an empty
+    list and a reason — empty is never an error (spec).
+    """
+    if not entries and not described.by_flag.get(flag):
+        return FlagPackagesResult(
+            status=UseFlagStatus.FLAG_NOT_FOUND,
+            flag=flag,
+            reason=(
+                f"no package in the tree declares {flag!r}, no dependency string "
+                f"references it, and no profile file describes it"
+            ),
+            packages=(),
+            unreadable=unreadable,
+        )
+    reason = None
+    if not entries:
+        reason = (
+            f"the flag {flag!r} exists, but no package declares it and no "
+            "dependency string references it"
+        )
+    return FlagPackagesResult(
+        status=UseFlagStatus.FOUND,
+        flag=flag,
+        reason=reason,
+        packages=entries,
+        unreadable=unreadable,
+    )
+
+
+def list_flag_names(
+    *,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> FlagNamesResult:
+    """List every flag name known from the profile files or declared in the tree.
+
+    The result is the union of the documented flags (every repository's
+    ``profiles/use.desc`` and ``profiles/desc/*.desc``) and the tree flags
+    (every version's declared flags across all repositories) — the union
+    the spec requires, because 4,908 tree flags are documented nowhere and
+    68 documented flags are absent from the tree (verified on the target
+    host). The IUSE scan runs under the lock; the profile reads are plain
+    I/O outside it.
+
+    Args:
+        progress: Called periodically as ``(done, total)`` while the scan runs.
+        should_abort: Polled periodically; when true the scan stops early.
+
+    Returns:
+        The :class:`FlagNamesResult` with the full sorted union.
+
+    Raises:
+        Exception: A failure inside Portage itself propagates unchanged.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        portdb = _build_portdb(settings)
+        records, _unreadable = _scan_tree(
+            list(portdb.cpv_all()),
+            keys=("IUSE",),
+            aux_get=_build_aux_get(portdb),
+            progress=progress,
+            should_abort=should_abort,
+        )
+        porttrees = tuple(portdb.porttrees)
+        repo_names = {path: portdb.getRepositoryName(path) for path in porttrees}
+    described = _scan_profile_descriptions(porttrees, repo_names)
+    return _assemble_flag_names(records=records, described=described)
+
+
+def _assemble_flag_names(
+    *,
+    records: tuple[_ScannedCpv, ...],
+    described: _ProfileDescriptions,
+) -> FlagNamesResult:
+    """Assemble the flag-name listing: documented flags union tree flags."""
+    tree_flags = {token for rec in records for token in _strip_use_defaults(rec.iuse.split())}
+    return FlagNamesResult(
+        status=UseFlagStatus.FOUND,
+        flags=tuple(sorted(described.by_flag.keys() | tree_flags)),
+        reason=None,
+    )
+
+
+def list_use_expands() -> UseExpandResult:
+    """List every USE_EXPAND variable with its documented values.
+
+    The values and their descriptions come from the repositories'
+    ``profiles/desc/<variable>.desc`` files; a variable no repository
+    documents is reported with an empty value list. The host-enabled state
+    of each value is read from the effective USE setting. The listing is
+    bounded (the variables the configuration knows) and needs no tree scan.
+
+    Returns:
+        The :class:`UseExpandResult`.
+
+    Raises:
+        Exception: A failure inside Portage itself propagates unchanged.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        portdb = _build_portdb(settings)
+        variables = tuple(str(settings["USE_EXPAND"]).split())
+        use_set = frozenset(str(settings["USE"]).split())
+        porttrees = tuple(portdb.porttrees)
+        repo_names = {path: portdb.getRepositoryName(path) for path in porttrees}
+    described = _scan_profile_descriptions(porttrees, repo_names)
+    return _assemble_expands(variables=variables, use_set=use_set, described=described)
+
+
+def _assemble_expands(
+    *,
+    variables: tuple[str, ...],
+    use_set: frozenset[str],
+    described: _ProfileDescriptions,
+) -> UseExpandResult:
+    """Assemble the USE_EXPAND listing from injected plain values.
+
+    Values come from the description files only; when several repositories
+    document the same value, the first in configuration order wins (the
+    listing is a directory, not a disagreement report — tiering belongs to
+    the metadata tool). A variable nothing documents is reported with an
+    empty value list, never omitted (spec).
+    """
+    entries: list[UseExpandEntry] = []
+    for variable in sorted(variables):
+        stem = variable.lower()
+        values_map = described.expand_values.get(stem, {})
+        values = tuple(
+            UseExpandValue(
+                value=value,
+                flag=f"{stem}_{value}",
+                description=pairs[0][1],
+                enabled_on_host=f"{stem}_{value}" in use_set,
+            )
+            for value, pairs in sorted(values_map.items())
+        )
+        entries.append(UseExpandEntry(variable=variable, values=values))
+    return UseExpandResult(
+        status=UseFlagStatus.FOUND,
+        expands=tuple(entries),
+        reason=None,
+    )
+
+
+def is_valid_atom(atom: str) -> bool:
+    """Whether *atom* is an atom Portage accepts (query-conventions grammar).
+
+    The accepted subset is exactly what ``portage.dep.Atom`` validates:
+    ``category/package``, ``=category/package-version`` with a version glob
+    after a digit, operator forms, slot suffixes, and USE-dependency
+    suffixes. Name globs (``category/*``) and bare category names are
+    rejected — ``Atom`` refuses both, while ``xmatch`` would silently match
+    nothing, so validation goes through ``Atom`` (verified on the target
+    host).
+
+    Args:
+        atom: The string to validate.
+
+    Returns:
+        ``True`` when Portage accepts the atom as valid.
+    """
+    with _PORTAGE_LOCK:
+        return _build_atom_validator()(atom)
+
+
+def repository_paths() -> tuple[str, ...]:
+    """The configured repository paths — the startup warm-up's input.
+
+    Brief Portage access under the lock, called once when the daemon
+    starts (design decision 12 of ``add-use-flags``); the warm-up then
+    plain-reads the metadata files itself, so the lock is held only for
+    the path resolution and never for the reading.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        portdb = _build_portdb(settings)
+        return tuple(portdb.porttrees)
+
+
+# --- The USE-flag core: Portage wiring -------------------------------------------
+
+
+_SCAN_KEYS: tuple[str, ...] = ("IUSE", "BDEPEND", "DEPEND", "RDEPEND", "PDEPEND", "IDEPEND")
+"""The aux keys one scan reads per version: the declared dimension plus all
+five dependency types (design decision 6 — one metadata-file read per
+version covers both dimensions)."""
+
+_PROGRESS_EVERY = 500
+"""How often the scan calls ``progress`` and polls ``should_abort``."""
+
+_REPO_NON_CATEGORY_DIRS = frozenset({"metadata", "profiles"})
+"""Repository-root directories that never hold packages."""
+
+_UNREADABLE_REASON = (
+    "portage could not read this version's metadata — the ebuild is broken "
+    "(its metadata phase fails) or missing from the repository"
+)
+
+#: A USE-dependency segment: the bracketed flag list of a ``pkg[flag]`` dep.
+_USEDEN_SEGMENT = re.compile(r"\[([^\]]*)\]")
+
+
+@functools.cache
+def _conditional_pattern(flag: str) -> re.Pattern[str]:
+    """The token pattern for one flag's ``flag?`` conditional.
+
+    The lookbehind excludes word characters, ``+``, ``@``, and ``-`` so a
+    flag is matched only as a whole token: ``ssl?`` matches, ``myssl?`` and
+    ``abi-ssl?`` do not (a longer flag name ending in the queried one is a
+    different token). In dependency grammar ``?`` occurs only in conditionals,
+    so the pattern has no realistic false positives (design decision 6).
+    """
+    return re.compile(r"(?<![\w+@-])" + re.escape(flag) + r"\s*\?")
+
+
+def _build_aux_get(portdb: Any) -> Callable[[str, tuple[str, ...]], list[str] | None]:
+    """Wrap ``portdb.aux_get`` so unreadable metadata becomes ``None``.
+
+    Trap 8: ``aux_get`` raises ``PortageKeyError`` when the ebuild is
+    missing or its metadata phase fails (broken ebuild — the fallback
+    sources the ebuild and an eclass may die), and ``CorruptionKeyError``
+    on a corrupt cache entry. The scan turns both into ``unreadable``
+    entries instead of failing the call (design decision 2).
+    """
+    from portage.exception import CorruptionKeyError, PortageKeyError
+
+    def aux_get(cpv: str, keys: tuple[str, ...]) -> list[str] | None:
+        try:
+            return list(portdb.aux_get(cpv, keys))
+        except (PortageKeyError, CorruptionKeyError):
+            return None
+
+    return aux_get
+
+
+def _build_repo_of(portdb: Any) -> Callable[[str], str | None]:
+    """Bind the CPV → repository-name lookup for this call's tree.
+
+    ``findname2`` resolves a CPV to its ebuild path and repository path —
+    the winning repository for duplicated CPVs (design decision 8) — and
+    ``getRepositoryName`` names it. An unresolvable CPV yields ``None``
+    rather than failing the scan.
+    """
+
+    def repo_of(cpv: str) -> str | None:
+        try:
+            _ebuild, repo_path = portdb.findname2(cpv)
+        except Exception:  # an unresolvable CPV must not fail the whole scan
+            return None
+        if not repo_path:
+            return None
+        try:
+            return str(portdb.getRepositoryName(repo_path))
+        except Exception:
+            return None
+
+    return repo_of
+
+
+def _build_cpv_split() -> Callable[[str], tuple[str, str]]:
+    """Bind the mechanical CPV → (category/package, version) split.
+
+    ``catpkgsplit`` is the only correct splitter: package names may contain
+    hyphens and revisions carry one (``mg-1.0-r1`` splits at the *first*
+    post-name hyphen pair, not the last). The version is reassembled with
+    its revision unless the revision is the implicit ``r0``.
+    """
+    from portage.versions import catpkgsplit
+
+    def split(cpv: str) -> tuple[str, str]:
+        cat, pkg, ver, rev = catpkgsplit(cpv)
+        return f"{cat}/{pkg}", ver if rev == "r0" else f"{ver}-{rev}"
+
+    return split
+
+
+def _build_metadata_reader() -> Callable[[str], dict[str, dict[str | None, str]]]:
+    """Bind the package-metadata.xml reader.
+
+    ``portage.xml.metadata.parse_metadata_use`` is Portage's public parser
+    for the GLEP 56 ``<use>`` section: it returns ``{flag: {restrict:
+    description}}`` with descriptions ordered by language preference. A
+    missing or unparseable file yields an empty dict — a package without
+    metadata.xml is normal, not an error. Portage's own parser uses the
+    stdlib ``xml.etree.ElementTree``, so this reader does too (lxml is only
+    a transitive portage dependency and carries no stubs).
+    """
+    import xml.etree.ElementTree as etree
+
+    from portage.xml.metadata import parse_metadata_use
+
+    def read(path: str) -> dict[str, dict[str | None, str]]:
+        try:
+            tree = etree.parse(path)
+        except (OSError, SyntaxError, ValueError):
+            # ParseError is a SyntaxError subclass; a missing file or a
+            # malformed XML both mean "no descriptions from this package".
+            return {}
+        result: dict[str, dict[str | None, str]] = parse_metadata_use(tree)
+        return result
+
+    return read
+
+
+def _build_atom_validator() -> Callable[[str], bool]:
+    """Bind the atom validator to ``portage.dep.Atom``.
+
+    ``Atom`` refuses exactly the forms query-conventions rejects (name
+    globs, bare category names); the exception type varies across Portage
+    versions, so any failure counts as invalid.
+    """
+    from portage.dep import Atom
+
+    def validate(atom: str) -> bool:
+        try:
+            Atom(atom)
+        except Exception:
+            return False
+        return True
+
+    return validate
+
+
+# --- The USE-flag core: the testable core, no Portage import --------------------
+
+
+@dataclass(frozen=True, slots=True)
+class _ScannedCpv:
+    """One version's contribution to a scan.
+
+    Attributes:
+        cpv: The version as the tree lists it.
+        iuse: The raw ``IUSE`` string (empty for scans that did not read it).
+        deps: The ``(key, raw)`` pairs for the dependency dimensions read,
+            empty for IUSE-only scans.
+    """
+
+    cpv: str
+    iuse: str
+    deps: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _HostState:
+    """The host's USE-related configuration as plain values.
+
+    Attributes:
+        use: The effective USE setting, split.
+        forced: The flags host configuration forces.
+        masked: The flags host configuration masks.
+        use_expand: The USE_EXPAND variable names.
+    """
+
+    use: frozenset[str]
+    forced: frozenset[str]
+    masked: frozenset[str]
+    use_expand: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ProfileDescriptions:
+    """What the repositories' profile description files record.
+
+    Attributes:
+        by_flag: flag → ((repository, text), ...) for every flag described
+            in any ``use.desc`` or ``desc/*.desc`` file, in repository
+            order.
+        expand_values: description-file stem (``python_targets``) →
+            value → ((repository, text), ...) for documented USE_EXPAND
+            values.
+    """
+
+    by_flag: dict[str, tuple[tuple[str, str], ...]]
+    expand_values: dict[str, dict[str, tuple[tuple[str, str], ...]]]
+
+
+def _host_state(settings: Any) -> _HostState:
+    """Extract the host's USE-related configuration as plain values."""
+    return _HostState(
+        use=frozenset(str(settings["USE"]).split()),
+        forced=frozenset(str(item) for item in settings.useforce),
+        masked=frozenset(str(item) for item in settings.usemask),
+        use_expand=tuple(str(settings["USE_EXPAND"]).split()),
+    )
+
+
+def _scan_tree(
+    cpvs: Sequence[str],
+    *,
+    keys: tuple[str, ...],
+    aux_get: Callable[[str, tuple[str, ...]], list[str] | None],
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> tuple[tuple[_ScannedCpv, ...], tuple[UnreadablePackage, ...]]:
+    """Read every considered version's keys, fault-tolerantly.
+
+    Duplicate CPVs (the same version in several repositories — 211 exist on
+    the target host) are deduplicated before reading; ``aux_get`` resolves
+    a duplicated CPV to its winning repository anyway (design decision 8).
+    A version whose metadata cannot be read becomes an ``unreadable`` entry
+    instead of failing the scan. ``progress`` and ``should_abort`` are
+    polled every :data:`_PROGRESS_EVERY` versions; an abort stops the scan
+    and returns the partial result (design decision 13).
+    """
+    unique = list(dict.fromkeys(cpvs))
+    total = len(unique)
+    records: list[_ScannedCpv] = []
+    unreadable: list[UnreadablePackage] = []
+    dep_keys = keys[1:] if keys and keys[0] == "IUSE" else ()
+    for index, cpv in enumerate(unique, 1):
+        if should_abort is not None and should_abort():
+            break
+        values = aux_get(cpv, keys)
+        if values is None:
+            unreadable.append(UnreadablePackage(cpv=cpv, reason=_UNREADABLE_REASON))
+        else:
+            iuse = values[0] if keys and keys[0] == "IUSE" else ""
+            deps = tuple(zip(dep_keys, values[1:])) if dep_keys else ()
+            records.append(_ScannedCpv(cpv=cpv, iuse=iuse, deps=deps))
+        if progress is not None and index % _PROGRESS_EVERY == 0:
+            progress(index, total)
+    if progress is not None:
+        progress(total, total)
+    return tuple(records), tuple(sorted(unreadable, key=lambda entry: entry.cpv))
+
+
+def _references_flag(raw: str, flag: str) -> bool:
+    """Whether one raw dependency string references *flag*.
+
+    Two forms count (design decision 6): a ``flag?`` conditional — matched
+    as a whole token by :func:`_conditional_pattern` — and a ``flag`` token
+    inside a ``pkg[flag]`` USE-dependency, with the ``+``, ``-``, ``?``, and
+    ``=`` modifiers stripped before comparison. In dependency grammar
+    ``?`` and ``[`` occur only in conditionals and USE-dependencies, so the
+    scan has no realistic false positives; the manner of the reference is
+    deliberately not reported (spec: the manner is not part of the contract).
+    """
+    if _conditional_pattern(flag).search(raw):
+        return True
+    for segment in _USEDEN_SEGMENT.findall(raw):
+        for token in re.split(r"[\s,]+", segment):
+            if token.lstrip("+-").rstrip("?=") == flag:
+                return True
+    return False
+
+
+def _group_flag_usage(
+    records: Sequence[_ScannedCpv],
+    unreadable: Sequence[UnreadablePackage],
+    *,
+    flag: str,
+    repo_of: Callable[[str], str | None],
+    split_cpv: Callable[[str], tuple[str, str]],
+    cpv_sort_key: Any,
+) -> tuple[FlagPackageEntry, ...]:
+    """Group scanned versions by package and compute per-dimension coverage.
+
+    A package appears when the flag is declared or referenced in at least
+    one considered version. Coverage follows the granularity rule (design
+    decision 9): every considered version satisfies a dimension and none
+    was unreadable → ``all_versions``; otherwise the satisfying versions
+    are listed explicitly. An unreadable version of the package blocks the
+    ``all_versions`` claim for both dimensions. The entry's repository is
+    the winning repository of the package's newest version.
+    """
+    by_cp: dict[str, list[_ScannedCpv]] = {}
+    for rec in records:
+        cp, _version = split_cpv(rec.cpv)
+        by_cp.setdefault(cp, []).append(rec)
+    unreadable_cps = {split_cpv(entry.cpv)[0] for entry in unreadable}
+    entries: list[FlagPackageEntry] = []
+    for cp in sorted(by_cp):
+        recs = by_cp[cp]
+        declared = [rec.cpv for rec in recs if flag in _strip_use_defaults(rec.iuse.split())]
+        referenced = [
+            rec.cpv for rec in recs if any(_references_flag(raw, flag) for _key, raw in rec.deps)
+        ]
+        if not declared and not referenced:
+            continue
+        blocked = cp in unreadable_cps
+        newest = max(recs, key=cpv_sort_key)
+        entries.append(
+            FlagPackageEntry(
+                package=cp,
+                repository=repo_of(newest.cpv),
+                declared=_coverage(declared, len(recs), blocked, split_cpv, cpv_sort_key),
+                referenced=_coverage(referenced, len(recs), blocked, split_cpv, cpv_sort_key),
+            )
+        )
+    return tuple(entries)
+
+
+def _coverage(
+    hits: Sequence[str],
+    total: int,
+    blocked: bool,
+    split_cpv: Callable[[str], tuple[str, str]],
+    cpv_sort_key: Any,
+) -> VersionCoverage:
+    """Build one dimension's coverage from its satisfying versions."""
+    if not blocked and len(hits) == total and total > 0:
+        return VersionCoverage(all_versions=True, versions=())
+    versions = tuple(split_cpv(cpv)[1] for cpv in sorted(hits, key=cpv_sort_key))
+    return VersionCoverage(all_versions=False, versions=versions)
+
+
+def _read_desc_lines(path: str) -> list[tuple[str, str]]:
+    """Parse ``flag - description`` lines from one description file.
+
+    Comment lines and lines without the `` - `` separator are skipped; a
+    missing file yields no lines (most overlays carry no description files
+    at all). Text is stripped so whitespace-only differences between
+    repositories do not count as disagreement.
+    """
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return []
+    pairs: list[tuple[str, str]] = []
+    for line in lines:
+        if line.startswith("#"):
+            continue
+        fields = line.split(" - ", 1)
+        if len(fields) != 2:
+            continue
+        pairs.append((fields[0].strip(), fields[1].strip()))
+    return pairs
+
+
+def _scan_profile_descriptions(
+    porttrees: Sequence[str],
+    repo_names: Mapping[str, str],
+) -> _ProfileDescriptions:
+    """Read every repository's ``use.desc`` and ``desc/*.desc`` files.
+
+    The result keeps every (repository, text) pair per flag, so the caller
+    can tier them (design decision 4): agreement across repositories is the
+    global description, disagreement produces per-repository entries.
+    ``desc/<stem>.desc`` files additionally feed the USE_EXPAND value
+    mapping: a line ``value - text`` in ``python_targets.desc`` documents
+    the flag ``python_targets_value``.
+    """
+    by_flag: dict[str, list[tuple[str, str]]] = {}
+    expand_values: dict[str, dict[str, list[tuple[str, str]]]] = {}
+    for repo in porttrees:
+        repo_name = repo_names.get(repo, os.path.basename(repo))
+        profiles = os.path.join(repo, "profiles")
+        for name, text in _read_desc_lines(os.path.join(profiles, "use.desc")):
+            by_flag.setdefault(name, []).append((repo_name, text))
+        desc_dir = os.path.join(profiles, "desc")
+        try:
+            names = sorted(os.listdir(desc_dir))
+        except OSError:
+            names = []
+        for name in names:
+            if not name.endswith(".desc"):
+                continue
+            stem = name[: -len(".desc")]
+            values = expand_values.setdefault(stem, {})
+            for value, text in _read_desc_lines(os.path.join(desc_dir, name)):
+                by_flag.setdefault(f"{stem}_{value}", []).append((repo_name, text))
+                values.setdefault(value, []).append((repo_name, text))
+    return _ProfileDescriptions(
+        by_flag={flag: tuple(pairs) for flag, pairs in by_flag.items()},
+        expand_values={
+            stem: {value: tuple(pairs) for value, pairs in values.items()}
+            for stem, values in expand_values.items()
+        },
+    )
+
+
+def _scan_package_descriptions(
+    porttrees: Sequence[str],
+    repo_names: Mapping[str, str],
+    flag: str,
+    reader: Callable[[str], dict[str, dict[str | None, str]]],
+    *,
+    progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> tuple[PackageFlagDescription, ...]:
+    """Walk every package's ``metadata.xml`` for its own description of *flag*.
+
+    Plain file I/O — no Portage state, no lock. Every package whose
+    ``<use>`` section describes the flag is reported with its repository,
+    text, and ``restrict`` (design decision 4: all of them, without
+    comparison to the other tiers). A package without a metadata.xml is
+    normal and simply carries no description. When several repositories
+    provide the same package, each contributes its own entry — nothing is
+    hidden.
+    """
+    candidates: list[tuple[str, str]] = []
+    for repo in porttrees:
+        repo_name = repo_names.get(repo, os.path.basename(repo))
+        try:
+            with os.scandir(repo) as entries:
+                categories = sorted(
+                    entry.path
+                    for entry in entries
+                    if entry.is_dir() and entry.name not in _REPO_NON_CATEGORY_DIRS
+                )
+        except OSError:
+            continue
+        for category in categories:
+            try:
+                with os.scandir(category) as entries:
+                    packages = sorted(entry.path for entry in entries if entry.is_dir())
+            except OSError:
+                continue
+            candidates.extend((repo_name, pkg) for pkg in packages)
+    total = len(candidates)
+    found: list[PackageFlagDescription] = []
+    for done, (repo_name, pkg_dir) in enumerate(candidates, 1):
+        if should_abort is not None and should_abort():
+            break
+        if progress is not None and done % _PROGRESS_EVERY == 0:
+            progress(done, total)
+        uselist = reader(os.path.join(pkg_dir, "metadata.xml"))
+        hits = uselist.get(flag)
+        if hits:
+            restrict, text = next(iter(hits.items()))
+            category = os.path.basename(os.path.dirname(pkg_dir))
+            found.append(
+                PackageFlagDescription(
+                    package=f"{category}/{os.path.basename(pkg_dir)}",
+                    repository=repo_name,
+                    description=text,
+                    restrict=restrict,
+                )
+            )
+    if progress is not None:
+        progress(total, total)
+    return tuple(found)
+
+
+def _flag_tiers(
+    flag: str,
+    described: _ProfileDescriptions,
+) -> tuple[str | None, tuple[RepositoryFlagDescription, ...]]:
+    """Tier the profile descriptions of one flag (design decision 4).
+
+    All repositories agreeing (or a single definer) yields the global
+    description; disagreement yields per-repository entries and no global
+    text — which repository "wins" is not the tool's call to make.
+    """
+    pairs = described.by_flag.get(flag, ())
+    if not pairs:
+        return None, ()
+    if len({text for _repo, text in pairs}) == 1:
+        return pairs[0][1], ()
+    return None, tuple(
+        RepositoryFlagDescription(repository=repo, description=text) for repo, text in pairs
+    )
+
+
+def _expand_of(
+    flag: str,
+    described: _ProfileDescriptions,
+    use_expand: Sequence[str],
+) -> str | None:
+    """The USE_EXPAND variable *flag* is a documented value of, or ``None``.
+
+    Membership is precise — the flag must be a documented value of the
+    variable — so a package-local flag that merely starts with some
+    variable's lowercase name is not misattributed.
+    """
+    for variable in use_expand:
+        stem = variable.lower()
+        if any(flag == f"{stem}_{value}" for value in described.expand_values.get(stem, {})):
+            return variable
+    return None

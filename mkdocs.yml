@@ -11,6 +11,8 @@ nav:
   - Access model: access.md
   - Package inspection: package-inspection.md
   - Package dependencies: package-dependencies.md
+  - USE flags: use-flags.md
+  - Query conventions: query-conventions.md
   - Deployment: deployment.md
   - Logging: logging.md
   - Test packages: test-packages.md
@@ -24,6 +26,7 @@ nav:
       - "0005 — MCP SDK 2.x": adr/0005-mcp-sdk-2x.md
       - "0006 — static-token authorization": adr/0006-static-token-authorization.md
       - "0007 — the read/write split, applied": adr/0007-read-write-split-applied.md
+      - "0008 — scan per call, warmed at startup": adr/0008-scan-per-call-with-warmup.md
 
 markdown_extensions:
   - toc:

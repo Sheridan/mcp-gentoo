@@ -25,7 +25,7 @@ import pytest
 import uvicorn
 from mcp.server import MCPServer
 
-from mcp_gentoo import logging_setup, package_dependencies, package_info
+from mcp_gentoo import logging_setup, package_dependencies, package_info, use_flags
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.logging_setup import LOG_LEVEL_ENV_VAR
@@ -116,16 +116,39 @@ def test_build_server_formats_ipv6_authorities() -> None:
 # --- add-package-info task 2.4: the tool rides on the base server -------------
 
 
-def test_build_server_registers_the_info_and_dependency_tools() -> None:
+def test_build_server_registers_every_tool() -> None:
     """Registration touches no Portage state: a server that exists is a
     server that serves the tools (add-package-info task 2.4,
-    add-package-dependencies task 2.2)."""
+    add-package-dependencies task 2.2, add-use-flags task 2.2)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
         package_info.TOOL_NAME,
         *package_dependencies.TOOL_NAMES,
+        *use_flags.TOOL_NAMES,
     ]
+
+
+def test_the_use_flag_tool_schemas_hide_the_injected_context() -> None:
+    """The scanning handlers carry a ``Context`` parameter the SDK injects
+    at call time; it must never surface in the client-facing schema
+    (add-use-flags task 2.2, SDK 2.3.0 context injection)."""
+    server = build_server(CONFIG)
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+
+    info = tools["get_use_flag_info"]
+    assert sorted(info.input_schema["properties"]) == ["flag"]
+    assert info.input_schema.get("required", []) == ["flag"]
+
+    finder = tools["find_packages_using_use_flag"]
+    assert sorted(finder.input_schema["properties"]) == ["flag", "limit", "offset", "package"]
+    assert finder.input_schema.get("required", []) == ["flag"]
+
+    listing = tools["list_use_flags"]
+    assert sorted(listing.input_schema["properties"]) == ["limit", "offset", "pattern"]
+
+    expands = tools["list_use_expand_flags"]
+    assert sorted(expands.input_schema["properties"]) == ["pattern"]
 
 
 def test_the_tool_schema_requires_a_package_and_offers_a_version() -> None:

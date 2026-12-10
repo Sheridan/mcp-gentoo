@@ -5,10 +5,10 @@ the shipped package that imports `portage`, and its entry points were
 verified against **Portage 3.0.83** on the target host by running them — not
 read from documentation. Published tutorials predate Portage 3.x and mostly
 do not import. Four traps cost the original spike its time, two more were
-verified while building the dependency core, and one more surfaced under
-concurrent load; they are recorded here so implementation and future
-maintenance do not rediscover them. Each is also marked at its call site
-inside the adapter.
+verified while building the dependency core, one more surfaced under
+concurrent load, and five more while building the USE-flag core; they are
+recorded here so implementation and future maintenance do not rediscover
+them. Each is also marked at its call site inside the adapter.
 
 Portage 3.x reorganized the Python API: `portage.repo` and `portage.portdb`
 no longer exist; the surface is `portage.repository`, `portage.dbapi.*`,
@@ -111,6 +111,101 @@ module-level lazy state assumes a single thread, the MCP server runs tool
 handlers in worker threads, and the reads are fast. Note the contrast with
 `porttree`: `portdbapi.__init__(mysettings=None)` takes settings first, so
 the positional `portdbapi(settings)` binds correctly.
+
+## 8. `aux_get` raises `PortageKeyError` on broken ebuilds — via an expensive, noisy fallback
+
+`aux_get` reads the metadata cache first; when the entry is missing or its
+hash is stale it **runs the metadata phase** — a subprocess that sources
+the ebuild. If the ebuild is broken (an eclass `die`s in the depend phase,
+which stale overlays are full of), the phase fails and `aux_get` raises
+`PortageKeyError`. The failed ebuild is added to `_broken_ebuilds` — but
+that set is **per `portdbapi` instance**, so every fresh tree handle pays
+the metadata-phase cost (and its error output) again. On the reference
+host eight packages are in this state, all from overlays whose repositories
+carry **no md5-cache at all** (8 of 14 configured repositories have zero
+entries — egencache was never run for them).
+
+The error output is also inescapable: the blocks come from the elog echo
+module, which hardcodes `EOutput()` — its `quiet` flag is not wired into
+the metadata-phase path, and a `sys.stderr` swap does not capture the
+output (it reaches the fd regardless). There is no clean suppression
+short of monkeypatching Portage internals; the noise is accepted as
+bounded (one block per broken ebuild per scan call) and documented in
+design decision 14 of `add-use-flags`.
+
+**Resolution:** the adapter wraps `aux_get` in `_build_aux_get`, catching
+`PortageKeyError` and `CorruptionKeyError` and turning them into `None` —
+the scan records the version under `unreadable` with a reason and
+continues. A tree-wide query never fails because one overlay ebuild is
+broken, and an unreadable version never earns an "all versions" claim.
+
+## 9. Portage loads no USE descriptions at all
+
+There is no `portage` entry point for USE-flag descriptions — the string
+`use.desc` does not appear in the Portage source at all. Descriptions are
+external-tool territory (`equery uses`, `eix`), kept in the repositories'
+`profiles/use.desc` (present in only 3 of 14 configured repositories on
+the reference host) and `profiles/desc/<variable>.desc` (USE_EXPAND
+values; the file name is the **lowercased** variable). `profiles/use.local.desc`
+exists but is deprecated: its own header says GLEP 56 moved descriptions to
+`metadata.xml`, and it is an egencache-generated mirror — sample-verified
+byte-identical to the `metadata.xml` `<use>` sections, but absent from
+several overlay repositories.
+
+**Resolution:** the adapter reads the sources directly: `use.desc` and
+`desc/*.desc` lines are parsed as `flag - description` (`_read_desc_lines`),
+and per-package descriptions come from `portage.xml.metadata.parse_metadata_use`
+— a public Portage parser for the GLEP 56 `<use>` section, returning
+`{flag: {restrict: description}}` with descriptions ordered by language
+preference. Portage's own parser uses the stdlib `xml.etree.ElementTree`,
+not lxml (a transitive Portage dependency with no stubs), so the adapter's
+reader does too. `use.local.desc` is deliberately not used.
+
+## 10. `cpv_all` returns duplicate CPVs across repositories
+
+With multiple configured repositories, `portdbapi.cpv_all()` lists a
+version **once per repository** that carries it: 39,613 entries but 39,402
+unique CPVs on the reference host — 211 duplicates from overlays that
+override main-repository packages. `aux_get` on a duplicated CPV resolves
+to the **winning** repository silently, and nothing in the CPV string says
+which one won.
+
+**Resolution:** the scan deduplicates the CPV list before reading
+(`_scan_tree`), so each version is read once — the winner's data. The
+repository name per version comes from `findname2(cpv)`, which returns
+`(ebuild_path, repo_path)`, fed through `getRepositoryName`
+(`_build_repo_of`). Package entries name the winning repository, and a
+package present in several repositories is reported once.
+
+## 11. The atom matcher and the atom validator are not the same thing
+
+`xmatch` and `Atom` disagree at the edges, in the direction that matters
+for validation. `xmatch("match-all", "dev-libs")` (a bare category)
+returns **zero matches silently** — no error; `xmatch("match-all",
+"dev-libs/*")` raises `InvalidAtom`. `Atom("dev-libs")` and
+`Atom("dev-libs/*")` both raise. So validation through the matcher would
+pass a bare category and answer "no packages" for it — a silently wrong
+result — while name globs fail only inside the matcher. Accepted forms
+are the same in both: `category/package`, `=cat/pkg-version` with a glob
+**after a digit** (`=cat/pkg-0.11*`), operator forms, slot suffixes, and
+USE-dependency suffixes.
+
+**Resolution:** validation goes through `portage.dep.Atom`
+(`_build_atom_validator`), which rejects both malformed forms loudly —
+the `invalid_atom` status of query-conventions — and matching goes
+through `xmatch` on atoms that already passed.
+
+## 12. Splitting a CPV is not `rsplit("-", 1)`
+
+The obvious split breaks on revisions: `"app-editors/mg-1.0-r1".rsplit("-",
+1)` yields version `"r1"`, not `"1.0-r1"`. Package names may also contain
+hyphens, so the boundary is not "the last hyphen" either — it is the
+first hyphen after the package name whose remainder is a version.
+
+**Resolution:** the adapter splits through `portage.versions.catpkgsplit`
+(`_build_cpv_split`), which returns `(category, package, version, rev)`
+with `rev` defaulting to the implicit `"r0"`; the version is reassembled
+with its revision unless it is `r0`.
 
 ## When the traps resurface
 

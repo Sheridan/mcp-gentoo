@@ -18,6 +18,7 @@ import logging
 import sys
 from pathlib import Path
 
+from mcp_gentoo import warmup
 from mcp_gentoo.config import PRODUCTION_CONFIG_PATH, ConfigError, load_config
 from mcp_gentoo.logging_setup import setup_logging
 from mcp_gentoo.server import build_server, serve
@@ -71,6 +72,13 @@ def main(argv: list[str] | None = None) -> int:
         # this on stderr.
         logger.error("startup failed: %s", exc)
         return 1
+
+    # The USE-flag tools scan the whole tree per call; the warm-up thread
+    # pre-reads the tree's metadata files into the page cache so the first
+    # real request runs warm (~8 s) instead of cold (~157 s on the target
+    # host). Best-effort and non-blocking: requests arriving mid-warm-up
+    # are served normally (design decision 12 of add-use-flags).
+    warmup.start_warmup()
 
     try:
         asyncio.run(serve(server, config))

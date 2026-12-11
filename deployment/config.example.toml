@@ -24,3 +24,13 @@ port = 1337
 # Bearer credential. Obviously-non-secret development placeholder: not a real
 # token, safe to commit, and it protects nothing on loopback.
 token = "dev-placeholder-not-a-real-token"
+
+# Optional. The base directory a newly added repository is placed under: a
+# repository added as "x" lands at <location>/x. Defaults to the Portage
+# standard /var/db/repos when this section is absent. The daemon bridges the
+# value into the MCP_GENTOO_REPOS_BASE environment variable at startup, so the
+# repository tools read it the way they read their other settings and child
+# processes inherit it.
+#
+# [repositories]
+# location = "/var/db/repos"

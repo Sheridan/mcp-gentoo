@@ -15,10 +15,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import sys
 from pathlib import Path
 
-from mcp_gentoo import warmup
+from mcp_gentoo import repos_conf, warmup
 from mcp_gentoo.config import PRODUCTION_CONFIG_PATH, ConfigError, load_config
 from mcp_gentoo.logging_setup import setup_logging
 from mcp_gentoo.server import build_server, serve
@@ -64,6 +65,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         setup_logging()
         config = load_config(args.config)
+        # Bridge the configured new-repository base directory into the
+        # environment so the repository tools read it — and any child process
+        # inherits it — the same way they read their other settings. The config
+        # file stays the single source of truth; this only transports the value.
+        os.environ[repos_conf.REPOS_BASE_ENV_VAR] = config.repos_base
         server = build_server(config)
     except (ConfigError, ValueError) as exc:
         # Loud failure, no listening: the server refuses to serve an

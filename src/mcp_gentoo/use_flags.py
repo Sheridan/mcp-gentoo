@@ -49,6 +49,7 @@ from mcp_gentoo.portage_read import (
     UseFlagStatus,
     VersionCoverage,
 )
+from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -153,6 +154,7 @@ def _shape_flag_info(result: UseFlagInfo) -> dict[str, Any]:
     }
 
 
+@guard_during_sync
 async def handle_get_use_flag_info(flag: str, *, ctx: Context) -> dict[str, Any]:
     """Report one USE flag's metadata: what it means and the host's state for it.
 
@@ -209,6 +211,7 @@ async def handle_get_use_flag_info(flag: str, *, ctx: Context) -> dict[str, Any]
     return _shape_flag_info(result)
 
 
+@guard_during_sync
 async def handle_find_packages_using_use_flag(
     flag: str,
     package: str | None = None,
@@ -306,6 +309,7 @@ async def handle_find_packages_using_use_flag(
     }
 
 
+@guard_during_sync
 async def handle_list_use_flags(
     pattern: str | None = None,
     offset: int = 0,
@@ -369,6 +373,7 @@ async def handle_list_use_flags(
     }
 
 
+@guard_during_sync
 def handle_list_use_expand_flags(pattern: str | None = None) -> dict[str, Any]:
     """List every USE_EXPAND variable with its documented values.
 

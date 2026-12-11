@@ -6,10 +6,13 @@ One TOML file, two known locations (design decision 11 in
 - production: ``/etc/portage/mcp-gentoo.toml``, created by the administrator;
 - development: ``deployment/config.example.toml``, committed, read as-is.
 
-The supported keys are exactly ``server.host``, ``server.port`` and
-``server.token`` — and nothing else. Transport security is deliberately not
-configurable (design decision 3 in the ``mcp-server-base`` change); unknown
-keys are rejected so a typo cannot silently disable a setting.
+The supported sections are ``[server]`` — ``host``, ``port`` and ``token``, all
+required — and the optional ``[repositories]`` — ``location``, the base directory
+new repositories are placed under, defaulting to the Portage standard
+``/var/db/repos``. Nothing else is supported: transport security is deliberately
+not configurable (design decision 3 in the ``mcp-server-base`` change), and
+unknown sections and keys are rejected so a typo cannot silently disable a
+setting.
 
 Startup fails loudly when the file or its credential is missing or empty.
 There is no default credential and no environment-variable channel.
@@ -31,8 +34,18 @@ DEVELOPMENT_CONFIG_PATH = Path("deployment/config.example.toml")
 
 _SUPPORTED_SECTION = "server"
 _SUPPORTED_SERVER_KEYS = frozenset({"host", "port", "token"})
+_REPOS_SECTION = "repositories"
+_SUPPORTED_REPOS_KEYS = frozenset({"location"})
+_SUPPORTED_SECTIONS = (_SUPPORTED_SECTION, _REPOS_SECTION)
 _MIN_PORT = 1
 _MAX_PORT = 65535
+
+DEFAULT_REPOS_BASE = "/var/db/repos"
+"""The Portage-standard base directory new repositories are placed under.
+
+The ``[repositories]`` location override is optional; when absent this is the
+base, and a new repository named ``x`` lands at ``<base>/x``.
+"""
 
 
 class ConfigError(Exception):
@@ -45,11 +58,15 @@ class ServerConfig:
 
     The token is excluded from the generated ``repr`` so that no log record or
     error message that prints a config object can leak the credential.
+    ``repos_base`` is the base directory new repositories are placed under; the
+    entry point bridges it to the environment so the repository tools read it
+    the same way they read their other settings.
     """
 
     host: str
     port: int
     token: str = field(repr=False)
+    repos_base: str = DEFAULT_REPOS_BASE
 
 
 def load_config(path: Path) -> ServerConfig:
@@ -86,18 +103,19 @@ def load_config(path: Path) -> ServerConfig:
     host = _validate_host(path, section)
     port = _validate_port(path, section)
     token = _validate_token(path, section)
-    return ServerConfig(host=host, port=port, token=token)
+    repos_base = _validate_repos_base(path, data.get(_REPOS_SECTION))
+    return ServerConfig(host=host, port=port, token=token, repos_base=repos_base)
 
 
 def _extract_section(path: Path, data: Any) -> dict[str, Any]:
     """Return the ``[server]`` table, rejecting anything the loader does not know."""
     if not isinstance(data, dict):
         raise ConfigError(f"configuration file {path} must contain tables, got a bare value")
-    unknown_sections = sorted(name for name in data if name != _SUPPORTED_SECTION)
+    unknown_sections = sorted(name for name in data if name not in _SUPPORTED_SECTIONS)
     if unknown_sections:
         raise ConfigError(
             f"configuration file {path} has unknown section(s): {', '.join(unknown_sections)}; "
-            f"the only supported section is [{_SUPPORTED_SECTION}]"
+            f"the supported sections are [{_SUPPORTED_SECTION}] and [{_REPOS_SECTION}]"
         )
     section = data.get(_SUPPORTED_SECTION)
     if section is None:
@@ -188,3 +206,29 @@ def _validate_token(path: Path, section: dict[str, Any]) -> str:
     # The value is used exactly as written; it is never stripped or normalised,
     # so the credential clients must present is unambiguous.
     return token
+
+
+def _validate_repos_base(path: Path, section: Any) -> str:
+    """Validate the optional ``[repositories]`` table and return the base directory.
+
+    An absent section yields :data:`DEFAULT_REPOS_BASE`. A present section may
+    carry only ``location`` — a non-empty string — and an unknown key or a bad
+    type is a startup failure, so a typo cannot silently redirect where new
+    repositories land.
+    """
+    if section is None:
+        return DEFAULT_REPOS_BASE
+    if not isinstance(section, dict):
+        raise ConfigError(f"configuration file {path}: [{_REPOS_SECTION}] must be a table")
+    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_REPOS_KEYS)
+    if unknown_keys:
+        raise ConfigError(
+            f"configuration file {path} has unknown [{_REPOS_SECTION}] key(s): "
+            f"{', '.join(unknown_keys)}; the supported keys are {sorted(_SUPPORTED_REPOS_KEYS)}"
+        )
+    location = section.get("location", DEFAULT_REPOS_BASE)
+    if not isinstance(location, str) or not location.strip():
+        raise ConfigError(
+            f"configuration file {path}: [{_REPOS_SECTION}].location must be a non-empty string"
+        )
+    return location

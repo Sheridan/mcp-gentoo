@@ -91,8 +91,9 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
     The dependency tools (add-package-dependencies task 2.2), the USE-flag
     tools (add-use-flags task 2.2), the package search tool
     (add-package-search task 2.3), the package-set tools
-    (add-package-sets task 3.2), and the environment tool
-    (add-portage-environment task 2.2) ride on the same server; the list is
+    (add-package-sets task 3.2), the environment tool
+    (add-portage-environment task 2.2), and the repository tools
+    (add-repositories task 7.6) ride on the same server; the list is
     pinned so a tool that silently disappears — or appears — is caught
     here.
     """
@@ -127,6 +128,14 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "add_to_set",
         "remove_from_set",
         "get_portage_environment",
+        "list_repositories",
+        "list_available_repositories",
+        "get_repository_info",
+        "add_repository",
+        "add_repository_from_url",
+        "remove_repository",
+        "sync_repository",
+        "sync_status",
     }
     schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"

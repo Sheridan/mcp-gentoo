@@ -1,0 +1,27 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Tree-reading tools refuse while a synchronization runs
+
+While a repository synchronization is in progress, a tool that reads the
+package tree SHALL refuse the call with a `sync_in_progress` status and a
+reason, rather than return a view of a tree that is being modified. A tool that
+reads only configuration or the network SHALL remain callable. This refusal is
+one shared convention defined here, not restated per tool.
+
+#### Scenario: A tree-reading tool is called during a sync
+
+- **WHEN** a client calls a tool that reads the package tree — package
+  inspection, search, dependencies, USE-flag listing, or tree-resolving set
+  membership — while a synchronization is running
+- **THEN** the tool returns a `sync_in_progress` status with a reason and reads
+  no tree data
+
+#### Scenario: A configuration-only tool is called during a sync
+
+- **WHEN** a client calls a tool that reads only configuration or the network —
+  the host configuration report, the installed-repository list, the
+  available-repository catalog, or sync status — while a synchronization is
+  running
+- **THEN** the tool proceeds normally

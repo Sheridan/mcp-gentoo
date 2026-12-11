@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_gentoo import portage_read
 from mcp_gentoo.portage_read import InspectionResult, VersionInfo
+from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -63,6 +64,7 @@ def _response(result: InspectionResult, package: str, version: str | None) -> di
     }
 
 
+@guard_during_sync
 def handle_inspect_package(package: str, version: str | None = None) -> dict[str, Any]:
     """Report what the package tree and the installed database know about a package.
 

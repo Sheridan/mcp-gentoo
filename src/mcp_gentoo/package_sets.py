@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_gentoo import portage_sets
 from mcp_gentoo.portage_sets import DEFAULT_LIMIT, SetEntry, SetMembershipResult, SetMutationResult
+from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -112,6 +113,7 @@ def handle_list_sets() -> dict[str, Any]:
     return payload
 
 
+@guard_during_sync
 def handle_get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
     """Show the members of a package set.
 

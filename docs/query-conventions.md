@@ -95,3 +95,16 @@ with a reason; description tiers identify their source repository;
 failure statuses carry a human- and LLM-readable `reason`; and large
 results paginate with a `total` instead of being capped silently. A
 partial answer always says so.
+
+## Sync guard
+
+While a repository synchronization is in flight the package tree is
+being modified, so a tool that reads it would report an inconsistent
+view. The tree-reading tools — package inspection, search, dependencies,
+USE-flag listing, and tree-resolving set membership — refuse such a call
+with a `sync_in_progress` status and a reason rather than read the tree.
+A tool that reads only configuration or the network — the environment
+report, the repository listing, the available catalog, `list_sets`, and
+`sync_status` — stays callable. The refusal is one convention, checked
+through a single predicate, not restated per tool; see
+[Repositories](repositories.md#the-sync-guard).

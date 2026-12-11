@@ -36,6 +36,7 @@ from mcp_gentoo.portage_read import (
 )
 from mcp_gentoo.portage_sets import SetSearchResult, SetSearchStatus
 from mcp_gentoo.scan_runner import ScanControls, run_scan
+from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -322,6 +323,7 @@ async def _search_set_scope(
     return _shape_set_response(result, pattern, scope, offset, limit)
 
 
+@guard_during_sync
 async def handle_search_packages(
     pattern: str | None = None,
     scope: str = "tree",

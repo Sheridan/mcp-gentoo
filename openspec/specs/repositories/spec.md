@@ -1,0 +1,239 @@
+# repositories Specification
+
+## Purpose
+
+Manages the Portage repositories that make up the package tree: listing
+installed and available repositories, adding and removing overlays under
+guards, reading per-repository meta, and synchronizing the tree asynchronously
+with pull-style status.
+
+## Requirements
+
+### Requirement: The server lists installed repositories
+
+The server SHALL expose a tool that lists every repository configured on the
+host, sorted by name. Each entry SHALL carry the repository's configuration
+facts: name, location, sync type, sync URI, auto-sync flag, priority, whether
+it is the main repository, its masters, aliases, and volatile flag. The tool is
+read-only.
+
+#### Scenario: A call lists every configured repository
+
+- **WHEN** a client calls the list-repositories tool
+- **THEN** the result carries one entry per configured repository, sorted by
+  name, each with its name, location, sync type, sync URI, auto-sync flag,
+  priority, main flag, masters, aliases, and volatile flag
+
+### Requirement: The server lists available repositories from the remote catalog
+
+The server SHALL expose a tool that lists the repositories available to add,
+drawn from the remote catalog. The catalog SHALL be fetched fresh on each call
+under a hard timeout and SHALL NOT be cached. Each entry SHALL carry the
+repository's name, description, and source (sync type and URI).
+
+#### Scenario: A call lists the available repositories
+
+- **WHEN** a client calls the list-available-repositories tool and the remote
+  catalog is reachable
+- **THEN** the result carries one entry per catalog repository with its name,
+  description, and source type and URI
+
+#### Scenario: The catalog fetch times out or fails
+
+- **WHEN** the remote catalog cannot be fetched within the timeout or the
+  network fails
+- **THEN** the tool returns a failure status whose reason advises trying again
+  later, and neither hangs nor returns a partial list
+
+### Requirement: The server adds a repository from the available catalog
+
+The server SHALL expose a tool that configures a repository by the name of an
+available-catalog entry. Before writing configuration the tool SHALL verify the
+matching VCS tool is present on the host. Adding SHALL configure the repository
+on the host and SHALL NOT synchronize it.
+
+#### Scenario: A catalog repository is added
+
+- **WHEN** a client calls add-repository with the name of a catalog entry whose
+  VCS tool is present
+- **THEN** the repository is configured on the host and the tool reports success
+  without synchronizing it
+
+#### Scenario: The repository is already configured
+
+- **WHEN** the named repository is already installed
+- **THEN** the tool reports an already-configured status and writes nothing
+
+#### Scenario: The name is not in the catalog
+
+- **WHEN** the named repository is not in the available catalog
+- **THEN** the tool reports a not-found status and writes nothing
+
+#### Scenario: The VCS tool is missing
+
+- **WHEN** the catalog entry's sync type needs a VCS tool that is absent from
+  the host
+- **THEN** the tool reports a not-added-because-no-tool status and writes no
+  configuration
+
+### Requirement: The server adds a repository by URL
+
+The server SHALL expose a tool that configures a repository from a sync URI
+supplied by the caller. The sync type SHALL come from an explicit parameter or
+be inferred from the URI scheme. An http(s) URI without an explicit sync type
+SHALL be refused with a status recommending the caller clarify the type. Before
+writing configuration the tool SHALL probe the URI to confirm it is a repository
+and SHALL verify the matching VCS tool is present.
+
+#### Scenario: A git URI is added
+
+- **WHEN** a client calls add-repository-by-url with a git:// URI whose tool is
+  present and whose probe confirms a repository
+- **THEN** the repository is configured with sync type git
+
+#### Scenario: An http(s) URI without a sync type is refused
+
+- **WHEN** the URI is http(s) and no explicit sync type is given
+- **THEN** the tool reports an unsupported status recommending the caller
+  specify the type, possibly git, and writes nothing
+
+#### Scenario: The URI is not a repository
+
+- **WHEN** the probe of the URI does not confirm a repository
+- **THEN** the tool reports a probe-failure status and writes nothing
+
+### Requirement: The server removes a repository's configuration and tree
+
+The server SHALL expose a tool that removes an installed repository by name.
+Removal SHALL delete both the repository's configuration and its tree contents.
+Packages installed from the removed repository are not uninstalled; they become
+orphaned and are left to other tools.
+
+#### Scenario: A repository is removed
+
+- **WHEN** a client calls remove-repository for a repository that passes every
+  guard
+- **THEN** its configuration and tree contents are deleted and the tool reports
+  success
+
+#### Scenario: Orphaned packages are left for other tools
+
+- **WHEN** a repository that provided installed packages is removed
+- **THEN** those packages remain installed and the result notes they are now
+  orphaned
+
+### Requirement: Repository removal is guarded
+
+The remove-repository tool SHALL refuse rather than delete: the main
+repository; any repository that another installed repository names as a master;
+and any repository that is currently synchronizing. Each refusal SHALL carry a
+distinct reason.
+
+#### Scenario: The main repository is refused
+
+- **WHEN** remove-repository is called for the main repository
+- **THEN** the tool refuses with a main-repository reason and deletes nothing
+
+#### Scenario: A repository that is another's master is refused
+
+- **WHEN** remove-repository is called for a repository another installed
+  repository names as its master
+- **THEN** the tool refuses with a reason naming the dependent repository and
+  deletes nothing
+
+#### Scenario: A syncing repository is refused
+
+- **WHEN** remove-repository is called for a repository that is currently
+  synchronizing
+- **THEN** the tool refuses with a sync-in-progress reason and deletes nothing
+
+### Requirement: The server reports a repository's meta
+
+The server SHALL expose a tool that reports one installed repository's meta as
+a card: its configuration facts; a tree state of unsynced, initialized, or
+synced; the last-sync time when determinable; the repository's self-reported
+name; counts of categories, packages, and versions; and whether the tree
+carries a git layout.
+
+#### Scenario: A synced repository's meta is reported
+
+- **WHEN** a client calls repository-info for a synchronized repository
+- **THEN** the result carries its configuration facts, a tree state of synced,
+  a last-sync time, its self-reported name, and category, package, and version
+  counts
+
+#### Scenario: A just-added repository is reported unsynced
+
+- **WHEN** repository-info is called for a repository configured but never
+  synchronized
+- **THEN** the tree state is unsynced and the result notes the repository must
+  be synchronized before it carries packages
+
+#### Scenario: An unknown repository is reported
+
+- **WHEN** repository-info is called for a name that is not installed
+- **THEN** the tool reports a not-found status
+
+### Requirement: The server synchronizes repositories asynchronously
+
+The server SHALL expose a tool that starts a repository synchronization and
+returns immediately. With no repository named it SHALL synchronize the
+auto-sync repositories; with names it SHALL synchronize those repositories
+regardless of their auto-sync flag. The synchronization runs in the background
+and SHALL NOT be aborted.
+
+#### Scenario: Sync-everything starts
+
+- **WHEN** a client calls sync-repository with no repository named and no sync
+  is running
+- **THEN** a background synchronization of the auto-sync repositories starts and
+  the tool reports that it started
+
+#### Scenario: Syncing named repositories
+
+- **WHEN** sync-repository is called with repository names
+- **THEN** those repositories are synchronized regardless of their auto-sync
+  flag
+
+#### Scenario: A running sync is not aborted
+
+- **WHEN** the call ends or the client disconnects while a synchronization runs
+- **THEN** the background synchronization continues to completion
+
+### Requirement: Only one synchronization runs at a time
+
+The server SHALL serialize synchronization: while one runs, a further
+sync-repository call SHALL NOT start a second. The synchronization state SHALL
+persist across a server restart so a still-running subprocess is detected
+rather than overlapped.
+
+#### Scenario: A second sync is refused while one runs
+
+- **WHEN** sync-repository is called while a synchronization is running
+- **THEN** the tool reports an already-running status with the running
+  repository's details and starts nothing
+
+#### Scenario: An orphaned sync is detected after restart
+
+- **WHEN** the server restarts while a synchronization subprocess is still
+  running
+- **THEN** the tracker detects the running subprocess and does not start a
+  second
+
+### Requirement: The server reports synchronization status
+
+The server SHALL expose a tool that reports the current or most recent
+synchronization: whether one is running, which repositories, elapsed time, and
+the result when finished. The tool is read-only and SHALL remain callable while
+a synchronization runs.
+
+#### Scenario: Status during a sync
+
+- **WHEN** a client calls sync-status while a synchronization is running
+- **THEN** the result reports running, the repository being synchronized, and
+  elapsed time
+
+#### Scenario: Status after a sync
+
+- **WHEN** sync-status is called after a synchronization finishes
+- **THEN** the result reports the completed state and a per-repository result

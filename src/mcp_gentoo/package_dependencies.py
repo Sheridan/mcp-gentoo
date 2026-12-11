@@ -22,7 +22,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from mcp_gentoo import portage_read
+from mcp_gentoo import portage_read, sync_state
 from mcp_gentoo.portage_read import DependencyResult, DepType
 
 if TYPE_CHECKING:
@@ -40,6 +40,9 @@ def _report(package: str, version: str | None, dep_type: DepType) -> dict[str, A
     plus a reason). ``dependencies`` is empty exactly when the status
     reports a non-found outcome.
     """
+    rejection = sync_state.guard_response()
+    if rejection is not None:
+        return rejection
     result: DependencyResult = portage_read.get_dependencies(package, version, dep_type)
     return {
         "status": str(result.status),

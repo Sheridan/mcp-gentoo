@@ -4,9 +4,11 @@ ADR 0003 puts the whole untyped Portage surface behind a thin, fully
 type-annotated adapter layer. This test fails when a module in the shipped
 package outside the sanctioned adapters imports ``portage``, so the
 the boundary is enforced by the suite rather than by review alone. The
-sanctioned set is exactly two files: ``portage_read.py`` (the read
-adapter) and ``portage_sets.py`` (the package-set adapter of
-``add-package-sets``, whose write boundary is recorded in ADR 0009).
+sanctioned set is exactly three files: ``portage_read.py`` (the read
+adapter), ``portage_sets.py`` (the package-set adapter of
+``add-package-sets``, whose write boundary is recorded in ADR 0009), and
+``portage_repositories.py`` (the repository read adapter of
+``add-repositories``, whose mixed write boundary is recorded in ADR 0010).
 
 Scope is the shipped package (``src/mcp_gentoo``). Two sanctioned
 consumers live outside it and are deliberately not audited: ``tools/
@@ -24,7 +26,7 @@ from pathlib import Path
 import mcp_gentoo
 
 PACKAGE_DIR = Path(mcp_gentoo.__file__).parent
-ADAPTER_FILES = frozenset({"portage_read.py", "portage_sets.py"})
+ADAPTER_FILES = frozenset({"portage_read.py", "portage_sets.py", "portage_repositories.py"})
 UNIT_TEST_DIR = Path(__file__).parent
 
 

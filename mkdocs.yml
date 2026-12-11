@@ -16,6 +16,7 @@ nav:
   - Package search: package-search.md
   - USE flags: use-flags.md
   - Package sets: package-sets.md
+  - Repositories: repositories.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
   - Logging: logging.md
@@ -32,6 +33,7 @@ nav:
       - "0007 — the read/write split, applied": adr/0007-read-write-split-applied.md
       - "0008 — scan per call, warmed at startup": adr/0008-scan-per-call-with-warmup.md
       - "0009 — the sets write boundary": adr/0009-sets-write-boundary.md
+      - "0010 — repository write boundary and sync guard": adr/0010-repository-write-boundary-and-sync-guard.md
       - "0011 — container test isolation": adr/0011-container-test-isolation.md
 
 markdown_extensions:

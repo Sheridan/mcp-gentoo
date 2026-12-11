@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from mcp_gentoo.config import (
+    DEFAULT_REPOS_BASE,
     DEVELOPMENT_CONFIG_PATH,
     PRODUCTION_CONFIG_PATH,
     ConfigError,
@@ -78,7 +79,8 @@ def test_missing_server_section_raises(tmp_path: Path) -> None:
 
 
 def test_unknown_section_rejected(tmp_path: Path) -> None:
-    """The loader supports exactly one section; a typo cannot hide a setting."""
+    """The loader supports ``[server]`` and ``[repositories]``; any other section —
+    a typo, or a stray setting — is refused so it cannot hide."""
     path = write_config(
         tmp_path, '[server]\nhost = "127.0.0.1"\nport = 1\ntoken = "t"\n\n[logging]\nlevel = 5\n'
     )
@@ -179,3 +181,40 @@ def test_config_repr_does_not_leak_the_credential(tmp_path: Path) -> None:
     )
     config = load_config(path)
     assert VALID_TOKEN not in repr(config)
+
+
+SERVER_ONLY = '[server]\nhost = "127.0.0.1"\nport = 1\ntoken = "t"\n'
+
+
+def test_repos_base_defaults_when_section_absent(tmp_path: Path) -> None:
+    assert load_config(write_config(tmp_path, SERVER_ONLY)).repos_base == DEFAULT_REPOS_BASE
+
+
+def test_repos_base_defaults_when_location_omitted(tmp_path: Path) -> None:
+    # An empty [repositories] table (no keys) still yields the default.
+    path = write_config(tmp_path, SERVER_ONLY + "\n[repositories]\n")
+    assert load_config(path).repos_base == DEFAULT_REPOS_BASE
+
+
+def test_repos_base_override(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[repositories]\nlocation = "/srv/repos"\n')
+    assert load_config(path).repos_base == "/srv/repos"
+
+
+def test_repos_base_empty_location_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[repositories]\nlocation = "  "\n')
+    with pytest.raises(ConfigError, match="non-empty string"):
+        load_config(path)
+
+
+def test_repos_base_unknown_key_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[repositories]\nlocaton = "/srv"\n')
+    with pytest.raises(ConfigError, match="unknown .* key"):
+        load_config(path)
+
+
+def test_repositories_section_must_be_a_table(tmp_path: Path) -> None:
+    # A top-level scalar named "repositories" (before any table) is not a table.
+    path = write_config(tmp_path, "repositories = 5\n\n" + SERVER_ONLY)
+    with pytest.raises(ConfigError, match="must be a table"):
+        load_config(path)

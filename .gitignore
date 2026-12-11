@@ -25,6 +25,7 @@ dist/
 
 # --- Scratch directory: never committed (design 8) ---------------------------
 /trash/
+todo-tmp.md
 
 # --- Local secrets and configuration: never committed (design 10) ------------
 # The control is that secrets never enter the tree; these patterns are the

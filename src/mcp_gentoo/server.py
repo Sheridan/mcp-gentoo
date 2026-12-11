@@ -38,6 +38,7 @@ from mcp_gentoo import (
     __version__,
     file_search,
     file_tools,
+    host_info,
     package_dependencies,
     package_files,
     package_info,
@@ -123,8 +124,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     (``add-package-files-tool``), the package-set tools
     (``add-package-sets``), the environment tool
     (``add-portage-environment``), the eight repository tools
-    (``add-repositories``), the eleven filesystem tools, and the two
-    background-search tools (``add-filesystem-tools``) are registered
+    (``add-repositories``), the eleven filesystem tools, the two
+    background-search tools (``add-filesystem-tools``), and the five host
+    information tools (``add-host-information``) are registered
     here, on the same server that carries the gate: registration touches
     no Portage state and no filesystem state, so a server that exists is a
     server that serves the tools — reads happen only when a call arrives.
@@ -160,6 +162,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     repositories.register(server)
     file_tools.register(server)
     file_search.register(server)
+    host_info.register(server)
     logger.info(
         "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",
         SERVER_NAME,

@@ -18,6 +18,7 @@ nav:
   - USE flags: use-flags.md
   - Package sets: package-sets.md
   - Repositories: repositories.md
+  - Host information: host-information.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
   - Logging: logging.md

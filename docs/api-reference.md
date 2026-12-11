@@ -55,6 +55,10 @@ page.
 
 ::: mcp_gentoo.package_sets
 
+## mcp_gentoo.host_info
+
+::: mcp_gentoo.host_info
+
 ## mcp_gentoo.warmup
 
 ::: mcp_gentoo.warmup

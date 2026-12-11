@@ -2884,3 +2884,32 @@ def get_environment() -> tuple[EnvironmentVariable, ...]:
         env_layer=env_layer,
         process_env=os.environ,
     )
+
+
+def get_selected_profile() -> str:
+    """The host's selected Portage profile — the resolved leaf of the
+    profile hierarchy.
+
+    Verified on Portage 3.0.83: the settings snapshot exposes ``profiles``
+    as a plain attribute tuple of the resolved hierarchy, and its leaf
+    equals ``os.path.realpath`` of the ``make.profile`` path (design
+    decision 8 of ``add-host-information``). An empty hierarchy falls back
+    to the realpath of ``profile_path``.
+
+    Attribute reads only — never index the settings for a key: a possibly-
+    absent key raises ``NameError`` inside Portage's own warning path
+    (trap 17 in ``docs/portage-api-traps.md``).
+
+    Returns:
+        The selected profile's resolved path.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK`, like
+        every other Portage read (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        profiles = settings.profiles
+        if profiles:
+            return str(profiles[-1])
+        return os.path.realpath(str(settings.profile_path))

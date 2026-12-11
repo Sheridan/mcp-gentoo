@@ -1,5 +1,5 @@
 """Integration tests for the package information tool (add-package-info tasks
-2.1–2.5 and 3.1).
+2.1–2.5 and 3.1; extend-package-inspection tasks 6.1–6.2).
 
 Everything here runs against the real server subprocess and the real
 Portage tree: the tool's contract is what the tree and the installed
@@ -51,8 +51,8 @@ def tree() -> tuple[Any, Any, Any]:
     return settings, portdbapi(settings), vardbapi(settings)
 
 
-def call_tool(server: LiveServer, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Call ``inspect_package`` on the live server; parse the JSON payload."""
+def _call(server: LiveServer, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Call any tool on the live server; parse the JSON payload."""
 
     async def run() -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {server.token}"}
@@ -60,11 +60,24 @@ def call_tool(server: LiveServer, arguments: dict[str, Any]) -> dict[str, Any]:
             async with streamable_http_client(server.mcp_url, http_client=http) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
-                    result = await session.call_tool("inspect_package", arguments)
+                    result = await session.call_tool(tool, arguments)
         assert not result.is_error
         return json.loads(result.content[0].text)
 
     return asyncio.run(run())
+
+
+def call_tool(server: LiveServer, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Call ``inspect_package`` on the live server; parse the JSON payload."""
+    return _call(server, "inspect_package", arguments)
+
+
+def _unique_set_name(prefix: str) -> str:
+    """A user-set name no run can collide with — leaked sets from a failed
+    run never break the next one."""
+    import uuid
+
+    return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
 
 def _atom_with_most_versions(package_list: tuple[str, ...], portdb: Any) -> str:
@@ -184,17 +197,21 @@ def test_a_named_version_reports_only_that_version(
     assert [entry["cpv"] for entry in payload["versions"]] == [f"{atom}-{version}"]
 
 
-# --- task 2.2: the seven fields ------------------------------------------------
+# --- task 2.2 + extend-package-inspection 6.1: the full field contract ----------
 
 
-def test_all_seven_fields_are_reported_for_every_version(
+def test_every_reported_field_agrees_with_the_tree_and_the_databases(
     start_server: Callable[..., LiveServer],
     package_list: tuple[str, ...],
     tree: tuple[Any, Any, Any],
 ) -> None:
-    """Every field present and non-null; description, USE split, installed
-    and masked each agree with what the tree and the host configuration
-    say when the test process reads them directly."""
+    """Every field present; description, USE split, installed, masked, the
+    tree metadata, the repository presence, and the installation facts each
+    agree with what the tree and the host configuration say when the test
+    process reads them directly. The curated packages are not installed by
+    curation, so their installation facts are the null branch of the
+    contract — the installed branch lives in
+    ``test_installation_facts_agree_with_the_installed_record``."""
     server = start_server()
     settings, portdb, vardb = tree
     from portage import getmaskingstatus
@@ -202,13 +219,24 @@ def test_all_seven_fields_are_reported_for_every_version(
     atom = _atom_with_most_versions(package_list, portdb)
     payload = call_tool(server, {"package": atom})
     assert payload["status"] == "found"
+    assert isinstance(payload["sets"], list)
 
     effective_use = set(settings["USE"].split())
+
+    # The expected repository presence: the per-repository walk the
+    # adapter performs, redone here against the tree handles.
+    expected_repos: dict[str, list[str]] = {}
+    for repo_path in portdb.porttrees:
+        repo_name = str(portdb.getRepositoryName(repo_path))
+        for cpv in portdb.cp_list(atom, mytree=repo_path):
+            expected_repos.setdefault(str(cpv), []).append(repo_name)
+
     by_cpv = {entry["cpv"]: entry for entry in payload["versions"]}
     for cpv in portdb.cp_list(atom):
+        cpv = str(cpv)
         entry = by_cpv[cpv]
 
-        # Every field present and non-null (task 2.2).
+        # Every field present and of the documented type.
         assert entry["cpv"] == cpv
         assert isinstance(entry["description"], str)
         assert isinstance(entry["architectures"], list)
@@ -216,9 +244,39 @@ def test_all_seven_fields_are_reported_for_every_version(
             assert isinstance(entry[field], list)
         assert isinstance(entry["installed"], bool)
         assert isinstance(entry["masked"], bool)
+        assert isinstance(entry["repositories"], list)
+        for field in ("license", "homepage", "slot", "required_use", "src_uri"):
+            assert isinstance(entry[field], str)
+        assert isinstance(entry["live"], bool)
+        assert isinstance(entry["restricted"], list)
 
         # The description matches the tree, per version.
-        description, keywords, iuse = portdb.aux_get(cpv, ("DESCRIPTION", "KEYWORDS", "IUSE"))
+        (
+            description,
+            keywords,
+            iuse,
+            licenses,
+            homepage,
+            slot,
+            properties,
+            restrict,
+            required_use,
+            src_uri,
+        ) = portdb.aux_get(
+            cpv,
+            (
+                "DESCRIPTION",
+                "KEYWORDS",
+                "IUSE",
+                "LICENSE",
+                "HOMEPAGE",
+                "SLOT",
+                "PROPERTIES",
+                "RESTRICT",
+                "REQUIRED_USE",
+                "SRC_URI",
+            ),
+        )
         assert entry["description"] == description
 
         # Architectures are reported as the tree records them.
@@ -235,10 +293,81 @@ def test_all_seven_fields_are_reported_for_every_version(
             flag for flag in available if flag not in effective_use
         )
 
+        # The tree metadata fields are verbatim, and the structured ones
+        # follow their documented presentation.
+        assert entry["license"] == licenses
+        assert entry["homepage"] == homepage
+        assert entry["slot"] == slot
+        assert entry["live"] == ("live" in properties.split())
+        assert entry["restricted"] == restrict.split()
+        assert entry["required_use"] == required_use
+        assert entry["src_uri"] == src_uri
+
         # Installed and masked agree with the host's own databases —
         # masking included, which reflects the server's own configuration.
-        assert entry["installed"] == bool(vardb.cpv_exists(cpv))
+        installed = bool(vardb.cpv_exists(cpv))
+        assert entry["installed"] == installed
         assert entry["masked"] == bool(getmaskingstatus(cpv, settings=settings, portdb=portdb))
+
+        # The repository presence agrees with the per-repository walk.
+        assert entry["repositories"] == sorted(expected_repos.get(cpv, []))
+
+        # The installation facts are null for a version that is not
+        # installed — the curated packages' branch of the contract.
+        if not installed:
+            for field in (
+                "installed_from",
+                "installed_use",
+                "installed_at",
+                "repo_revision",
+                "inherited",
+            ):
+                assert entry[field] is None, field
+
+
+def test_installation_facts_agree_with_the_installed_record(
+    start_server: Callable[..., LiveServer],
+    tree: tuple[Any, Any, Any],
+) -> None:
+    """Spec: the installation facts come from the installed database's
+    record of the installation. The suite installs nothing, so the
+    installed version is discovered from the container's own vdb — the
+    first installed package the tree carries — and every fact is compared
+    against the test process's direct read of the same record."""
+    from datetime import UTC, datetime
+
+    from portage.versions import catpkgsplit
+
+    server = start_server()
+    _, portdb, vardb = tree
+
+    target: str | None = None
+    target_cp = ""
+    for cpv in sorted(str(c) for c in vardb.cpv_all()):
+        cat, pkg, _ver, _rev = catpkgsplit(cpv)
+        if portdb.cp_list(f"{cat}/{pkg}"):
+            target, target_cp = cpv, f"{cat}/{pkg}"
+            break
+    assert target is not None, "the container carries no installed package the tree has"
+
+    payload = call_tool(server, {"package": target_cp})
+    assert payload["status"] == "found"
+    entry = {e["cpv"]: e for e in payload["versions"]}[target]
+    assert entry["installed"] is True
+
+    repository, use_record, build_time, revisions, inherited = vardb.aux_get(
+        target, ("repository", "USE", "BUILD_TIME", "REPO_REVISIONS", "INHERITED")
+    )
+    assert entry["installed_from"] == (repository or None)
+    assert entry["installed_use"] == use_record.split()
+    expected_at = (
+        datetime.fromtimestamp(int(build_time), tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if build_time.strip()
+        else None
+    )
+    assert entry["installed_at"] == expected_at
+    assert entry["repo_revision"] == (json.loads(revisions) if revisions.strip() else None)
+    assert entry["inherited"] == inherited.split()
 
 
 # --- task 2.3: not-found is its own outcome ------------------------------------
@@ -273,7 +402,36 @@ def test_unknown_version_is_reported_not_found(
     assert payload["versions"] == []
 
 
-# --- task 2.5: read only --------------------------------------------------------
+# --- extend-package-inspection 6.1: sets through the tool surface -----------------
+
+
+def test_sets_reports_membership_of_a_user_set_created_through_the_tools(
+    start_server: Callable[..., LiveServer],
+    package_list: tuple[str, ...],
+) -> None:
+    """Spec: the sets field reports package-level membership through the
+    public tool surface — a user set created and populated via the set
+    tools shows up in the inspection of its member, and the sets outside
+    the whitelist never surface, on the real registry."""
+    server = start_server()
+    atom = package_list[0]
+    name = _unique_set_name("mcp-inspect")
+    assert _call(server, "create_set", {"name": name})["status"] == "ok"
+    try:
+        assert _call(server, "add_to_set", {"name": name, "atoms": [atom]})["status"] == "ok"
+
+        payload = call_tool(server, {"package": atom})
+        assert payload["status"] == "found"
+        assert name in payload["sets"]
+        # The whitelist holds on the real registry: the derivable, the
+        # dynamic, and the latency-excluded sets never surface.
+        excluded = {"installed", "selected", "changed-deps", "module-rebuild"}
+        assert not excluded & set(payload["sets"])
+    finally:
+        assert _call(server, "delete_set", {"name": name})["status"] == "ok"
+
+
+# --- task 2.5 + extend-package-inspection 6.2: read only ---------------------------
 
 
 def test_inspection_changes_nothing_and_holds_no_lock(
@@ -283,11 +441,15 @@ def test_inspection_changes_nothing_and_holds_no_lock(
     """Spec: no package state changes and no lock is held after the call.
 
     The whole installed database is snapshotted before and after calls
-    for every curated package, and the vdb write-path lock target — the
-    config memory file — takes an exclusive non-blocking acquisition
-    afterwards. On a host where an unrelated merge runs concurrently the
-    lock check could fail for that reason alone; the integration host is
-    the controlled test machine.
+    for every curated package — calls that resolve the whitelisted sets
+    for their package, the membership half of the tool — and the vdb
+    write-path lock target, the config memory file, takes an exclusive
+    non-blocking acquisition afterwards. To prove the resolution really
+    runs, a user set carrying one curated atom is created before the
+    snapshot loop (set files are not vdb) and its membership must appear
+    in the matching payload. On a host where an unrelated merge runs
+    concurrently the lock check could fail for that reason alone; the
+    integration host is the controlled test machine.
     """
     server = start_server()
     from portage import const
@@ -296,17 +458,28 @@ def test_inspection_changes_nothing_and_holds_no_lock(
         root = Path("/") / const.VDB_PATH
         return {str(path.relative_to(root)) for path in root.glob("*/*/*") if path.is_dir()}
 
-    before = vdb_snapshot()
-    for atom in package_list:
-        payload = call_tool(server, {"package": atom})
-        assert payload["status"] == "found"
-    after = vdb_snapshot()
-    assert after == before, "the tool changed the installed database"
+    member = package_list[0]
+    name = _unique_set_name("mcp-readonly")
+    assert _call(server, "create_set", {"name": name})["status"] == "ok"
+    assert _call(server, "add_to_set", {"name": name, "atoms": [member]})["status"] == "ok"
+    try:
+        before = vdb_snapshot()
+        for atom in package_list:
+            payload = call_tool(server, {"package": atom})
+            assert payload["status"] == "found"
+            assert isinstance(payload["sets"], list)
+            if atom == member:
+                # The whitelist resolution ran and reported real membership.
+                assert name in payload["sets"]
+        after = vdb_snapshot()
+        assert after == before, "the tool changed the installed database"
 
-    confmem = Path("/") / const.CONFIG_MEMORY_FILE
-    with confmem.open("r") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises if held
-        fcntl.flock(handle, fcntl.LOCK_UN)
+        confmem = Path("/") / const.CONFIG_MEMORY_FILE
+        with confmem.open("r") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises if held
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        assert _call(server, "delete_set", {"name": name})["status"] == "ok"
 
 
 # --- task 3.1: the curated list is real ----------------------------------------

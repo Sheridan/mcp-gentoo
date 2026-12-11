@@ -1,0 +1,36 @@
+# Tasks
+
+## 1. Tree metadata and per-repository presence (portage_read)
+
+- [x] 1.1 Extend `VersionInfo` and the inspection core with the tree metadata fields — `license`, `homepage`, `slot` (verbatim strings), `live` (boolean from `PROPERTIES`), `restricted` (token list), `required_use` and `src_uri` (verbatim strings) — read through the existing single `aux_get` call by widening `_METADATA_KEYS`; verify with unit tests over a fake portdb that each field reports in its designed presentation, unrecorded fields report empty while the entry is still returned, and `make typecheck` is clean.
+- [x] 1.2 Add per-repository version presence to the inspection core: walk each configured repository with `cp_list(atom, mytree=repo)`, resolve names with `getRepositoryName`, and attach to each version the sorted list of every repository carrying it; verify with unit tests over a fake repository walk that a version in one repository lists that single name, a version in two lists both sorted, and a repository not carrying the package contributes nothing.
+
+## 2. Installation facts from the vdb (portage_read)
+
+- [x] 2.1 Extend the inspection core to read the installation record for installed CPVs — `repository`, `USE`, `BUILD_TIME`, `REPO_REVISIONS`, `INHERITED` — in one `vardb.aux_get` per installed version, reporting `installed_from`, `installed_use` (token list), `installed_at` (ISO-8601 UTC rendered from the epoch), `repo_revision` (parsed repository → commit map), and `inherited` (token list); every field `null` for a version that is not installed, `repo_revision` additionally `null` when the record carries no mapping; verify with unit tests over a fake vardb covering the installed, not-installed, and missing-record cases, and `make typecheck` clean.
+- [x] 2.2 Record the vdb field facts in `docs/portage-api-traps.md`: `repository` present for all 2172 installed packages on the target host, `REPO_REVISIONS` for 1883 of 2172, and the `SIZE` unit inconsistency (one package matched bytes exactly, another reported 1.6× its CONTENTS sum) as the evidence deferring installed size; verify the entries follow the existing trap format and are marked at their call sites.
+
+## 3. Curated set membership (portage_sets)
+
+- [x] 3.1 Verify the whitelist predicates against real Portage 3.0.83 on the target host — the file-based class repository sets resolve through, the `creator` signals, the absence of any static/dynamic marker (`_filename` present on some dynamic sets), and the resolution time of each whitelisted family; verify the findings are written as a numbered trap entry in `docs/portage-api-traps.md`.
+- [x] 3.2 Implement the membership lookup in `portage_sets.py`: build the registry under one lock hold, resolve only the whitelisted sets — behind the provenance guard (the class module comes from `portage.*`) and the whitelist rules (user sets by `creator`, file-based repository sets, `world`, `system`, every `*-rebuild` except `module-rebuild`, and `security`) — through `getSetAtoms`, match members by bare `Atom.cp`, and return the sorted set names; verify with unit tests over fake registry rows that the whitelist pins exactly — third-party classes never resolved whatever the name, `module-rebuild` excluded, `x11-module-rebuild` included, `selected-packages` excluded, `installed` and the graph-built sets excluded — that non-whitelisted sets are never asked for members, and that operator- and slot-form atoms match at package level.
+- [x] 3.3 Record the set-resolution traps in `docs/portage-api-traps.md`: the third-party `smart-live-rebuild` set — as root its resolution passes the tool's `euid == 0` gate and spawns VCS processes updating live ebuilds, mutating working trees (the daemon runs as root); as non-root it raises `SLRFailure` after printing "Superuser privileges are required"; `module-rebuild` (22.6 s isolated — file-glob configuration against per-path vdb mapping, no subprocesses, excluded for latency); the `security` GLSA cycle (~2.6 s per call with a fresh registry, the in-process cache not surviving registry rebuild, 3872 GLSA files on the host); and the accepted reference-expansion risk (a whitelisted set file `@`-referencing a non-whitelisted set resolves it through `getSetAtoms` regardless); verify the entries exist and the accepted-risk wording matches the design decision 6 risk item.
+
+## 4. Handler response and documentation
+
+- [x] 4.1 Compose the extended response in `package_info.py`: the new per-version fields from the inspection result and the package-level `sets` from the membership lookup, keeping the sequential lock holds (registry and tree never nested) and `sets` present and empty for not-found results; update the handler docstring — the client-facing tool description — to describe the new fields and the set scope; verify with unit tests over fake adapters that the response carries every new field, a not-found result carries `sets: []`, and `make test-unit` passes.
+- [x] 4.2 Update `docs/package-inspection.md` with the full response shape — the per-version field table (existing and new), the package-level `sets` with its whitelist scope, the installation-fact null semantics, and the per-call cost note; verify `make doc` builds and the documented shape matches the handler's unit-tested response.
+
+## 5. Warm-up extension
+
+- [x] 5.1 Extend `src/mcp_gentoo/warmup.py` to plain-read the tree's GLSA files at startup under ADR 0008's constraints — no Portage lock, failures never propagate, first call runs warm; verify with a unit test that the warm-up visits the GLSA files, tolerates their absence, and takes no locks, and that `make check` passes.
+
+## 6. Integration coverage (test container, ADR 0011)
+
+- [x] 6.1 Extend `tests/integration/test_package_inspection.py` for the real-container tree: the new tree fields on curated packages asserted against the test process's own Portage handles (the existing compare-against-tree pattern), the `repositories` list cross-checked per version, the installation facts for an installed version and `null` for a non-installed one following the suite's curated-package patterns, and `sets` exercised through the public tool surface (create a user set, add a curated atom, inspect, assert membership, delete the set); update the all-fields test for the extended contract; verify `make check` passes including `tests/integration`.
+- [x] 6.2 Extend the read-only guarantee test to the new set resolution: snapshot the vdb before and after an inspection call that resolves the whitelisted sets and assert no package state changed and the write-path lock target is free afterwards; verify the extended `test_inspection_changes_nothing_and_holds_no_lock` passes under `make check`.
+
+## Workflow follow-up
+
+- Archive the change after review is satisfied (`openspec archive extend-package-inspection`); the project lifecycle runs the commit-and-push action automatically on archive completion.
+- Verify the archived result: the `package-inspection` delta lands under `openspec/specs/`, and the new trap entries are present in `docs/portage-api-traps.md`.

@@ -62,9 +62,11 @@ from mcp_gentoo.portage_read import (
     _group_flag_usage,
     _host_state,
     _HostState,
+    _iso_utc,
     _phrase_reasons,
     _ProfileDescriptions,
     _references_flag,
+    _repo_revisions,
     _require_cpv,
     _resolve_dependencies,
     _scan_package_descriptions,
@@ -86,17 +88,35 @@ CPV_OLD = "app-editors/mg-20240709"
 CPV_NEW = "app-editors/mg-20260719"
 ALL_CPVS = [CPV_EMPTY, CPV_OLD, CPV_NEW]
 
-METADATA: dict[str, tuple[str, str, str]] = {
-    CPV_EMPTY: ("", "amd64", ""),
+#: One row per CPV, in ``_METADATA_KEYS`` order: DESCRIPTION, KEYWORDS,
+#: IUSE, LICENSE, HOMEPAGE, SLOT, PROPERTIES, RESTRICT, REQUIRED_USE,
+#: SRC_URI. CPV_EMPTY records nothing beyond a keyword; CPV_OLD is the
+#: live-ebuild row; CPV_NEW carries constraints and a multi-URI source.
+METADATA: dict[str, tuple[str, ...]] = {
+    CPV_EMPTY: ("", "amd64", "", "", "", "", "", "", "", ""),
     CPV_OLD: (
         "MicroGnuEmacs, a port from the BSDs",
         "~alpha amd64 -hppa",
         "livecd",
+        "BSD-2",
+        "https://git.sr.ht/~origin/mg",
+        "0",
+        "live",
+        "mirror strip",
+        "",
+        "https://dist.sr.ht/~origin/mg/snapshot/mg-20240709.tar.gz",
     ),
     CPV_NEW: (
         "",  # task 1.3: a version may record no description
         "amd64 arm64",
         "+livecd doc",
+        "GPL-2+",
+        "https://codeberg.org/mg",
+        "0/4",
+        "",
+        "",
+        "livecd? ( doc )",
+        "mirror://gentoo/distfiles/mg-20260719.tar.gz\nhttps://backup.example.org/mg.tar.gz",
     ),
 }
 
@@ -114,14 +134,36 @@ class FakeSettings:
 
 
 class FakePortDb:
-    """Stands in for ``portdbapi``; records what it was asked for."""
+    """Stands in for ``portdbapi``; records what it was asked for.
 
-    def __init__(self, tree: dict[str, list[str]]) -> None:
+    ``tree`` is the merged view (``cp_list`` without ``mytree``); ``repos``
+    is the per-repository view the presence walk reads — repository path
+    to that repository's ``{cp: cpvs}``, insertion order becoming
+    ``porttrees``. ``getRepositoryName`` is the path's basename.
+    """
+
+    def __init__(
+        self,
+        tree: dict[str, list[str]],
+        repos: dict[str, dict[str, list[str]]] | None = None,
+    ) -> None:
         self._tree = tree
+        self._repos = {"/repo/main": tree} if repos is None else repos
         self.aux_get_calls: list[tuple[str, tuple[str, ...]]] = []
+        self.cp_list_calls: list[tuple[str, str | None]] = []
 
-    def cp_list(self, cp: str) -> list[str]:
-        return list(self._tree.get(cp, []))
+    @property
+    def porttrees(self) -> tuple[str, ...]:
+        return tuple(self._repos)
+
+    def getRepositoryName(self, path: str) -> str:
+        return os.path.basename(path)
+
+    def cp_list(self, cp: str, mytree: str | None = None) -> list[str]:
+        self.cp_list_calls.append((cp, mytree))
+        if mytree is None:
+            return list(self._tree.get(cp, []))
+        return list(self._repos.get(mytree, {}).get(cp, []))
 
     def aux_get(self, cpv: str, keys: tuple[str, ...]) -> list[str]:
         self.aux_get_calls.append((cpv, tuple(keys)))
@@ -129,13 +171,23 @@ class FakePortDb:
 
 
 class FakeVarDb:
-    """Stands in for ``vardbapi``."""
+    """Stands in for ``vardbapi``; ``records`` are per-CPV installation
+    records, and a CPV without one reads as an all-empty record."""
 
-    def __init__(self, installed: set[str]) -> None:
+    def __init__(
+        self, installed: set[str], records: dict[str, dict[str, str]] | None = None
+    ) -> None:
         self._installed = installed
+        self._records = records or {}
+        self.aux_get_calls: list[tuple[str, tuple[str, ...]]] = []
 
     def cpv_exists(self, cpv: str) -> bool:
         return cpv in self._installed
+
+    def aux_get(self, cpv: str, keys: tuple[str, ...]) -> list[str]:
+        self.aux_get_calls.append((cpv, tuple(keys)))
+        record = self._records.get(cpv, {})
+        return [record.get(key, "") for key in keys]
 
 
 def collect(
@@ -147,11 +199,14 @@ def collect(
     use: str = "doc livecd",
     masking_replies: dict[str, list[str]] | None = None,
     sort_key: Any = str,
+    repos: dict[str, dict[str, list[str]]] | None = None,
+    vdb_records: dict[str, dict[str, str]] | None = None,
 ):
     """Run the adapter core with fakes wired to the standard shape."""
     settings = FakeSettings(use)
-    portdb = FakePortDb({CP: list(ALL_CPVS)} if tree is None else tree)
-    vardb = FakeVarDb(set() if installed is None else installed)
+    merged = {CP: list(ALL_CPVS)} if tree is None else tree
+    portdb = FakePortDb(merged, repos)
+    vardb = FakeVarDb(set() if installed is None else installed, vdb_records)
     replies = {} if masking_replies is None else masking_replies
 
     def masking_lookup(cpv: str) -> list[str]:
@@ -400,6 +455,224 @@ def test_architectures_are_reported_as_the_tree_records_them() -> None:
 def test_split_use_flags_helpers() -> None:
     assert _strip_use_defaults(["+curl", "geoip", "-x"]) == ("curl", "geoip", "-x")
     assert _split_use_flags(("a", "b", "c"), "a c") == (("a", "c"), ("b",))
+
+
+# --- extend-package-inspection task 1.1: tree metadata fields ------------------
+
+
+def test_license_homepage_and_slot_are_reported_verbatim() -> None:
+    """Spec: the three identity fields ride the same aux_get read, exactly
+    as the tree records them."""
+    result = collect()
+    assert result.package is not None
+    by_cpv = {v.cpv: v for v in result.package.versions}
+    assert by_cpv[CPV_OLD].license == "BSD-2"
+    assert by_cpv[CPV_OLD].homepage == "https://git.sr.ht/~origin/mg"
+    assert by_cpv[CPV_OLD].slot == "0"
+    assert by_cpv[CPV_NEW].license == "GPL-2+"
+    assert by_cpv[CPV_NEW].homepage == "https://codeberg.org/mg"
+    assert by_cpv[CPV_NEW].slot == "0/4"
+
+
+def test_unrecorded_tree_metadata_reports_empty_and_keeps_the_entry() -> None:
+    """Spec: a field the tree records nothing for reports empty; the entry
+    is still returned."""
+    result = collect()
+    assert result.package is not None
+    by_cpv = {v.cpv: v for v in result.package.versions}
+    empty = by_cpv[CPV_EMPTY]
+    assert empty.license == ""
+    assert empty.homepage == ""
+    assert empty.slot == ""
+    assert empty.required_use == ""
+    assert empty.src_uri == ""
+    assert empty.restricted == ()
+    assert empty.live is False
+
+
+def test_live_comes_from_the_properties_record() -> None:
+    """Spec: the live flag is the tree's PROPERTIES record, not a guess
+    from the version string."""
+    result = collect()
+    assert result.package is not None
+    by_cpv = {v.cpv: v for v in result.package.versions}
+    assert by_cpv[CPV_OLD].live is True  # PROPERTIES records "live"
+    assert by_cpv[CPV_NEW].live is False
+    assert by_cpv[CPV_EMPTY].live is False
+
+
+def test_restricted_is_reported_as_tokens() -> None:
+    result = collect()
+    assert result.package is not None
+    by_cpv = {v.cpv: v for v in result.package.versions}
+    assert by_cpv[CPV_OLD].restricted == ("mirror", "strip")
+    assert by_cpv[CPV_NEW].restricted == ()
+
+
+def test_required_use_and_src_uri_are_verbatim_unparsed() -> None:
+    """Spec: the free-form strings are reported exactly as recorded —
+    constraint syntax and multi-line URIs included."""
+    result = collect()
+    assert result.package is not None
+    by_cpv = {v.cpv: v for v in result.package.versions}
+    assert by_cpv[CPV_NEW].required_use == "livecd? ( doc )"
+    assert by_cpv[CPV_NEW].src_uri == (
+        "mirror://gentoo/distfiles/mg-20260719.tar.gz\nhttps://backup.example.org/mg.tar.gz"
+    )
+
+
+# --- extend-package-inspection task 1.2: per-repository presence ---------------
+
+GENTOO = "/repo/gentoo"
+OVERLAY = "/repo/overlay"
+
+
+def test_version_in_one_repository_lists_that_repository() -> None:
+    result = collect(repos={GENTOO: {CP: list(ALL_CPVS)}})
+    assert result.package is not None
+    assert all(v.repositories == ("gentoo",) for v in result.package.versions)
+
+
+def test_a_duplicated_version_lists_every_carrier_sorted() -> None:
+    """Spec: a version carried by an overlay and by the main tree is
+    reported for both."""
+    repos = {GENTOO: {CP: [CPV_OLD, CPV_NEW]}, OVERLAY: {CP: [CPV_NEW]}}
+    result = collect(repos=repos)
+    assert result.package is not None
+    by_cpv = {v.cpv: v for v in result.package.versions}
+    assert by_cpv[CPV_NEW].repositories == ("gentoo", "overlay")
+    assert by_cpv[CPV_OLD].repositories == ("gentoo",)
+
+
+def test_the_list_is_sorted_by_name_not_by_configuration_order() -> None:
+    """The order carries no priority semantics: the overlay is configured
+    first, the names still come out alphabetical."""
+    repos = {OVERLAY: {CP: [CPV_NEW]}, GENTOO: {CP: [CPV_NEW]}}
+    result = collect(repos=repos)
+    assert result.package is not None
+    by_cpv = {v.cpv: v for v in result.package.versions}
+    assert by_cpv[CPV_NEW].repositories == ("gentoo", "overlay")
+
+
+def test_a_repository_not_carrying_the_package_contributes_nothing() -> None:
+    repos = {GENTOO: {CP: list(ALL_CPVS)}, OVERLAY: {}}
+    result = collect(repos=repos)
+    assert result.package is not None
+    assert all(v.repositories == ("gentoo",) for v in result.package.versions)
+
+
+def test_the_walk_asks_each_repository_with_mytree() -> None:
+    """The per-repository enumeration is the search pattern: every
+    configured repository is asked for the atom's own versions."""
+    portdb = FakePortDb({CP: list(ALL_CPVS)}, {GENTOO: {CP: list(ALL_CPVS)}, OVERLAY: {}})
+    _collect(
+        CP,
+        None,
+        settings=FakeSettings("doc livecd"),
+        portdb=portdb,
+        vardb=FakeVarDb(set()),
+        masking_lookup=lambda cpv: [],
+        cpv_sort_key=str,
+    )
+    walks = [(cp, tree) for cp, tree in portdb.cp_list_calls if tree is not None]
+    assert walks == [(CP, GENTOO), (CP, OVERLAY)]
+
+
+# --- extend-package-inspection task 2.1: installation facts from the vdb -------
+
+VDB_RECORD: dict[str, str] = {
+    "repository": "gentoo",
+    "USE": "doc livecd abi_x86_64 elibc_glibc",
+    "BUILD_TIME": "1718299905",
+    "REPO_REVISIONS": '{"gentoo": "8f2b6a8083e321b14df7374cc4a7e02d1ede1fd4"}',
+    "INHERITED": "toolchain-funcs flag-o-matic",
+}
+
+
+def _one_version(installed: set[str], records: dict[str, dict[str, str]] | None = None) -> Any:
+    """The reported entry for ``CPV_OLD`` under the given installation."""
+    result = collect(installed=installed, vdb_records=records)
+    assert result.package is not None
+    return {v.cpv: v for v in result.package.versions}[CPV_OLD]
+
+
+def test_installed_version_reports_its_installation_record() -> None:
+    """Spec: every installed fact comes from the installed database's
+    record of that installation, in its designed presentation."""
+    old = _one_version({CPV_OLD}, {CPV_OLD: dict(VDB_RECORD)})
+    assert old.installed_from == "gentoo"
+    assert old.installed_use == ("doc", "livecd", "abi_x86_64", "elibc_glibc")
+    assert old.installed_at == "2024-06-13T17:31:45Z"
+    assert old.repo_revision == {"gentoo": "8f2b6a8083e321b14df7374cc4a7e02d1ede1fd4"}
+    assert old.inherited == ("toolchain-funcs", "flag-o-matic")
+
+
+def test_a_version_that_is_not_installed_reports_no_facts() -> None:
+    """Spec: the five installation facts are null for a version absent
+    from the installed database."""
+    new = collect(installed={CPV_OLD}, vdb_records={CPV_OLD: dict(VDB_RECORD)})
+    assert new.package is not None
+    entry = {v.cpv: v for v in new.package.versions}[CPV_NEW]
+    assert entry.installed_from is None
+    assert entry.installed_use is None
+    assert entry.installed_at is None
+    assert entry.repo_revision is None
+    assert entry.inherited is None
+
+
+def test_an_empty_record_reports_empty_and_keeps_the_entry() -> None:
+    """Spec: an installed record that names no repository and carries no
+    values still returns the entry — empty is definitive, absence of the
+    entry would not be."""
+    empty = {key: "" for key in VDB_RECORD}
+    old = _one_version({CPV_OLD}, {CPV_OLD: empty})
+    assert old.installed is True
+    assert old.installed_from is None
+    assert old.installed_use == ()
+    assert old.installed_at is None
+    assert old.repo_revision is None
+    assert old.inherited == ()
+
+
+def test_a_record_without_revisions_keeps_the_other_facts() -> None:
+    """289 of the host's 2172 installed packages carry no REPO_REVISIONS;
+    their other facts are still reported."""
+    partial = {key: value for key, value in VDB_RECORD.items() if key != "REPO_REVISIONS"}
+    old = _one_version({CPV_OLD}, {CPV_OLD: partial})
+    assert old.repo_revision is None
+    assert old.installed_from == "gentoo"
+    assert old.installed_at == "2024-06-13T17:31:45Z"
+
+
+def test_the_vdb_is_asked_only_for_installed_versions() -> None:
+    """One ``aux_get`` per installed CPV — never for a version the vdb
+    does not carry (its ``aux_get`` would raise for an absent CPV)."""
+    vardb = FakeVarDb({CPV_OLD}, {CPV_OLD: dict(VDB_RECORD)})
+    _collect(
+        CP,
+        None,
+        settings=FakeSettings("doc livecd"),
+        portdb=FakePortDb({CP: list(ALL_CPVS)}),
+        vardb=vardb,
+        masking_lookup=lambda cpv: [],
+        cpv_sort_key=str,
+    )
+    assert vardb.aux_get_calls == [(CPV_OLD, portage_read._VDB_KEYS)]
+
+
+def test_iso_utc_renders_the_epoch_and_propagates_corruption() -> None:
+    assert _iso_utc("1718299905") == "2024-06-13T17:31:45Z"
+    assert _iso_utc("") is None
+    assert _iso_utc("   ") is None
+    with pytest.raises(ValueError):
+        _iso_utc("yesterday")
+
+
+def test_repo_revisions_parses_the_record_and_propagates_corruption() -> None:
+    assert _repo_revisions('{"gentoo": "abc123"}') == {"gentoo": "abc123"}
+    assert _repo_revisions("") is None
+    with pytest.raises(ValueError):  # JSONDecodeError is a ValueError
+        _repo_revisions("not json")
 
 
 # --- task 1.6: one settings snapshot per call ---------------------------------

@@ -18,11 +18,16 @@ from mcp_gentoo import portage_read, warmup
 
 def make_repo(tmp_path: Path, name: str) -> str:
     """A fake repository: one md5-cache entry, one package with a
-    metadata.xml, and one ebuild that is not a warm-up target."""
+    metadata.xml, one GLSA advisory plus one file in the GLSA directory
+    that is not one, and one ebuild that is not a warm-up target."""
     repo = tmp_path / name
     cache = repo / "metadata" / "md5-cache" / "dev-libs"
     cache.mkdir(parents=True)
     (cache / "aml-1.0").write_text("IUSE=ssl\n", encoding="utf-8")
+    glsa = repo / "metadata" / "glsa"
+    glsa.mkdir(parents=True)
+    (glsa / "glsa-202401-01.xml").write_text("<glsa/>", encoding="utf-8")
+    (glsa / "notes.txt").write_text("not an advisory — never read", encoding="utf-8")
     pkg = repo / "dev-libs" / "aml"
     pkg.mkdir(parents=True)
     (pkg / "metadata.xml").write_text("<pkgmetadata/>", encoding="utf-8")
@@ -30,12 +35,46 @@ def make_repo(tmp_path: Path, name: str) -> str:
     return str(repo)
 
 
-def test_warm_repository_reads_cache_and_metadata_only(tmp_path: Path) -> None:
-    """The md5-cache entry and the metadata.xml are read; the ebuild is
-    not a warm-up target."""
+def test_warm_repository_reads_cache_metadata_and_glsa_only(tmp_path: Path) -> None:
+    """The md5-cache entry, the metadata.xml, and the GLSA advisory are
+    read; the ebuild, the non-advisory file in the GLSA directory, and
+    everything else are not warm-up targets."""
     repo = make_repo(tmp_path, "main")
     read, skipped = warmup._warm_repository(repo)
-    assert (read, skipped) == (2, 0)
+    assert (read, skipped) == (3, 0)
+
+
+def test_warm_repository_tolerates_a_missing_glsa_directory(tmp_path: Path) -> None:
+    """Most overlays carry no ``metadata/glsa`` at all; the walk simply
+    finds nothing there and the rest of the warm-up proceeds."""
+    repo = tmp_path / "overlay"
+    cache = repo / "metadata" / "md5-cache" / "dev-libs"
+    cache.mkdir(parents=True)
+    (cache / "aml-1.0").write_text("IUSE=ssl\n", encoding="utf-8")
+    read, skipped = warmup._warm_repository(str(repo))
+    assert (read, skipped) == (1, 0)
+
+
+def test_the_warm_path_never_takes_the_portage_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR 0008's constraint: the warm-up is plain file I/O and must run
+    even while a request holds the Portage lock — because it never takes
+    the lock itself. A lock object that raises on acquisition proves it:
+    were the warm path to acquire it, the exception would swallow the
+    repository and the counts would come back zero."""
+    repo = make_repo(tmp_path, "main")
+
+    class PoisonedLock:
+        def __enter__(self) -> None:
+            raise AssertionError("the warm path took the Portage lock")
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    monkeypatch.setattr(portage_read, "_PORTAGE_LOCK", PoisonedLock())
+    read, skipped = warmup.warm_page_cache([repo])
+    assert (read, skipped) == (3, 0)
 
 
 def test_warm_repository_counts_unreadable_files_as_skipped(
@@ -53,7 +92,7 @@ def test_warm_repository_counts_unreadable_files_as_skipped(
 
     monkeypatch.setattr(warmup, "_read_file", failing)
     read, skipped = warmup._warm_repository(repo)
-    assert (read, skipped) == (1, 1)
+    assert (read, skipped) == (2, 1)
 
 
 def test_warm_page_cache_logs_and_survives_a_broken_repository(

@@ -4,17 +4,20 @@ The USE-flag tools scan the whole tree per call (design decision 1 of the
 ``add-use-flags`` change): the measured cost on the target host is ~157 s
 cold versus ~8 s warm, because the scan is I/O-bound against the
 network-backed tree and the page cache is what makes warm fast. A daemon
-thread started with the server plain-reads every md5-cache entry and every
-package ``metadata.xml`` at startup, so the first real request already
-runs warm.
+thread started with the server plain-reads every md5-cache entry, every
+package ``metadata.xml``, and every GLSA advisory file at startup, so the
+first real request already runs warm. The GLSA files serve the ``security``
+set's per-call resolution (design decision 7 of
+``extend-package-inspection``): ~2.6 s of advisory parsing warm, ~10 s
+cold — the warm-up removes the cold half.
 
 The warm-up is plain file I/O — it deliberately does not touch Portage's
 database API, so it needs no Portage lock and cannot block a request; the
 repository paths come from the typed facade (ADR 0003), everything else
 is ``os`` and ``open``. It is best-effort: missing files are skipped
-(most overlays carry no md5-cache at all), failures are logged to stderr
-(ADR 0002) and never propagate — the server serves regardless, warm or
-not.
+(most overlays carry no md5-cache at all, and most carry no ``metadata/
+glsa`` directory), failures are logged to stderr (ADR 0002) and never
+propagate — the server serves regardless, warm or not.
 """
 
 from __future__ import annotations
@@ -48,18 +51,27 @@ def _read_file(path: str) -> bool:
 
 
 def _warm_repository(repo: str) -> tuple[int, int]:
-    """Pre-read every md5-cache entry and ``metadata.xml`` under *repo*.
+    """Pre-read every md5-cache entry, ``metadata.xml``, and GLSA advisory
+    under *repo*.
 
     One ``os.walk`` per repository routes each file: everything under
-    ``metadata/md5-cache`` is read, and so is every file named
-    ``metadata.xml``. Returns ``(read, skipped)``.
+    ``metadata/md5-cache`` is read, so is every file named
+    ``metadata.xml``, and so is every ``glsa-*.xml`` under
+    ``metadata/glsa`` — the pattern ``portage.glsa.get_glsa_list`` itself
+    filters on (the ``glsa-`` prefix and the ``.xml`` suffix), so the
+    warm-up reads exactly the files the ``security`` set's resolution
+    parses. Returns ``(read, skipped)``.
     """
-    cache_root = os.path.join(repo, "metadata", "md5-cache")
+    metadata = os.path.join(repo, "metadata")
+    cache_root = os.path.join(metadata, "md5-cache")
+    glsa_root = os.path.join(metadata, "glsa")
     read = skipped = 0
     for root, _dirs, files in os.walk(repo):
         in_cache = root == cache_root or root.startswith(cache_root + os.sep)
+        in_glsa = root == glsa_root or root.startswith(glsa_root + os.sep)
         for name in files:
-            if in_cache or name == "metadata.xml":
+            is_glsa = in_glsa and name.startswith("glsa-") and name.endswith(".xml")
+            if in_cache or name == "metadata.xml" or is_glsa:
                 if _read_file(os.path.join(root, name)):
                     read += 1
                 else:

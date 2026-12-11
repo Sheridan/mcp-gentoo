@@ -33,12 +33,17 @@ from mcp_gentoo.portage_sets import (
     _assemble_set_entries,
     _create_set_file,
     _delete_set_file,
+    _is_membership_set,
+    _is_portage_module,
+    _member_cps,
     _member_lines,
     _paginate,
     _read_set_lines,
     _set_name_error,
     _SetRegistry,
+    _sets_containing,
     _write_set_file,
+    list_sets_containing,
 )
 
 #: A stand-in validator: only these exact strings are valid atoms. Comments,
@@ -656,3 +661,151 @@ def test_search_packages_in_set_replaces_the_no_match_reason(
     assert "@world" in result.reason
     assert "zzz" in result.reason
     assert "generic" not in result.reason
+
+
+# --- extend-package-inspection task 3.2: the membership whitelist ---------------
+
+
+def _row(
+    name: str, creator: str | None = None, file_based: bool = False, portage: bool = True
+) -> tuple[str, str | None, bool, bool]:
+    """A whitelist input row, Portage-implemented by default."""
+    return (name, creator, file_based, portage)
+
+
+class MembershipProbe:
+    """A members resolver that records which sets it was asked about."""
+
+    def __init__(self, members: dict[str, list[str]]) -> None:
+        self._members = members
+        self.asked: list[str] = []
+
+    def __call__(self, name: str) -> list[str]:
+        self.asked.append(name)
+        return self._members.get(name, [])
+
+
+def test_portage_module_detection() -> None:
+    """The provenance guard's module test: the portage package and its
+    submodules are native; third-party, near-miss, and empty names are not."""
+    assert _is_portage_module("portage")
+    assert _is_portage_module("portage._sets.dbapi")
+    assert not _is_portage_module("smartliverebuild.sets")
+    assert not _is_portage_module("portageX")
+    assert not _is_portage_module("")
+
+
+def test_the_whitelist_pins_exactly_the_designed_sets() -> None:
+    """The rule against the target host's registry shape: the designed
+    inclusions and exclusions, the third-party set, and the latency
+    exclusion."""
+    cases = [
+        # (name, creator, file_based, resolved?)
+        ("world", "world", False, True),
+        ("system", "system", False, True),
+        ("security", "security", False, True),
+        ("psiplus", "rion sets", True, True),  # repository, file-based
+        ("mcp-test", "usersets", True, True),  # user set by the creator signal
+        ("live-rebuild", "live-rebuild", False, True),
+        ("x11-module-rebuild", "x11-module-rebuild", False, True),
+        ("preserved-rebuild", "preserved-rebuild", False, True),
+        ("module-rebuild", "module-rebuild", False, False),  # 22.6 s — latency
+        ("rebuilt-binaries", "rebuilt-binaries", False, False),  # not the pattern
+        ("installed", "installed", False, False),  # redundant with the bool field
+        # derivable — and _filename is not an input the rule reads at all
+        ("selected-packages", "selected-packages", False, False),
+        ("changed-deps", "changed-deps", False, False),  # graph-built
+        ("profile", "profile", False, False),  # unclear semantics
+    ]
+    for name, creator, file_based, expected in cases:
+        assert (
+            _is_membership_set(name, creator, file_based=file_based, portage_implemented=True)
+            is expected
+        ), name
+
+
+def test_provenance_precedes_every_name_rule() -> None:
+    """The smart-live-rebuild case (trap 20): its name matches the rebuild
+    pattern, but a third-party class is never resolved — whatever the
+    creator or file-based rules would say about it."""
+    assert not _is_membership_set(
+        "smart-live-rebuild",
+        "smart-live-rebuild",
+        file_based=False,
+        portage_implemented=False,
+    )
+    assert not _is_membership_set("world", "world", file_based=False, portage_implemented=False)
+    assert not _is_membership_set(
+        "mcp-test", "usersets", file_based=True, portage_implemented=False
+    )
+
+
+def test_membership_is_judged_at_package_level_and_sorted() -> None:
+    rows = [
+        _row("world", "world"),
+        _row("psiplus", "rion sets", file_based=True),
+        _row("installed", "installed"),
+    ]
+    probe = MembershipProbe(
+        {
+            "world": ["dev-libs/libev"],
+            "psiplus": ["dev-libs/libev", "dev-libs/zlib"],
+            "installed": ["dev-libs/libev"],
+        }
+    )
+    assert _sets_containing("dev-libs/libev", rows, probe) == ("psiplus", "world")
+
+
+def test_a_non_whitelisted_set_is_never_asked_for_members() -> None:
+    """Resolution is the expensive, side-effect-bearing half (trap 21): the
+    short-circuit keeps the members resolver away from every excluded set."""
+    rows = [
+        _row("installed", "installed"),
+        _row("module-rebuild", "module-rebuild"),
+        _row("world", "world"),
+    ]
+    probe = MembershipProbe({"world": [], "installed": ["cat/pkg"], "module-rebuild": ["cat/pkg"]})
+    assert _sets_containing("cat/pkg", rows, probe) == ()
+    assert probe.asked == ["world"]
+
+
+def test_member_cps_normalizes_operator_and_slot_atoms() -> None:
+    """The wiring's normalization: getSetAtoms' Atom objects yield their
+    bare ``cp``, so an operator- or slot-form atom names its package —
+    the membership comparison happens at package level (the SetMember.cp
+    precedent from the set search scope)."""
+    config = FakeConfig(
+        [FakeAtom(">=cat/pkg-1", cp="cat/pkg"), FakeAtom("cat/pkg:0", cp="cat/pkg")]
+    )
+    assert _member_cps(config, "world") == ["cat/pkg", "cat/pkg"]
+
+
+def test_list_sets_containing_composes_the_wiring(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The wiring half end to end: registry → rows → resolved members →
+    sorted names; only the whitelisted set reaches getSetAtoms."""
+    asked: list[str] = []
+
+    class RecordingConfig:
+        def getSetAtoms(self, name: str) -> list[Any]:
+            asked.append(name)
+            if name == "world":
+                return [FakeAtom(">=cat/pkg-1", cp="cat/pkg")]
+            return []
+
+    monkeypatch.setattr(
+        portage_sets,
+        "_build_set_registry",
+        lambda: _SetRegistry(
+            sets={"world": object(), "installed": object()},
+            settings={},
+            errors=(),
+            config=RecordingConfig(),
+        ),
+    )
+    monkeypatch.setattr(
+        portage_sets,
+        "_membership_rows",
+        lambda _sets: [_row("world", "world"), _row("installed", "installed")],
+    )
+    assert list_sets_containing("cat/pkg") == ("world",)
+    assert asked == ["world"]

@@ -641,6 +641,137 @@ def search_packages_in_set(
     )
 
 
+# --- The read side: membership — which sets a package belongs to ----------------
+
+
+def _is_portage_module(module: str) -> bool:
+    """Whether a set class's module comes from the Portage package itself.
+
+    The provenance guard (trap 20 in ``docs/portage-api-traps.md``): a set's
+    class can come from third-party code — the target host's
+    ``smart-live-rebuild`` set does — and ``getSetAtoms`` runs that code
+    inside this process; as root it may mutate the tree (trap 21). A class
+    with no readable ``__module__`` counts as foreign: the guard fails safe.
+    """
+    return module == "portage" or module.startswith("portage.")
+
+
+def _is_membership_set(
+    name: str, creator: str | None, *, file_based: bool, portage_implemented: bool
+) -> bool:
+    """The membership whitelist — pure, so the unit suite pins it without Portage.
+
+    A set is resolved only when its class comes from Portage (the provenance
+    guard) **and** one whitelist rule matches (design decision 6 of
+    ``extend-package-inspection``): user sets by the trap-14 ``creator``
+    signal, file-based repository sets, the three named global sets, and the
+    ``*-rebuild`` family — except ``module-rebuild``, excluded by name for
+    its measured 22.6 s cost (trap 21). The whitelist — not a blacklist — is
+    the load-bearing shape: a set Portage adds in a future release stays
+    unresolved until someone widens the rule deliberately.
+    """
+    if not portage_implemented:
+        return False
+    if name == "module-rebuild":
+        return False
+    if creator == USERSET_SECTION:
+        return True
+    if name in ("world", "system", "security"):
+        return True
+    if name.endswith("-rebuild"):
+        return True
+    return file_based
+
+
+def _sets_containing(
+    package: str,
+    rows: Sequence[tuple[str, str | None, bool, bool]],
+    members_of: Callable[[str], Sequence[str]],
+) -> tuple[str, ...]:
+    """The pure membership core: the sorted whitelisted names *package* belongs to.
+
+    Each row is ``(name, creator, file_based, portage_implemented)`` as the
+    wiring computes them. A set's members arrive through *members_of* as bare
+    ``category/package`` strings — the ``Atom.cp`` comparison the set search
+    scope established — so operator- and slot-form atoms name their package.
+    The ``and`` short-circuits: *members_of* is never called for a
+    non-whitelisted set, because resolution is the expensive, side-effect
+    bearing half (trap 21).
+    """
+    found = [
+        name
+        for name, creator, file_based, portage_implemented in rows
+        if _is_membership_set(
+            name, creator, file_based=file_based, portage_implemented=portage_implemented
+        )
+        and any(cp == package for cp in members_of(name))
+    ]
+    return tuple(sorted(found))
+
+
+def _membership_rows(sets: Mapping[str, Any]) -> list[tuple[str, str | None, bool, bool]]:
+    """Compute the whitelist inputs for every registry set — the wiring half.
+
+    ``file_based`` is the ``StaticFileSet`` class test — imported lazily from
+    ``portage._sets.files``, because the ``portage._sets`` package does not
+    re-export it (trap 20). ``creator`` reads off the set object exactly as
+    ``list_sets`` reads it.
+    """
+    from portage._sets.files import StaticFileSet
+
+    rows: list[tuple[str, str | None, bool, bool]] = []
+    for name, set_obj in sets.items():
+        module = str(getattr(type(set_obj), "__module__", ""))
+        rows.append(
+            (
+                name,
+                getattr(set_obj, "creator", None),
+                isinstance(set_obj, StaticFileSet),
+                _is_portage_module(module),
+            )
+        )
+    return rows
+
+
+def _member_cps(config: Any, name: str) -> list[str]:
+    """One set's resolved members as bare ``category/package`` strings.
+
+    ``getSetAtoms`` is the same resolution ``get_set`` reports; the ``Atom``
+    objects are stringified through their ``cp`` — Portage's parser, never
+    string parsing (the ``SetMember.cp`` precedent).
+    """
+    return [str(atom.cp) for atom in config.getSetAtoms(name)]
+
+
+def list_sets_containing(package: str) -> tuple[str, ...]:
+    """Report the sorted names of the whitelisted sets *package* belongs to.
+
+    The membership read behind the inspection tool's ``sets`` field (design
+    decision 6 of ``extend-package-inspection``). Only the whitelisted,
+    Portage-implemented sets are resolved: the provenance guard keeps
+    third-party set code out of this process, and the whitelist rules keep
+    the expensive and mutating sets out (traps 20–21). Membership is judged
+    at package level through ``Atom.cp``, so an operator- or slot-form atom
+    names its package. Read only: no set is created, modified, or deleted,
+    and no package database lock is held when the call returns.
+
+    Resolving the whitelist is the cost — ~4 s measured on the target
+    host, the ``security`` GLSA cycle dominating — inside one lock hold. A
+    whitelisted set whose load fails propagates rather than becoming a
+    result: the read tools' convention (no guessing).
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        registry = _build_set_registry()
+        rows = _membership_rows(registry.sets)
+        found = _sets_containing(package, rows, lambda name: _member_cps(registry.config, name))
+    _log_registry_errors(registry)
+    logger.debug("sets containing %s: %s whitelist matches", package, len(found))
+    return found
+
+
 # --- The name grammar and collision predicates ---------------------------------
 
 

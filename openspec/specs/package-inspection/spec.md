@@ -119,3 +119,234 @@ the package database, the tree, or the system.
 - **WHEN** the tool is called
 - **THEN** no package state changes as a result
 - **AND** no lock is held on the package database after the call returns
+
+### Requirement: Each version reports the repositories that carry it
+
+Every version in the result SHALL list every configured repository that carries
+that version, sorted by name. The list is the version's full repository
+presence: a version carried by an overlay and by the main tree is reported for
+both.
+
+#### Scenario: Version carried by a single repository
+
+- **WHEN** a reported version is carried by exactly one configured repository
+- **THEN** its entry lists that one repository name
+
+#### Scenario: Version carried by several repositories
+
+- **WHEN** a reported version is carried by more than one configured repository
+- **THEN** its entry lists every carrier, sorted by name
+
+### Requirement: Version metadata describes the highest-priority copy
+
+When several configured repositories carry the same version, the version's
+reported metadata — description, architectures, USE flags, and masked state —
+SHALL describe the copy from the highest-priority repository. The repository
+list SHALL still name every carrier, so the resolution is declared behavior,
+never a silent fact.
+
+#### Scenario: Duplicated version with differing metadata
+
+- **WHEN** two repositories carry the same version with different recorded keywords
+- **THEN** the entry's architectures reflect the highest-priority repository's copy
+- **AND** the repository list names both repositories
+
+### Requirement: Each installed version reports the repository it was installed from
+
+Every version present in the installed database SHALL report the repository its
+installation came from, as the installed database records it. A version that is
+not installed SHALL report no repository. A version whose installed record
+names no repository SHALL report none and still be returned.
+
+#### Scenario: Installed version reports its source repository
+
+- **WHEN** a reported version is installed and its installed record names a repository
+- **THEN** its entry reports that repository as the installation source
+
+#### Scenario: Version is not installed
+
+- **WHEN** a reported version is absent from the installed database
+- **THEN** its entry reports no installation source
+
+#### Scenario: Installed record names no repository
+
+- **WHEN** a reported version is installed but its installed record carries no repository
+- **THEN** its entry reports no installation source
+- **AND** the entry is still returned
+
+### Requirement: Each installed version reports the USE flags it was built with
+
+Every installed version SHALL report the USE flags recorded for that
+installation as the installed database carries them — host-derived flags
+included. A version that is not installed SHALL report no flags.
+
+#### Scenario: Installed version reports its build-time flags
+
+- **WHEN** a reported version is installed
+- **THEN** its entry reports the USE flags recorded for that installation
+
+#### Scenario: Version is not installed
+
+- **WHEN** a reported version is absent from the installed database
+- **THEN** its entry reports no build-time flags
+
+### Requirement: Each installed version reports when it was built
+
+Every installed version SHALL report its build time as an ISO-8601 UTC
+timestamp. A version that is not installed SHALL report no timestamp.
+
+#### Scenario: Installed version reports its build time
+
+- **WHEN** a reported version is installed
+- **THEN** its entry reports the build time as an ISO-8601 UTC timestamp
+
+#### Scenario: Version is not installed
+
+- **WHEN** a reported version is absent from the installed database
+- **THEN** its entry reports no build time
+
+### Requirement: Each installed version reports the repository revisions it was built from
+
+Every installed version SHALL report the repository-to-revision mapping
+recorded for its installation when the installed database carries one. A
+version whose record carries no mapping, and a version that is not installed,
+SHALL report no mapping and still be returned.
+
+#### Scenario: Build-time revision map is reported
+
+- **WHEN** a reported version is installed and its record carries repository revisions
+- **THEN** its entry reports the repository-to-revision mapping as recorded
+
+#### Scenario: No revision map recorded
+
+- **WHEN** a reported version is installed but its record carries no repository revisions
+- **THEN** its entry reports no mapping and is still returned
+
+### Requirement: Each installed version reports the eclasses it inherited
+
+Every installed version SHALL report the eclasses recorded as inherited for
+its installation. A version that is not installed SHALL report none.
+
+#### Scenario: Installed version reports its inherited eclasses
+
+- **WHEN** a reported version is installed
+- **THEN** its entry reports the eclasses recorded for that installation
+
+#### Scenario: Version is not installed
+
+- **WHEN** a reported version is absent from the installed database
+- **THEN** its entry reports no inherited eclasses
+
+### Requirement: Each version reports its license, homepage, and slot
+
+Every version in the result SHALL report the license, the homepage, and the
+slot as the tree records them, verbatim. A field the tree records nothing for
+SHALL be reported empty and the entry is still returned.
+
+#### Scenario: Tree metadata is reported
+
+- **WHEN** a version is included in the result
+- **THEN** its entry carries the recorded license, homepage, and slot verbatim
+
+#### Scenario: A field is not recorded
+
+- **WHEN** the tree records no value for one of the three fields
+- **THEN** that field is reported empty
+- **AND** the entry is still returned
+
+### Requirement: Each version reports whether it is a live ebuild
+
+Every version in the result SHALL state whether the tree records it as a live
+ebuild.
+
+#### Scenario: Live ebuild
+
+- **WHEN** a reported version's tree record marks it live
+- **THEN** its entry reports it as a live ebuild
+
+#### Scenario: Not live
+
+- **WHEN** a reported version is not marked live
+- **THEN** its entry reports it as not live
+
+### Requirement: Each version reports its restrict tokens
+
+Every version in the result SHALL report the restrict tokens the tree records
+for it. A version with no recorded tokens SHALL report an empty list.
+
+#### Scenario: Restrict tokens are reported
+
+- **WHEN** a reported version records restrict tokens
+- **THEN** its entry lists them as recorded
+
+#### Scenario: No restrict tokens
+
+- **WHEN** a reported version records no restrict tokens
+- **THEN** its entry reports an empty list
+
+### Requirement: Free-form tree strings are reported as recorded
+
+Every version in the result SHALL report its required-use constraints and its
+source URIs as recorded strings, unparsed and unrewritten. Fields the tree
+records nothing for SHALL be reported empty and the entry is still returned.
+
+#### Scenario: Raw strings are reported verbatim
+
+- **WHEN** a reported version records required-use constraints or source URIs
+- **THEN** its entry carries them exactly as recorded
+
+#### Scenario: Nothing recorded
+
+- **WHEN** the tree records neither field for a version
+- **THEN** both are reported empty and the entry is still returned
+
+### Requirement: The tool reports the sets a package belongs to
+
+A found result SHALL carry the package's set membership: the sorted names of
+every resolved set the package belongs to. Membership is judged at package
+level — an atom in a set that names the package counts, whether or not it pins
+a version or a slot. A package belonging to none of the resolved sets SHALL be
+reported with an empty list.
+
+#### Scenario: Package belongs to a set
+
+- **WHEN** the package belongs to a set the tool resolves
+- **THEN** the result names that set among the package's sets
+
+#### Scenario: Membership judged by package name
+
+- **WHEN** a resolved set carries an operator-form or slot-form atom naming the package
+- **THEN** the package is reported as a member of that set
+
+#### Scenario: No membership
+
+- **WHEN** the package belongs to none of the resolved sets
+- **THEN** the result reports an empty set list
+
+### Requirement: Only whitelisted sets are resolved for membership
+
+The tool SHALL resolve set membership only for Portage-implemented sets from
+this list: user sets, repository file-based sets, the world set, the system
+set, every set whose name ends in "-rebuild" except "module-rebuild", and
+the security set. A set whose membership is computed by code outside the
+Portage package SHALL NOT be resolved, whatever its name.
+
+#### Scenario: Whitelisted membership is reported
+
+- **WHEN** the package belongs to a whitelisted set implemented by Portage
+- **THEN** the result reports that membership
+
+#### Scenario: Non-whitelisted membership is not reported
+
+- **WHEN** the package belongs only to sets outside the whitelist
+- **THEN** the result reports no membership for them
+
+#### Scenario: Third-party set code is never resolved
+
+- **WHEN** a host configures a set whose membership is computed by code outside the Portage package
+- **THEN** that set is never resolved, whatever its name, and no package state changes as a result
+
+#### Scenario: Resolution stays read-only
+
+- **WHEN** the tool resolves set membership on a host carrying a set that would run privileged work
+- **THEN** that set is never resolved and no package state changes as a result

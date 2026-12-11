@@ -20,12 +20,14 @@ ones verified while building the dependency core — are recorded in
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import os
 import re
 import threading
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -45,8 +47,35 @@ are fast; serializing them matches Portage's single-threaded assumption
 and changes no result.
 """
 
-_METADATA_KEYS = ("DESCRIPTION", "KEYWORDS", "IUSE")
-"""The ebuild metadata fields the adapter reads, in response order."""
+_METADATA_KEYS = (
+    "DESCRIPTION",
+    "KEYWORDS",
+    "IUSE",
+    "LICENSE",
+    "HOMEPAGE",
+    "SLOT",
+    "PROPERTIES",
+    "RESTRICT",
+    "REQUIRED_USE",
+    "SRC_URI",
+)
+"""The ebuild metadata fields the adapter reads, in response order.
+
+One ``aux_get`` call serves all of them from the same md5-cache entry, so
+the fields beyond the original three are close to free (design decision 5
+of ``extend-package-inspection``).
+"""
+
+_VDB_KEYS = ("repository", "USE", "BUILD_TIME", "REPO_REVISIONS", "INHERITED")
+"""The installed-database record fields the adapter reads, in response order.
+
+One ``vardb.aux_get`` per installed version serves all five; Portage 3.x
+consolidates the tree-backed ones in the vdb metadata file, and the
+individual files (``REPO_REVISIONS`` especially — not consolidated) are
+served through the same entry point (verified on Portage 3.0.83; trap 19
+in ``docs/portage-api-traps.md`` records the field coverage and the
+``SIZE`` unit inconsistency that defers installed size).
+"""
 
 #: A CPV's version part must contain a hyphen followed by a digit,
 #: preceded by at least one character — the package name (``pkg-1.0.3``,
@@ -95,6 +124,39 @@ class VersionInfo:
         masked: Whether the masking lookup returned any reason for this
             version under the server host's own keyword and USE
             configuration.
+        repositories: Every configured repository carrying this version,
+            sorted by name. The order carries no priority semantics; when
+            several repositories carry the version, the metadata fields
+            above describe the highest-priority copy (trap 10 — declared
+            in the spec, design decision 2 of ``extend-package-inspection``).
+        license: The version's ``LICENSE`` exactly as the tree records it;
+            empty when the tree records none.
+        homepage: The version's ``HOMEPAGE`` verbatim; empty when the tree
+            records none.
+        slot: The version's ``SLOT`` verbatim (``0``, ``0/4``).
+        live: Whether the tree records the version as a live ebuild
+            (``live`` among ``PROPERTIES``).
+        restricted: The version's ``RESTRICT`` tokens (``mirror``,
+            ``strip``, …); empty when none are recorded.
+        required_use: The ``REQUIRED_USE`` constraints exactly as recorded,
+            unparsed — the syntax is free-form and the contract reports it
+            verbatim.
+        src_uri: The ``SRC_URI`` exactly as recorded, verbatim and however
+            long.
+        installed_from: The repository the installation came from, as the
+            installed database records it; ``None`` when the version is
+            not installed or the record names no repository.
+        installed_use: The USE flags recorded for the installation —
+            host-derived flags (``abi_*``, ``elibc_*``) included, as the
+            record carries them; ``None`` when the version is not
+            installed.
+        installed_at: The build time rendered ISO-8601 UTC; ``None`` when
+            the version is not installed.
+        repo_revision: The repository → commit map recorded at build time;
+            ``None`` when the record carries no mapping or the version is
+            not installed.
+        inherited: The eclasses recorded as inherited at build time;
+            ``None`` when the version is not installed.
     """
 
     cpv: str
@@ -105,6 +167,19 @@ class VersionInfo:
     disabled_use_flags: tuple[str, ...]
     installed: bool
     masked: bool
+    repositories: tuple[str, ...]
+    license: str
+    homepage: str
+    slot: str
+    live: bool
+    restricted: tuple[str, ...]
+    required_use: str
+    src_uri: str
+    installed_from: str | None
+    installed_use: tuple[str, ...] | None
+    installed_at: str | None
+    repo_revision: dict[str, str] | None
+    inherited: tuple[str, ...] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,6 +502,7 @@ def _collect(
     # One settings snapshot per call: the effective USE every version in
     # this result is evaluated against is read once, here.
     effective_use = settings["USE"]
+    repositories = _repositories_by_cpv(atom, portdb)
     versions = tuple(
         _version_info(
             cpv,
@@ -434,6 +510,7 @@ def _collect(
             vardb=vardb,
             masking_lookup=masking_lookup,
             effective_use=effective_use,
+            repositories=repositories.get(cpv, ()),
         )
         for cpv in selected
     )
@@ -443,6 +520,25 @@ def _collect(
     )
 
 
+def _repositories_by_cpv(atom: str, portdb: Any) -> dict[str, tuple[str, ...]]:
+    """Map each version of *atom* to every configured repository carrying it.
+
+    The per-repository walk is the ``package_search`` pattern: ``cp_list``
+    with ``mytree`` enumerates one repository's versions — empty for a
+    repository that does not carry the atom, never an error (verified on
+    Portage 3.0.83) — and ``getRepositoryName`` names the repository. The
+    names are sorted per version: the order carries no priority semantics,
+    so nothing is implied about which copy's metadata was read (design
+    decision 3 of ``extend-package-inspection``).
+    """
+    by_cpv: dict[str, list[str]] = {}
+    for repo_path in portdb.porttrees:
+        repo_name = str(portdb.getRepositoryName(repo_path))
+        for cpv in portdb.cp_list(atom, mytree=repo_path):
+            by_cpv.setdefault(str(cpv), []).append(repo_name)
+    return {cpv: tuple(sorted(names)) for cpv, names in by_cpv.items()}
+
+
 def _version_info(
     cpv: str,
     *,
@@ -450,18 +546,37 @@ def _version_info(
     vardb: Any,
     masking_lookup: Callable[[str], list[str]],
     effective_use: str,
+    repositories: tuple[str, ...],
 ) -> VersionInfo:
-    """Read the seven reported fields for one CPV.
+    """Read the reported tree fields for one CPV.
 
     Each field maps to one Portage entry point with its own signature and
     failure mode (design decision 2), so a breakage names the field it
-    came from.
+    came from. The ten metadata keys ride one ``aux_get`` read of the
+    version's md5-cache entry.
     """
     _require_cpv(cpv)  # trap 2 guard: aux_get demands a full CPV
-    description, keywords, iuse = portdb.aux_get(cpv, _METADATA_KEYS)
+    (
+        description,
+        keywords,
+        iuse,
+        licenses,
+        homepage,
+        slot,
+        properties,
+        restrict,
+        required_use,
+        src_uri,
+    ) = portdb.aux_get(cpv, _METADATA_KEYS)
 
     available = _strip_use_defaults(iuse.split())
     enabled, disabled = _split_use_flags(available, effective_use)
+
+    installed = bool(vardb.cpv_exists(cpv))
+    if installed:
+        (repository, use_record, build_time, revisions, inherited) = vardb.aux_get(cpv, _VDB_KEYS)
+    else:
+        repository = use_record = build_time = revisions = inherited = ""
 
     return VersionInfo(
         cpv=cpv,
@@ -470,9 +585,52 @@ def _version_info(
         available_use_flags=available,
         enabled_use_flags=enabled,
         disabled_use_flags=disabled,
-        installed=bool(vardb.cpv_exists(cpv)),
+        installed=installed,
         masked=bool(masking_lookup(cpv)),
+        repositories=repositories,
+        license=licenses,
+        homepage=homepage,
+        slot=slot,
+        live="live" in properties.split(),
+        restricted=tuple(restrict.split()),
+        required_use=required_use,
+        src_uri=src_uri,
+        installed_from=repository or None,
+        installed_use=None if not installed else tuple(use_record.split()),
+        installed_at=_iso_utc(build_time) if installed else None,
+        repo_revision=_repo_revisions(revisions) if installed else None,
+        inherited=None if not installed else tuple(inherited.split()),
     )
+
+
+def _iso_utc(epoch: str) -> str | None:
+    """Render a vdb ``BUILD_TIME`` epoch as ISO-8601 UTC; empty → ``None``.
+
+    An empty record means the installation wrote no build time; ``None``
+    reports that definitively. A record that is not an integer is
+    corruption, and corruption propagates rather than becoming a guessed
+    timestamp — every version in a successful result states a definitive
+    value (the masking convention).
+    """
+    record = epoch.strip()
+    if not record:
+        return None
+    return datetime.fromtimestamp(int(record), tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _repo_revisions(raw: str) -> dict[str, str] | None:
+    """Parse the vdb ``REPO_REVISIONS`` JSON into a repository → commit map.
+
+    An empty record means the installation carried no revision mapping —
+    289 of the 2172 packages on the target host lack it — and ``None``
+    reports that definitively. Malformed JSON is corruption and propagates
+    for the same reason ``_iso_utc`` propagates a broken epoch.
+    """
+    record = raw.strip()
+    if not record:
+        return None
+    parsed: Any = json.loads(record)
+    return {str(repo): str(rev) for repo, rev in parsed.items()}
 
 
 def _require_cpv(cpv: str) -> None:

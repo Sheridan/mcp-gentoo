@@ -8,9 +8,11 @@ read from documentation. Published tutorials predate Portage 3.x and mostly
 do not import. Four traps cost the original spike its time, two more were
 verified while building the dependency core, one more surfaced under
 concurrent load, five more while building the USE-flag core, four more while
-building the package-set adapter, and two more while building the environment
-read; they are recorded here so implementation and future maintenance do not
-rediscover them. Each is also marked at its call site inside the adapter.
+building the package-set adapter, two more while building the environment
+read, and three more while extending the package inspection (installation
+records and set resolution); they are recorded here so implementation and
+future maintenance do not rediscover them. Each is also marked at its call
+site inside the adapter.
 
 Portage 3.x reorganized the Python API: `portage.repo` and `portage.portdb`
 no longer exist; the surface is `portage.repository`, `portage.dbapi.*`,
@@ -273,6 +275,94 @@ deprecation warning or returning the dict. Verified on Portage 3.0.83.
 **Resolution:** the environment read never touches `mygcfg`; the per-layer
 provenance it needs comes from `settings.configdict`, whose `conf` layer
 carries the make.conf content without the deprecated property.
+
+## 19. The vdb installation record carries far more than `cpv_exists`, and its fields differ in coverage
+
+The installed database is consulted by the inspection tools only for
+presence, but each vdb entry also carries the installation's own record:
+`repository` (the repository the install came from), `USE` (the flags
+recorded at build time, host-derived ones included), `BUILD_TIME` (a unix
+epoch), `REPO_REVISIONS` (a JSON repository → commit map), `INHERITED`
+(the eclasses inherited at build time), and `SIZE`. Coverage measured on
+the target host (Portage 3.0.83, 2172 installed packages): `repository`,
+`USE`, `BUILD_TIME`, and `INHERITED` for all of them; `REPO_REVISIONS`
+for 1883 — the 289 that lack it get `''` from `aux_get`, not a
+`KeyError`, because the consolidated metadata reader serves a field the
+snapshot never carried as empty. `SIZE` is present everywhere but its
+unit is not what the name suggests: `acct-group/adm-0-r3` records `8`,
+exactly the byte size of its single CONTENTS file, while
+`dev-libs/libev-4.33` records `516378` against a CONTENTS sum of
+328008 bytes — neither a consistent bytes nor a consistent kilobytes
+reading.
+
+**Resolution:** the adapter reads the record through one
+`vardb.aux_get(cpv, _VDB_KEYS)` per installed CPV (`_VDB_KEYS` in
+`portage_read.py`), never for an absent CPV — the vdb's `aux_get` raises
+`KeyError` for one. An empty record value is definitive: no repository
+(`None`), no flags (`()`), no build time (`None`), no revision map
+(`None`); a `BUILD_TIME` that is not an integer and a `REPO_REVISIONS`
+that is not JSON are corruption and propagate rather than becoming
+guessed values. `SIZE` is deliberately not exposed until its unit is
+verified — the inconsistency above is the evidence for deferring it.
+
+## 20. The set registry carries no static/dynamic marker, and a set class can come from third-party code
+
+The set registry (`SetConfig.getSets()`) presents every set uniformly, but
+they are not uniform underneath. There is no "safe to resolve" attribute:
+`_filename` exists on some dynamic sets (`WorldSelectedPackagesSet`,
+`WorldSelectedSetsSet`), so the presence of a file cannot classify a set;
+`world` is a `DummyPackageSet` and `system` is a `PackagesSystemSet` — both
+identified by name, not by class. Worse, a set's class can come from code
+outside the `portage` package: the target host's registry carried 22 sets,
+one of them — `smart-live-rebuild` — implemented by an installed third-party
+package (`smartliverebuild.sets.SmartLiveRebuildSet`, registered through
+host configuration), and its `load()` runs that tool's own code instead of
+reading files.
+
+**Resolution:** membership resolution (design decision 6 of
+`extend-package-inspection`) classifies every set before resolving it: a
+provenance guard requires the class module to be `portage` or to start with
+`portage.` — a class with no readable `__module__` counts as foreign — and a
+whitelist picks which Portage sets are resolved: creator `usersets`,
+file-based `StaticFileSet` (imported from `portage._sets.files`; the
+`portage._sets` package does not re-export it), name in
+`{world, system, security}`, or name ending in `-rebuild` except
+`module-rebuild`. Verified on the target host against Portage 3.0.83: 10 of
+22 sets included, 12 excluded.
+
+## 21. Resolving some sets mutates the tree or costs tens of seconds
+
+Set resolution is not read-only by nature, and its cost varies by orders of
+magnitude. Measured on the target host (Portage 3.0.83):
+
+- `smart-live-rebuild` (third-party, trap 20): as root, resolution passes the
+  tool's `euid == 0` gate and spawns VCS processes updating live ebuilds
+  ("Updating the repositories...") — working trees mutated from inside a
+  library call. As non-root it raises `SLRFailure` after printing "Superuser
+  privileges are required!" on stderr. A daemon running as root triggers the
+  mutating path.
+- `module-rebuild` (Portage `OwnerSet`): 22.6 s isolated — its file-glob
+  configuration against per-path vdb mapping. No subprocess; the cost is
+  latency alone. (An earlier note during this change's design blamed the
+  privileged stderr message on this set — stderr/stdout buffering order
+  misattributed it; isolating each set in its own subprocess pinned the
+  message to `smart-live-rebuild`.)
+- `security` (`NewAffectedSet`): parses every GLSA in the tree per
+  resolution — 3872 files on the host, ~2.6 s with a fresh registry; the
+  in-process cache does not survive a `load_default_config` rebuild, so
+  per-call resolution pays the full cost every time. ADR 0008's strategy
+  accepts this with the warm-up plain-reading the GLSA files.
+- The graph-built sets (`changed-deps`, `changed-subslot`, `unavailable`,
+  `downgrade`): ~0.8–1.4 s each, building dependency graphs.
+
+**Resolution:** the membership whitelist (trap 20) excludes `module-rebuild`
+(latency) and the graph family (cost and semantics), and the provenance guard
+excludes every third-party set class; `security` is included and accepted at
+~2.6 s per call. A whitelisted set whose load raises propagates — the read
+tools' convention. Accepted risk: a whitelisted set's own file can `@`-refer
+a set outside the whitelist and `getSetAtoms` expands references regardless;
+set files are admin-authored, such a reference is pathological, and this
+entry is the diagnosis path if one ever appears.
 
 ## When the traps resurface
 

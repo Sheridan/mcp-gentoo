@@ -37,6 +37,7 @@ nav:
       - "0010 — repository write boundary and sync guard": adr/0010-repository-write-boundary-and-sync-guard.md
       - "0011 — container test isolation": adr/0011-container-test-isolation.md
       - "0012 — systemd queries via read-only systemctl": adr/0012-systemd-queries-via-readonly-systemctl.md
+      - "0013 — filesystem tools: the unit sandbox is removed": adr/0013-filesystem-sandbox-removal.md
 
 markdown_extensions:
   - toc:

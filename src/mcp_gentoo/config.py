@@ -9,10 +9,13 @@ One TOML file, two known locations (design decision 11 in
 The supported sections are ``[server]`` — ``host``, ``port`` and ``token``, all
 required — and the optional ``[repositories]`` — ``location``, the base directory
 new repositories are placed under, defaulting to the Portage standard
-``/var/db/repos``. Nothing else is supported: transport security is deliberately
-not configurable (design decision 3 in the ``mcp-server-base`` change), and
-unknown sections and keys are rejected so a typo cannot silently disable a
-setting.
+``/var/db/repos`` — plus the optional ``[protected_paths]`` — ``patterns``, an
+array of case-sensitive regular expressions added to the always-active built-in
+protection minimum — plus the optional ``[read_limits]`` — ``range_scan_max_bytes``,
+the byte cap of ``read_file``'s range-mode scan, defaulting to 64 MiB. Nothing
+else is supported: transport security is deliberately not configurable (design
+decision 3 in the ``mcp-server-base`` change), and unknown sections and keys are
+rejected so a typo cannot silently disable a setting.
 
 Startup fails loudly when the file or its credential is missing or empty.
 There is no default credential and no environment-variable channel.
@@ -21,6 +24,7 @@ There is no default credential and no environment-variable channel.
 from __future__ import annotations
 
 import ipaddress
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,7 +40,16 @@ _SUPPORTED_SECTION = "server"
 _SUPPORTED_SERVER_KEYS = frozenset({"host", "port", "token"})
 _REPOS_SECTION = "repositories"
 _SUPPORTED_REPOS_KEYS = frozenset({"location"})
-_SUPPORTED_SECTIONS = (_SUPPORTED_SECTION, _REPOS_SECTION)
+_PROTECTED_PATHS_SECTION = "protected_paths"
+_SUPPORTED_PROTECTED_PATHS_KEYS = frozenset({"patterns"})
+_READ_LIMITS_SECTION = "read_limits"
+_SUPPORTED_READ_LIMITS_KEYS = frozenset({"range_scan_max_bytes"})
+_SUPPORTED_SECTIONS = (
+    _SUPPORTED_SECTION,
+    _REPOS_SECTION,
+    _PROTECTED_PATHS_SECTION,
+    _READ_LIMITS_SECTION,
+)
 _MIN_PORT = 1
 _MAX_PORT = 65535
 
@@ -46,6 +59,45 @@ DEFAULT_REPOS_BASE = "/var/db/repos"
 The ``[repositories]`` location override is optional; when absent this is the
 base, and a new repository named ``x`` lands at ``<base>/x``.
 """
+
+DEFAULT_RANGE_SCAN_MAX_BYTES = 64 * 1024 * 1024
+"""The range-mode scan cap when ``[read_limits]`` is absent or partial.
+
+The cap bounds how far ``read_file``'s range mode scans forward to locate
+``start_line``; a range start beyond it refuses ``file_too_large``. Counting
+newlines is C-speed, so the default is generous next to the full-read limit
+(design decision 14 of ``add-filesystem-tools``).
+"""
+
+BUILTIN_PROTECTED_PATHS: tuple[str, ...] = (
+    "/boot",
+    "/etc/passwd",
+    "/etc/shadow",
+    "/etc/group",
+    "/etc/gshadow",
+)
+"""The protection minimum that is always in effect and configuration cannot remove.
+
+With the systemd unit's sandbox removed (ADR 0013), configuration is the only
+filesystem guard left, so an empty default would mean "everything writable";
+these five paths are the hard floor. The effective protected set is this
+minimum unioned with the ``[protected_paths]`` patterns — configuration adds
+protections, it never removes them.
+"""
+
+PATTERN_MAX_LENGTH = 256
+"""The length cap on every protected-path pattern, configured or built-in.
+
+The cap bounds the ReDoS surface of the backtracking standard-library engine
+(design decision 5): configuration entries are checked against it at startup
+and tool parameters at call time, both reported as configuration or pattern
+errors rather than surprises at match time.
+"""
+
+_BUILTIN_PROTECTED_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(pattern) for pattern in BUILTIN_PROTECTED_PATHS
+)
+"""The compiled :data:`BUILTIN_PROTECTED_PATHS`, the union's built-in half."""
 
 
 class ConfigError(Exception):
@@ -60,13 +112,20 @@ class ServerConfig:
     error message that prints a config object can leak the credential.
     ``repos_base`` is the base directory new repositories are placed under; the
     entry point bridges it to the environment so the repository tools read it
-    the same way they read their other settings.
+    the same way they read their other settings. ``protected_patterns`` is the
+    compiled protected-path set: the built-in minimum unioned with the
+    ``[protected_paths]`` entries, in that order. ``range_scan_max_bytes`` is
+    the byte cap of ``read_file``'s range-mode scan — the ``[read_limits]``
+    value or :data:`DEFAULT_RANGE_SCAN_MAX_BYTES`; the entry point bridges it
+    into the file tools at startup.
     """
 
     host: str
     port: int
     token: str = field(repr=False)
     repos_base: str = DEFAULT_REPOS_BASE
+    protected_patterns: tuple[re.Pattern[str], ...] = _BUILTIN_PROTECTED_PATTERNS
+    range_scan_max_bytes: int = DEFAULT_RANGE_SCAN_MAX_BYTES
 
 
 def load_config(path: Path) -> ServerConfig:
@@ -83,7 +142,8 @@ def load_config(path: Path) -> ServerConfig:
         ConfigError: If the file is missing or unreadable, is not valid TOML,
             carries keys outside the supported set, or holds a value the
             server must not start with — including an empty credential, a
-            non-loopback bind address, or an out-of-range port.
+            non-loopback bind address, an out-of-range port, or a protected-path
+            pattern that cannot compile.
     """
     try:
         raw = path.read_bytes()
@@ -104,7 +164,16 @@ def load_config(path: Path) -> ServerConfig:
     port = _validate_port(path, section)
     token = _validate_token(path, section)
     repos_base = _validate_repos_base(path, data.get(_REPOS_SECTION))
-    return ServerConfig(host=host, port=port, token=token, repos_base=repos_base)
+    protected_patterns = _validate_protected_patterns(path, data.get(_PROTECTED_PATHS_SECTION))
+    range_scan_max_bytes = _validate_read_limits(path, data.get(_READ_LIMITS_SECTION))
+    return ServerConfig(
+        host=host,
+        port=port,
+        token=token,
+        repos_base=repos_base,
+        protected_patterns=protected_patterns,
+        range_scan_max_bytes=range_scan_max_bytes,
+    )
 
 
 def _extract_section(path: Path, data: Any) -> dict[str, Any]:
@@ -115,7 +184,8 @@ def _extract_section(path: Path, data: Any) -> dict[str, Any]:
     if unknown_sections:
         raise ConfigError(
             f"configuration file {path} has unknown section(s): {', '.join(unknown_sections)}; "
-            f"the supported sections are [{_SUPPORTED_SECTION}] and [{_REPOS_SECTION}]"
+            f"the supported sections are [{_SUPPORTED_SECTION}], [{_REPOS_SECTION}], "
+            f"[{_PROTECTED_PATHS_SECTION}] and [{_READ_LIMITS_SECTION}]"
         )
     section = data.get(_SUPPORTED_SECTION)
     if section is None:
@@ -232,3 +302,90 @@ def _validate_repos_base(path: Path, section: Any) -> str:
             f"configuration file {path}: [{_REPOS_SECTION}].location must be a non-empty string"
         )
     return location
+
+
+def _validate_protected_patterns(path: Path, section: Any) -> tuple[re.Pattern[str], ...]:
+    """Validate the optional ``[protected_paths]`` table and return the compiled set.
+
+    An absent section yields the built-in minimum, compiled once as
+    :data:`_BUILTIN_PROTECTED_PATTERNS`. A present section may carry only
+    ``patterns`` — an array of non-empty strings within
+    :data:`PATTERN_MAX_LENGTH`, each a case-sensitive regular expression.
+    Every entry is compiled here so a pattern that cannot compile fails
+    startup naming the entry, in the loader's strict style: a typo in a
+    protection pattern must never silently disable the protection it was
+    written for. The result is the built-in minimum unioned with the
+    configured entries; configuration adds protections, it never removes them.
+    """
+    if section is None:
+        return _BUILTIN_PROTECTED_PATTERNS
+    if not isinstance(section, dict):
+        raise ConfigError(
+            f"configuration file {path}: [{_PROTECTED_PATHS_SECTION}] must be a table"
+        )
+    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_PROTECTED_PATHS_KEYS)
+    if unknown_keys:
+        raise ConfigError(
+            f"configuration file {path} has unknown [{_PROTECTED_PATHS_SECTION}] key(s): "
+            f"{', '.join(unknown_keys)}; the supported keys are {sorted(_SUPPORTED_PROTECTED_PATHS_KEYS)}"
+        )
+    patterns: Any = section.get("patterns", [])
+    if not isinstance(patterns, list) or any(not isinstance(item, str) for item in patterns):
+        raise ConfigError(
+            f"configuration file {path}: [{_PROTECTED_PATHS_SECTION}].patterns "
+            "must be an array of strings"
+        )
+    compiled: list[re.Pattern[str]] = []
+    for entry in patterns:
+        if not entry.strip():
+            raise ConfigError(
+                f"configuration file {path}: [{_PROTECTED_PATHS_SECTION}].patterns "
+                "entries must be non-empty strings"
+            )
+        if len(entry) > PATTERN_MAX_LENGTH:
+            raise ConfigError(
+                f"configuration file {path}: [{_PROTECTED_PATHS_SECTION}].patterns entry "
+                f"{entry!r} exceeds the {PATTERN_MAX_LENGTH}-character cap"
+            )
+        try:
+            compiled.append(re.compile(entry))
+        except re.error as exc:
+            raise ConfigError(
+                f"configuration file {path}: [{_PROTECTED_PATHS_SECTION}].patterns entry "
+                f"{entry!r} is not a valid regular expression: {exc}"
+            ) from exc
+    return _BUILTIN_PROTECTED_PATTERNS + tuple(compiled)
+
+
+def _validate_read_limits(path: Path, section: Any) -> int:
+    """Validate the optional ``[read_limits]`` table and return the scan cap.
+
+    An absent section yields :data:`DEFAULT_RANGE_SCAN_MAX_BYTES`. A present
+    section may carry only ``range_scan_max_bytes`` — an integer count of
+    bytes, at least 1 — and an unknown key, a wrong type, or a non-positive
+    value is a startup failure, in the loader's strict style: a mistyped cap
+    must never silently change how far a range scan reaches.
+    """
+    if section is None:
+        return DEFAULT_RANGE_SCAN_MAX_BYTES
+    if not isinstance(section, dict):
+        raise ConfigError(f"configuration file {path}: [{_READ_LIMITS_SECTION}] must be a table")
+    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_READ_LIMITS_KEYS)
+    if unknown_keys:
+        raise ConfigError(
+            f"configuration file {path} has unknown [{_READ_LIMITS_SECTION}] key(s): "
+            f"{', '.join(unknown_keys)}; the supported keys are "
+            f"{sorted(_SUPPORTED_READ_LIMITS_KEYS)}"
+        )
+    value: Any = section.get("range_scan_max_bytes", DEFAULT_RANGE_SCAN_MAX_BYTES)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(
+            f"configuration file {path}: [{_READ_LIMITS_SECTION}].range_scan_max_bytes "
+            "must be an integer count of bytes"
+        )
+    if value < 1:
+        raise ConfigError(
+            f"configuration file {path}: [{_READ_LIMITS_SECTION}].range_scan_max_bytes "
+            f"{value} is out of range — at least 1 byte"
+        )
+    return value

@@ -15,8 +15,11 @@ from pathlib import Path
 import pytest
 
 from mcp_gentoo.config import (
+    BUILTIN_PROTECTED_PATHS,
+    DEFAULT_RANGE_SCAN_MAX_BYTES,
     DEFAULT_REPOS_BASE,
     DEVELOPMENT_CONFIG_PATH,
+    PATTERN_MAX_LENGTH,
     PRODUCTION_CONFIG_PATH,
     ConfigError,
     ServerConfig,
@@ -216,5 +219,126 @@ def test_repos_base_unknown_key_rejected(tmp_path: Path) -> None:
 def test_repositories_section_must_be_a_table(tmp_path: Path) -> None:
     # A top-level scalar named "repositories" (before any table) is not a table.
     path = write_config(tmp_path, "repositories = 5\n\n" + SERVER_ONLY)
+    with pytest.raises(ConfigError, match="must be a table"):
+        load_config(path)
+
+
+def test_protected_patterns_absent_section_yields_builtins(tmp_path: Path) -> None:
+    # No [protected_paths] section: the built-in minimum is the whole set.
+    config = load_config(write_config(tmp_path, SERVER_ONLY))
+    assert tuple(p.pattern for p in config.protected_patterns) == BUILTIN_PROTECTED_PATHS
+
+
+def test_protected_patterns_empty_section_yields_builtins(tmp_path: Path) -> None:
+    # An empty [protected_paths] table (no keys) still yields the built-ins.
+    path = write_config(tmp_path, SERVER_ONLY + "\n[protected_paths]\n")
+    assert tuple(p.pattern for p in load_config(path).protected_patterns) == BUILTIN_PROTECTED_PATHS
+
+
+def test_protected_patterns_valid_entry_joins_the_builtins(tmp_path: Path) -> None:
+    # Literal TOML strings ('...') carry regex backslashes without doubling.
+    path = write_config(
+        tmp_path,
+        SERVER_ONLY + "\n[protected_paths]\npatterns = ['/etc/ssh', '/root/\\.ssh']\n",
+    )
+    config = load_config(path)
+    assert tuple(p.pattern for p in config.protected_patterns) == (
+        *BUILTIN_PROTECTED_PATHS,
+        "/etc/ssh",
+        r"/root/\.ssh",
+    )
+
+
+def test_protected_patterns_builtins_cannot_be_removed(tmp_path: Path) -> None:
+    # Configuration adds protections, it never removes them: an empty array
+    # still leaves the built-in minimum in effect.
+    path = write_config(tmp_path, SERVER_ONLY + "\n[protected_paths]\npatterns = []\n")
+    assert tuple(p.pattern for p in load_config(path).protected_patterns) == BUILTIN_PROTECTED_PATHS
+
+
+def test_protected_patterns_invalid_regex_rejected_naming_the_entry(tmp_path: Path) -> None:
+    path = write_config(
+        tmp_path, SERVER_ONLY + '\n[protected_paths]\npatterns = ["/etc/ssh", "[unclosed"]\n'
+    )
+    with pytest.raises(ConfigError, match=r"\[unclosed.*not a valid regular expression"):
+        load_config(path)
+
+
+def test_protected_patterns_patterns_must_be_an_array(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[protected_paths]\npatterns = "/etc/ssh"\n')
+    with pytest.raises(ConfigError, match="must be an array of strings"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("entry", ["[5]", "[true]", "[3.5]"])
+def test_protected_patterns_non_string_entry_rejected(tmp_path: Path, entry: str) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + f"\n[protected_paths]\npatterns = {entry}\n")
+    with pytest.raises(ConfigError, match="must be an array of strings"):
+        load_config(path)
+
+
+def test_protected_patterns_empty_entry_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[protected_paths]\npatterns = ["  "]\n')
+    with pytest.raises(ConfigError, match="non-empty strings"):
+        load_config(path)
+
+
+def test_protected_patterns_overlong_entry_rejected(tmp_path: Path) -> None:
+    overlong = "a" * (PATTERN_MAX_LENGTH + 1)
+    path = write_config(tmp_path, SERVER_ONLY + f'\n[protected_paths]\npatterns = ["{overlong}"]\n')
+    with pytest.raises(ConfigError, match="exceeds the 256-character cap"):
+        load_config(path)
+
+
+# --- 10.5 [read_limits] -------------------------------------------------------
+
+
+def test_read_limits_absent_section_yields_the_default(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path, SERVER_ONLY))
+    assert config.range_scan_max_bytes == DEFAULT_RANGE_SCAN_MAX_BYTES
+
+
+def test_read_limits_empty_section_yields_the_default(tmp_path: Path) -> None:
+    # An empty [read_limits] table (no keys) still yields the default.
+    path = write_config(tmp_path, SERVER_ONLY + "\n[read_limits]\n")
+    assert load_config(path).range_scan_max_bytes == DEFAULT_RANGE_SCAN_MAX_BYTES
+
+
+def test_read_limits_override(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + "\n[read_limits]\nrange_scan_max_bytes = 1048576\n")
+    assert load_config(path).range_scan_max_bytes == 1048576
+
+
+@pytest.mark.parametrize("value", ['"1024"', "true", "false", "1.5", "0", "-5"])
+def test_read_limits_bad_value_rejected(tmp_path: Path, value: str) -> None:
+    path = write_config(
+        tmp_path, SERVER_ONLY + f"\n[read_limits]\nrange_scan_max_bytes = {value}\n"
+    )
+    with pytest.raises(ConfigError, match="range_scan_max_bytes"):
+        load_config(path)
+
+
+def test_read_limits_unknown_key_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + "\n[read_limits]\nfull_read_max_bytes = 1024\n")
+    with pytest.raises(ConfigError, match=r"unknown \[read_limits\] key"):
+        load_config(path)
+
+
+def test_read_limits_section_must_be_a_table(tmp_path: Path) -> None:
+    # A top-level scalar named "read_limits" (before any table) is not a table.
+    path = write_config(tmp_path, "read_limits = 5\n\n" + SERVER_ONLY)
+    with pytest.raises(ConfigError, match="must be a table"):
+        load_config(path)
+
+
+def test_protected_patterns_unknown_key_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[protected_paths]\npatterng = ["/etc/ssh"]\n')
+    with pytest.raises(ConfigError, match="unknown .* key"):
+        load_config(path)
+
+
+def test_protected_paths_section_must_be_a_table(tmp_path: Path) -> None:
+    # A top-level scalar named "protected_paths" (before any table) is not a table.
+    path = write_config(tmp_path, "protected_paths = 5\n\n" + SERVER_ONLY)
     with pytest.raises(ConfigError, match="must be a table"):
         load_config(path)

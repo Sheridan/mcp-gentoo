@@ -19,7 +19,7 @@ import os
 import sys
 from pathlib import Path
 
-from mcp_gentoo import repos_conf, warmup
+from mcp_gentoo import file_tools, path_protection, repos_conf, warmup
 from mcp_gentoo.config import PRODUCTION_CONFIG_PATH, ConfigError, load_config
 from mcp_gentoo.logging_setup import setup_logging
 from mcp_gentoo.server import build_server, serve
@@ -70,6 +70,18 @@ def main(argv: list[str] | None = None) -> int:
         # inherits it — the same way they read their other settings. The config
         # file stays the single source of truth; this only transports the value.
         os.environ[repos_conf.REPOS_BASE_ENV_VAR] = config.repos_base
+        # Install the filesystem protection model: the configured union of the
+        # built-in minimum and the [protected_paths] patterns, plus the path
+        # of the own-config rule. The module serves the built-in minimum until
+        # this runs, so a caller that never builds a server stays safe.
+        path_protection.configure(
+            config.protected_patterns,
+            own_config_path=str(args.config),
+        )
+        # Bridge the loader's read limits into the file tools: the range-mode
+        # scan cap, validated at load time. The tools serve the config default
+        # until this runs, so a caller that never builds a server stays sane.
+        file_tools.configure_read_limits(config.range_scan_max_bytes)
         server = build_server(config)
     except (ConfigError, ValueError) as exc:
         # Loud failure, no listening: the server refuses to serve an

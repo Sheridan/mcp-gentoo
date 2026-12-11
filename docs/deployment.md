@@ -54,19 +54,47 @@ development-time concern only. When the package is installed by `emerge`, it
 lands in the system site-packages that already hold `portage`, so no flag or
 workaround belongs in the ebuild.
 
+### Protected paths
+
+The optional `[protected_paths]` section bounds what the filesystem mutation
+tools may touch. `patterns` is an array of anchored, case-sensitive regular
+expressions, compiled at startup — an entry that cannot compile, a wrong
+type, or an over-long entry fails startup naming the entry. A pattern
+protects the paths it fullmatches plus everything beneath them, so a
+directory pattern protects its whole subtree.
+
+The built-in minimum — `/boot`, `/etc/passwd`, `/etc/shadow`, `/etc/group`,
+`/etc/gshadow` — is always in effect and configuration cannot remove it; the
+effective set is the union of the minimum and the configured patterns.
+Protection bounds mutations only: reads, listing, stat, and search work on
+protected paths. The hard-coded rules on top — `/` is listing-only, the
+server's own configuration file refuses delete and rename, and pseudo-
+filesystem mutations are limited to kernel-tunable text files — are
+documented with the `filesystem-protection` capability.
+
+### Read limits
+
+The optional `[read_limits]` section tunes the file tools' read bounds.
+`range_scan_max_bytes` is the scan cap of `read_file`'s range mode: the
+forward scan that locates `start_line` reads at most this many bytes, and a
+range start beyond it refuses `file_too_large` — head and tail stay
+available. The value is an integer count of bytes, at least 1; a wrong type
+or a non-positive value fails startup naming the key. The default is
+67108864 (64 MiB), generous because counting newlines is C-speed.
+
 ## Systemd service
 
 The unit ships at `deployment/gentoo/files/mcp-gentoo.service`. It runs as
-root — Portage requires it — and is sandboxed everywhere except Portage
-access: `ProtectSystem=strict` with read-write paths limited to the Portage
-state and cache directories (`/var/db/pkg`, `/var/db/repos`), `PrivateTmp`,
-and an empty capability bounding set. The shipped set supports read-only
-operation; a host that runs write operations (`emerge` fetch, build, merge)
-extends it as a deliberate deployment decision — adding the host's `DISTDIR`
-and `PORTAGE_TMPDIR` to the read-write paths, and granting the capabilities
-Portage's default `userpriv`/`usersandbox` features need (`CAP_SETUID`,
-`CAP_SETGID`, `CAP_DAC_OVERRIDE`, `CAP_CHOWN`, `CAP_FOWNER`, `CAP_SYS_ADMIN`),
-since an empty bounding set makes those privilege transitions fail.
+root — Portage requires it, and the filesystem tools need root's full reach.
+**The unit carries no sandbox**: the `ProtectSystem=strict` /
+`ReadWritePaths` / `PrivateTmp` / capability restrictions recorded for
+`mcp-server-base` are removed until the hardening pass re-establishes them
+from observed usage
+([ADR 0013](adr/0013-filesystem-sandbox-removal.md)). The interim guards
+are the server's own: the protection model (the built-in minimum plus the
+`[protected_paths]` configuration), the hard-coded rules for `/` and the
+server's own configuration file, loopback-only binding, and the bearer
+token. Every mutation is audited to journald — path, operation, outcome.
 
 The unit carries no credential and no `EnvironmentFile=`: the single
 configuration source is `/etc/portage/mcp-gentoo.toml`, which the server

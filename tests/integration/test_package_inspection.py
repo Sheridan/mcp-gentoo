@@ -106,10 +106,11 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
     (add-package-search task 2.3), the package files tool
     (add-package-files-tool task 4.2), the package-set tools
     (add-package-sets task 3.2), the environment tool
-    (add-portage-environment task 2.2), and the repository tools
-    (add-repositories task 7.6) ride on the same server; the list is
-    pinned so a tool that silently disappears — or appears — is caught
-    here.
+    (add-portage-environment task 2.2), the repository tools
+    (add-repositories task 7.6), and the filesystem tools plus the
+    background-search tools (add-filesystem-tools task 7.1) ride on the
+    same server; the list is pinned so a tool that silently disappears —
+    or appears — is caught here.
     """
     server = start_server()
 
@@ -151,6 +152,19 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "remove_repository",
         "sync_repository",
         "sync_status",
+        "stat_path",
+        "list_directory",
+        "read_file",
+        "list_mounts",
+        "create_path",
+        "edit_file",
+        "delete_path",
+        "rename_path",
+        "copy_path",
+        "chown_path",
+        "chmod_path",
+        "search_files",
+        "search_status",
     }
     schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"

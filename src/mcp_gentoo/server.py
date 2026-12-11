@@ -36,6 +36,8 @@ from starlette.types import ASGIApp
 
 from mcp_gentoo import (
     __version__,
+    file_search,
+    file_tools,
     package_dependencies,
     package_files,
     package_info,
@@ -120,11 +122,12 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     (``add-package-search``), the package files tool
     (``add-package-files-tool``), the package-set tools
     (``add-package-sets``), the environment tool
-    (``add-portage-environment``), and the eight repository tools
-    (``add-repositories``) are registered here, on the same
-    server that carries the gate: registration touches no Portage state, so a
-    server that exists is a server that serves the tools — reads happen
-    only when a call arrives.
+    (``add-portage-environment``), the eight repository tools
+    (``add-repositories``), the eleven filesystem tools, and the two
+    background-search tools (``add-filesystem-tools``) are registered
+    here, on the same server that carries the gate: registration touches
+    no Portage state and no filesystem state, so a server that exists is a
+    server that serves the tools — reads happen only when a call arrives.
 
     Args:
         config: The validated server configuration.
@@ -155,6 +158,8 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_sets.register(server)
     portage_environment.register(server)
     repositories.register(server)
+    file_tools.register(server)
+    file_search.register(server)
     logger.info(
         "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",
         SERVER_NAME,

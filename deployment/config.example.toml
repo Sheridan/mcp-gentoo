@@ -34,3 +34,34 @@ token = "dev-placeholder-not-a-real-token"
 #
 # [repositories]
 # location = "/var/db/repos"
+
+# Optional. Filesystem protection for the file tools: an array of anchored,
+# case-sensitive regular expressions. A pattern protects the paths it
+# fullmatches plus everything beneath them, and the mutation tools (create,
+# edit, delete, rename, copy destination, chown, chmod) refuse protected
+# paths with a `protected_path` status; reads, listing, and search stay open.
+# Entries are compiled at startup — an entry that cannot compile fails
+# startup naming the entry. Write patterns as TOML literal strings ('...') so
+# regex backslashes need no doubling; each entry is capped at 256 characters.
+#
+# The built-in minimum is always in effect and configuration cannot remove
+# it: /boot, /etc/passwd, /etc/shadow, /etc/group, /etc/gshadow. The
+# effective set is this minimum unioned with the entries below —
+# configuration adds protections, it never removes them.
+#
+# [protected_paths]
+# patterns = [
+#     '/etc/ssh',
+#     '/root/\.ssh',
+# ]
+
+# Optional. Read limits for the file tools. `range_scan_max_bytes` is the
+# scan cap of `read_file`'s range mode: the forward scan that locates
+# `start_line` reads at most this many bytes, and a range start beyond it
+# refuses `file_too_large`. An integer count of bytes, at least 1 — a wrong
+# type or a non-positive value fails startup naming the key. The default is
+# 67108864 (64 MiB); counting newlines is C-speed, so the default is
+# generous and almost never worth changing.
+#
+# [read_limits]
+# range_scan_max_bytes = 67108864

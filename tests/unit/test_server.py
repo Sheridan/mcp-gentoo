@@ -26,6 +26,8 @@ import uvicorn
 from mcp.server import MCPServer
 
 from mcp_gentoo import (
+    file_search,
+    file_tools,
     logging_setup,
     package_dependencies,
     package_files,
@@ -127,12 +129,13 @@ def test_build_server_formats_ipv6_authorities() -> None:
 
 
 def test_build_server_registers_every_tool() -> None:
-    """Registration touches no Portage state: a server that exists is a
-    server that serves the tools (add-package-info task 2.4,
-    add-package-dependencies task 2.2, add-use-flags task 2.2,
-    add-package-search task 2.3, add-package-files-tool task 4.2,
-    add-package-sets task 3.2, add-portage-environment task 2.2,
-    add-repositories task 7.6)."""
+    """Registration touches no Portage state and no filesystem state: a
+    server that exists is a server that serves the tools
+    (add-package-info task 2.4, add-package-dependencies task 2.2,
+    add-use-flags task 2.2, add-package-search task 2.3,
+    add-package-files-tool task 4.2, add-package-sets task 3.2,
+    add-portage-environment task 2.2, add-repositories task 7.6,
+    add-filesystem-tools task 7.1)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -144,7 +147,30 @@ def test_build_server_registers_every_tool() -> None:
         *package_sets.TOOL_NAMES,
         portage_environment.TOOL_NAME,
         *repositories.TOOL_NAMES,
+        *file_tools.TOOL_NAMES,
+        *file_search.TOOL_NAMES,
     ]
+
+
+def test_filesystem_tools_carry_their_mcp_annotations() -> None:
+    """The read/write split is visible to clients (add-filesystem-tools
+    task 7.1): read tools carry ``read_only_hint``, mutation tools
+    ``destructive_hint``, and the search tools are reads."""
+    server = build_server(CONFIG)
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+    read_tools = {"stat_path", "list_directory", "read_file", "list_mounts"}
+    for name in file_tools.TOOL_NAMES:
+        annotations = tools[name].annotations
+        assert annotations is not None
+        if name in read_tools:
+            assert annotations.read_only_hint is True, name
+        else:
+            assert annotations.destructive_hint is True, name
+    # Both search tools are reads: a search changes nothing.
+    for name in file_search.TOOL_NAMES:
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.read_only_hint is True, name
 
 
 def test_the_search_tool_schema_has_optional_pattern_and_scope_and_hides_context() -> None:

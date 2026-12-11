@@ -2,18 +2,17 @@
 4.2).
 
 Everything here runs against the real server subprocess and the real Portage
-registry: the tools' contract is what the host's set configuration says, and
-a mock would only reproduce assumptions. ``portage`` is imported lazily
-inside tests where a tree handle is needed, so a machine without it can
-still collect the base server suite in this directory.
+registry: the tools' contract is what the container's set configuration
+says, and a mock would only reproduce assumptions. ``portage`` is imported
+lazily inside tests where a tree handle is needed, so a machine without it
+can still collect the base server suite in this directory.
 
-The read-side tests (1.4) run against the real host registry. The mutation
-tests (4.2) point the set tools at an **isolated config root** through
-``MCP_GENTOO_PORTAGE_CONFIG_ROOT`` (design decision 4, risk 2): the server
-subprocess inherits the variable, so it builds the registry from — and
-writes user sets to — a tmp directory, never the real ``/etc/portage/sets``
-(which a non-root test run cannot write anyway). pytest removes the tmp
-directory afterwards, so no host state is touched.
+The read-side tests (1.4) run against the real container registry. The
+mutation tests (4.2) write the real ``/etc/portage/sets``: the container is
+the isolation boundary (ADR 0011), it runs as root, and it is disposable —
+if its state ever gets corrupted, the container is recreated. Set names are
+uuid-unique, so tests never collide with each other or with anything
+pre-existing, and residue never outlives a run.
 """
 
 from __future__ import annotations
@@ -21,18 +20,16 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx2
-import pytest
 from conftest import LiveServer
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 USERSETS_DIR = Path("/etc/portage/sets")
-#: The set names the host's global sets.conf always defines as system.
+#: The set names Portage's global configuration always defines as system.
 ALWAYS_SYSTEM = ("world", "system", "security")
 
 
@@ -114,47 +111,26 @@ def _usersets_on_disk() -> set[str]:
     return names
 
 
-# --- task 4.2: mutation end-to-end (isolated config root) ----------------------
+# --- task 4.2: mutation end-to-end (the real /etc/portage/sets) ------------------
 
 
-@dataclass(frozen=True)
-class _Isolated:
-    """An isolated Portage config root: where the mutation tests point the
-    set tools so they never touch the real ``/etc/portage/sets`` (design
-    decision 4, risk 2)."""
-
-    root: Path
-    usersets: Path
-
-
-@pytest.fixture
-def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Isolated:
-    """Set ``MCP_GENTOO_PORTAGE_CONFIG_ROOT`` to a tmp config root for one
-    test. The server subprocess inherits the variable, so its set tools build
-    the registry from — and write user sets to — the tmp root. pytest removes
-    ``tmp_path`` afterwards, so no host state is touched."""
-    root = tmp_path / "portage-root"
-    root.mkdir()
-    monkeypatch.setenv("MCP_GENTOO_PORTAGE_CONFIG_ROOT", str(root))
-    return _Isolated(root=root, usersets=root / "etc" / "portage" / "sets")
-
-
-def _read_set_lines(usersets: Path, name: str) -> set[str]:
-    """The trimmed non-empty lines of a set file under the isolated root."""
-    path = usersets / name
+def _read_set_lines(name: str) -> set[str]:
+    """The trimmed non-empty lines of a user set file under the real
+    usersets directory."""
+    path = USERSETS_DIR / name
     if not path.exists():
         return set()
     return {line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()}
 
 
-def test_create_then_list_then_delete(start_server: Any, isolated: _Isolated) -> None:
+def test_create_then_list_then_delete(start_server: Any) -> None:
     """The full user-set lifecycle: create → listed as user → delete → gone."""
     server = start_server()
     name = _unique_name()
 
     created = _payload(_call(server, "create_set", {"name": name}))
     assert created == {"status": "ok", "reason": None}
-    assert (isolated.usersets / name).exists()
+    assert (USERSETS_DIR / name).exists()
 
     listed = _payload(_call(server, "list_sets", {}))
     kinds = {entry["name"]: entry["kind"] for entry in listed["sets"]}
@@ -162,15 +138,13 @@ def test_create_then_list_then_delete(start_server: Any, isolated: _Isolated) ->
 
     deleted = _payload(_call(server, "delete_set", {"name": name}))
     assert deleted["status"] == "ok"
-    assert not (isolated.usersets / name).exists()
+    assert not (USERSETS_DIR / name).exists()
 
     listed_after = _payload(_call(server, "list_sets", {}))
     assert name not in {entry["name"] for entry in listed_after["sets"]}
 
 
-def test_add_and_remove_applies_partially(
-    start_server: Any, isolated: _Isolated, package_list: tuple[str, ...]
-) -> None:
+def test_add_and_remove_applies_partially(start_server: Any, package_list: tuple[str, ...]) -> None:
     """add/remove apply the valid atoms, reject the rest with reasons, and
     the file reflects exactly the valid atoms."""
     server = start_server()
@@ -183,7 +157,7 @@ def test_add_and_remove_applies_partially(
     assert added["status"] == "ok"
     assert added["applied"] == valid
     assert added["rejected"] == [{"atom": invalid, "reason": "invalid_atom"}]
-    assert _read_set_lines(isolated.usersets, name) == set(valid)
+    assert _read_set_lines(name) == set(valid)
 
     # Adding an atom the set already carries is reported, not re-applied.
     again = _payload(_call(server, "add_to_set", {"name": name, "atoms": [valid[0]]}))
@@ -199,12 +173,10 @@ def test_add_and_remove_applies_partially(
     assert removed["applied"] == [valid[0]]
     assert {"atom": absent, "reason": "not_in_set"} in removed["rejected"]
     assert {"atom": invalid, "reason": "invalid_atom"} in removed["rejected"]
-    assert _read_set_lines(isolated.usersets, name) == {valid[1]}
+    assert _read_set_lines(name) == {valid[1]}
 
 
-def test_system_sets_are_read_only(
-    start_server: Any, isolated: _Isolated, package_list: tuple[str, ...]
-) -> None:
+def test_system_sets_are_read_only(start_server: Any, package_list: tuple[str, ...]) -> None:
     """delete/add/remove on a system set are refused with ``system_set``."""
     server = start_server()
     for tool, args in (
@@ -217,9 +189,7 @@ def test_system_sets_are_read_only(
         assert payload.get("reason")
 
 
-def test_create_set_rejects_collisions_and_bad_names(
-    start_server: Any, isolated: _Isolated
-) -> None:
+def test_create_set_rejects_collisions_and_bad_names(start_server: Any) -> None:
     """A name that collides with a system set, or breaks the grammar, is
     refused; an existing user set is not shadowed."""
     server = start_server()
@@ -238,9 +208,7 @@ def test_create_set_rejects_collisions_and_bad_names(
     assert _payload(_call(server, "create_set", {"name": name}))["status"] == "set_exists"
 
 
-def test_edit_reports_a_missing_set(
-    start_server: Any, isolated: _Isolated, package_list: tuple[str, ...]
-) -> None:
+def test_edit_reports_a_missing_set(start_server: Any, package_list: tuple[str, ...]) -> None:
     """add/remove on a name no set carries is ``set_not_found``."""
     server = start_server()
     missing = _unique_name()
@@ -282,10 +250,10 @@ def test_get_set_reports_an_unknown_name(start_server: Any) -> None:
 
 
 def test_get_set_user_set_membership_and_pagination(
-    start_server: Any, isolated: _Isolated, package_list: tuple[str, ...]
+    start_server: Any, package_list: tuple[str, ...]
 ) -> None:
-    """An isolated user set: get_set reports its members sorted, with a
-    correct total, and pages advance through them."""
+    """A user set: get_set reports its members sorted, with a correct total,
+    and pages advance through them."""
     server = start_server()
     name = _unique_name()
     _call(server, "create_set", {"name": name})

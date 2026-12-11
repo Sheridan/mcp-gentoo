@@ -27,7 +27,6 @@ import os
 import re
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +35,11 @@ import pytest
 from conftest import LiveServer
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+
+#: The real user-set directory inside the test container (ADR 0011): the
+#: set-scope tests seed user sets here. The container is disposable, so
+#: seeded residue never outlives a run.
+USERSETS_DIR = Path("/etc/portage/sets")
 
 # --- harness ------------------------------------------------------------------
 
@@ -423,37 +427,14 @@ def test_the_installed_and_orphans_scopes_change_nothing_and_hold_no_lock(
 
 # --- extend-package-search-to-sets tasks 4.1/4.2: the set scope ------------------------
 #
-# The set registry is isolated per test (MCP_GENTOO_PORTAGE_CONFIG_ROOT, the
-# pattern from tests/integration/test_package_sets.py): the server builds the
-# set registry from a tmp config root and user sets are seeded as plain
-# files under <root>/etc/portage/sets — the real /etc/portage/sets is never
-# touched. The tree scan always reads the real tree (portage_read uses
-# config_root="/"), so the seeded members are real curated atoms and the
-# absent member is genuinely absent from every configured tree. The three
-# scanning calls below are the whole set scope's integration cost; the error
-# paths never reach the scan.
-
-
-@dataclass(frozen=True)
-class _Isolated:
-    """An isolated Portage config root: the server's set tools build their
-    registry from — and the tests seed user sets into — this directory,
-    never the real ``/etc/portage/sets``."""
-
-    root: Path
-    usersets: Path
-
-
-@pytest.fixture
-def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Isolated:
-    """Set ``MCP_GENTOO_PORTAGE_CONFIG_ROOT`` to a tmp config root for one
-    test. The server subprocess inherits the variable, so its set registry
-    comes from the tmp root. pytest removes ``tmp_path`` afterwards, so no
-    host state is touched."""
-    root = tmp_path / "portage-root"
-    root.mkdir()
-    monkeypatch.setenv("MCP_GENTOO_PORTAGE_CONFIG_ROOT", str(root))
-    return _Isolated(root=root, usersets=root / "etc" / "portage" / "sets")
+# The set registry is the real one: the container is the isolation boundary
+# (ADR 0011), so user sets are seeded as plain files under the real
+# /etc/portage/sets and the server builds its registry from there. The tree
+# scan always reads the real tree (portage_read uses config_root="/"), so
+# the seeded members are real curated atoms and the absent member is
+# genuinely absent from every configured tree. The three scanning calls
+# below are the whole set scope's integration cost; the error paths never
+# reach the scan.
 
 
 def _unique_name() -> str:
@@ -461,11 +442,11 @@ def _unique_name() -> str:
     return f"mcp-gentoo-test-{uuid.uuid4().hex}"
 
 
-def _seed_set(isolated: _Isolated, name: str, atoms: Sequence[str]) -> str:
-    """Write a user set file — one atom per line — and return the
-    ``@``-prefixed scope that names it."""
-    isolated.usersets.mkdir(parents=True, exist_ok=True)
-    (isolated.usersets / name).write_text("\n".join(atoms) + "\n", encoding="utf-8")
+def _seed_set(name: str, atoms: Sequence[str]) -> str:
+    """Write a user set file — one atom per line — under the real usersets
+    directory and return the ``@``-prefixed scope that names it."""
+    USERSETS_DIR.mkdir(parents=True, exist_ok=True)
+    (USERSETS_DIR / name).write_text("\n".join(atoms) + "\n", encoding="utf-8")
     return f"@{name}"
 
 
@@ -502,7 +483,6 @@ def test_the_set_scope_filters_the_tree_to_the_sets_members(
     start_server: Callable[..., LiveServer],
     tree: tuple[Any, Any, Any],
     package_list: tuple[str, ...],
-    isolated: _Isolated,
 ) -> None:
     """Spec: the set scope is a tree search restricted to the set's resolved
     members — a member matches by atom, an operator-form member matches by
@@ -515,7 +495,7 @@ def test_the_set_scope_filters_the_tree_to_the_sets_members(
     atom_a, atom_b = _two_atom_cases(package_list, portdb)
     absent = _absent_atom(package_list, portdb)
     name = _unique_name()
-    scope = _seed_set(isolated, name, [atom_a, f">={atom_b}-0", absent])
+    scope = _seed_set(name, [atom_a, f">={atom_b}-0", absent])
 
     payload = _payload(_call(server, {"pattern": ".", "scope": scope}))
 
@@ -539,7 +519,6 @@ def test_the_set_scope_matches_a_members_description(
     start_server: Callable[..., LiveServer],
     tree: tuple[Any, Any, Any],
     package_list: tuple[str, ...],
-    isolated: _Isolated,
 ) -> None:
     """Spec: a set scope matches like the tree scope — the DESCRIPTION of
     any version matches → the pair is reported; an absent member whose CP
@@ -549,7 +528,7 @@ def test_the_set_scope_matches_a_members_description(
     atom, word = _description_case(package_list, portdb)
     absent = _absent_atom(package_list, portdb)
     name = _unique_name()
-    scope = _seed_set(isolated, name, [atom, absent])
+    scope = _seed_set(name, [atom, absent])
 
     payload = _payload(_call(server, {"pattern": word, "scope": scope}))
 
@@ -567,7 +546,6 @@ def test_the_set_scope_lists_every_absent_member_when_the_pattern_is_omitted(
     start_server: Callable[..., LiveServer],
     tree: tuple[Any, Any, Any],
     package_list: tuple[str, ...],
-    isolated: _Isolated,
 ) -> None:
     """Spec: an omitted pattern lists the set's members present in the tree
     (paginated, without matching), and ``not_in_tree`` lists every absent
@@ -577,7 +555,7 @@ def test_the_set_scope_lists_every_absent_member_when_the_pattern_is_omitted(
     atom = _atom_case(package_list, portdb)
     absent = _absent_atom(package_list, portdb)
     name = _unique_name()
-    scope = _seed_set(isolated, name, [atom, absent])
+    scope = _seed_set(name, [atom, absent])
 
     payload = _payload(_call(server, {"scope": scope}))
 

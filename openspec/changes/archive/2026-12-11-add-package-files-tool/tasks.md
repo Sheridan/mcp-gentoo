@@ -1,0 +1,31 @@
+# Tasks
+
+## 1. Adapter core: vdb reads, CONTENTS, entry facts
+
+- [x] 1.1 Implement the `CONTENTS` line parser in a new `src/mcp_gentoo/portage_files.py` adapter (kinds `dir|dev|fif|obj|sym`, `sym` targets, legacy `oldsym` lines tolerated; unrecognized lines logged to stderr and skipped), with unit tests in `tests/unit/test_portage_files.py` covering each kind, a symlink target, a malformed line, and the real-format fixtures from the exploration (verify: parser tests pass and malformed input never raises).
+- [x] 1.2 Implement atom validation and installed-CPV resolution through `vardbapi.match` (reusing the existing atom-validator pattern from `portage_read`), returning `invalid_atom` with a reason for rejected atoms and an empty result for no matches, with unit tests against a fake vardb (verify: `dev-libs` bare category → `invalid_atom`; unknown atom → not-installed outcome; `=dev-libs/libev-4.33` → the CPV).
+- [x] 1.3 Implement per-CPV entry assembly: `CONTENTS` entries via `vardb.aux_get`, `lstat` facts (mode via `stat.filemode`, size, owner/group via `pwd`/`grp` with numeric-string fallback), symlink `target` via `readlink`, status `installed`, and `missing` with null facts when `lstat` fails — unit tests on a `tmp_path` filesystem with a fake vdb (verify: a recorded file appears with facts; a deleted one appears `missing`; an unknown-uid file reports its numeric id).
+- [x] 1.4 Append the `CONTENTS` grammar and its `aux_get` serving as a new numbered trap in `docs/portage-api-traps.md` (verify: the trap documents the verified line grammar and the `dblink._contents_re` evidence, numbered after the existing last trap).
+
+## 2. Service-user resolution
+
+- [x] 2.1 Implement the unit scan: `.service` paths from the package's own `CONTENTS`, `User=` values kept when non-root and specifier-free, with unit tests (verify: `User=ollama` is collected, `User=root` is not, non-`.service` units are ignored).
+- [x] 2.2 Implement template-instance resolution behind an injectable spawner following the `repo_sync._spawn` pattern: `systemctl show '<prefix>@*' --property=Id,ActiveState,UnitFileState` as a fixed argv list with timeout; specifier expansion (`%i`, `%n`, `%p`, `%%`); validation of resolved values against `pwd` (name or numeric uid); graceful degradation when the binary is missing, the call fails or times out, or no active/enabled instances exist — unit tests with a replaced spawner covering the `ly@tty11`-style success case, `User=c-%i` expansion, an unknown resolved user, and each failure mode (verify: every failure mode yields an empty contribution and the caller still completes).
+- [x] 2.3 Implement the `acct-user/*` sources (installed CPVs' `DEPEND`/`RDEPEND` scan and the `acct-user/<pkg>` / `acct-user/_<pkg>` convention), the union across matched CPVs, and the `service_user` parameter override — unit tests (verify: a dep-recorded `acct-user/postgres` contributes `postgres`; the parameter replaces automatic resolution entirely).
+- [x] 2.4 Write `docs/adr/0012-systemd-queries-via-readonly-systemctl.md` (new external boundary: no Python binding exists, read-only queries only, injectable spawner, graceful degradation — per foundation decision 13's recording guidance) and append the cgroup per-template slice layout and the vdb `DEPEND`/`RDEPEND` readability as trap entries (verify: ADR 0012 exists, is referenced from design decision 7, and the traps are numbered).
+
+## 3. Runtime detection
+
+- [x] 3.1 Implement runtime-directory discovery with the four roots as injectable constants: name conventions (`/var/{lib,log,cache,spool}/<pkg>`), ownership of top-level root entries by any service user, and the explicit `runtime_paths` parameter (relative path → `invalid_runtime_path` with reason and no scan) — unit tests on `tmp_path` including the polkit-1-style ownership case and a missing convention directory (verify: each source contributes its directory; the relative path rejects without scanning).
+- [x] 3.2 Implement the runtime walk (`followlinks=False`, deduplicated directories, unreadable directories logged and skipped) and classification against the queried CPV's `CONTENTS` (recorded entries keep `installed`; the rest get `runtime`), with progress notification through the existing scan machinery when a progress token is present — unit tests covering nested files and directories, a symlink, and an entry recorded in `CONTENTS` inside a runtime directory (verify: precedence holds and progress fires with a token).
+
+## 4. Tool, response, docs
+
+- [x] 4.1 Implement the `src/mcp_gentoo/package_files.py` tool module: statuses `found` / `not_installed` / `invalid_atom` / `invalid_runtime_path`; flat entry list sorted by `(cpv, path)` with `cpv`, `path`, `type`, `mode`, `size`, `owner`, `group`, `status`, and `target` (symlinks only); pagination `offset`/`limit` (default 512)/`total`; `total_size` over existing non-directory entries of the full list; `runtime_directories` echo; handler docstring as the client-facing description including the cross-package verification guidance — unit tests (verify: 1200-entry case reports `total` 1200 with a 512-entry page; `total_size` excludes directories and missing; the docstring contains the guidance).
+- [x] 4.2 Register the tool in `server.py` following the existing registration pattern — verify: the server test suite shows `list_package_files` among the registered tools and `make check` stays green.
+- [x] 4.3 Write `docs/package-files.md` documenting the response shape (mirroring `docs/package-inspection.md`) and add it to the `mkdocs.yml` nav — verify: `make doc` builds and the documented fields match the task 4.1 response.
+
+## 5. Integration and final checks
+
+- [x] 5.1 Add `tests/integration/test_package_files.py` following the existing integration pattern (e.g. `test_package_inspection.py`): call the tool for a package installed on the host (read-only), assert installed entries match the vdb `CONTENTS` record count, `total_size` is positive, and pagination `total` equals the full entry count — verify: `make test-integration` passes on the target host.
+- [x] 5.2 Run the full gate — verify: `make check` (install, lint, typecheck, test-unit, test-integration, doctor) exits 0.

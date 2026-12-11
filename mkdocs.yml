@@ -12,6 +12,7 @@ nav:
   - Home: index.md
   - Access model: access.md
   - Package inspection: package-inspection.md
+  - Package files: package-files.md
   - Package dependencies: package-dependencies.md
   - Package search: package-search.md
   - USE flags: use-flags.md
@@ -35,6 +36,7 @@ nav:
       - "0009 — the sets write boundary": adr/0009-sets-write-boundary.md
       - "0010 — repository write boundary and sync guard": adr/0010-repository-write-boundary-and-sync-guard.md
       - "0011 — container test isolation": adr/0011-container-test-isolation.md
+      - "0012 — systemd queries via read-only systemctl": adr/0012-systemd-queries-via-readonly-systemctl.md
 
 markdown_extensions:
   - toc:

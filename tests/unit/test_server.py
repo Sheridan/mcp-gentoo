@@ -28,6 +28,7 @@ from mcp.server import MCPServer
 from mcp_gentoo import (
     logging_setup,
     package_dependencies,
+    package_files,
     package_info,
     package_search,
     package_sets,
@@ -129,8 +130,9 @@ def test_build_server_registers_every_tool() -> None:
     """Registration touches no Portage state: a server that exists is a
     server that serves the tools (add-package-info task 2.4,
     add-package-dependencies task 2.2, add-use-flags task 2.2,
-    add-package-search task 2.3, add-package-sets task 3.2,
-    add-portage-environment task 2.2, add-repositories task 7.6)."""
+    add-package-search task 2.3, add-package-files-tool task 4.2,
+    add-package-sets task 3.2, add-portage-environment task 2.2,
+    add-repositories task 7.6)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -138,6 +140,7 @@ def test_build_server_registers_every_tool() -> None:
         *package_dependencies.TOOL_NAMES,
         *use_flags.TOOL_NAMES,
         package_search.TOOL_NAME,
+        package_files.TOOL_NAME,
         *package_sets.TOOL_NAMES,
         portage_environment.TOOL_NAME,
         *repositories.TOOL_NAMES,

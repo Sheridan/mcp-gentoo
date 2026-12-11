@@ -37,6 +37,7 @@ from starlette.types import ASGIApp
 from mcp_gentoo import (
     __version__,
     package_dependencies,
+    package_files,
     package_info,
     package_search,
     package_sets,
@@ -116,9 +117,11 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     The package information tool (``add-package-info``), the five
     dependency tools (``add-package-dependencies``), the four USE-flag
     tools (``add-use-flags``), the package search tool
-    (``add-package-search``), the package-set tools (``add-package-sets``),
-    the environment tool (``add-portage-environment``), and the eight
-    repository tools (``add-repositories``) are registered here, on the same
+    (``add-package-search``), the package files tool
+    (``add-package-files-tool``), the package-set tools
+    (``add-package-sets``), the environment tool
+    (``add-portage-environment``), and the eight repository tools
+    (``add-repositories``) are registered here, on the same
     server that carries the gate: registration touches no Portage state, so a
     server that exists is a server that serves the tools — reads happen
     only when a call arrives.
@@ -148,6 +151,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_dependencies.register(server)
     use_flags.register(server)
     package_search.register(server)
+    package_files.register(server)
     package_sets.register(server)
     portage_environment.register(server)
     repositories.register(server)

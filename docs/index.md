@@ -40,6 +40,8 @@ may touch are curated in `tests/packages_for_tests` (see
   and its accepted risk, and why the transport is HTTP and not stdio.
 - [Package inspection](package-inspection.md) — the `inspect_package` tool:
   arguments, response shape, and what each field means.
+- [Package files](package-files.md) — the `list_package_files` tool:
+  installed records, runtime detection, and what each entry's status means.
 - [Deployment](deployment.md) — what ships under `deployment/`, the two
   configuration locations, the credential, the systemd unit, and the
   reverse-proxy hostname constraint.

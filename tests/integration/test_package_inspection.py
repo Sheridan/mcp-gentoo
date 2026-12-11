@@ -103,7 +103,8 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
 
     The dependency tools (add-package-dependencies task 2.2), the USE-flag
     tools (add-use-flags task 2.2), the package search tool
-    (add-package-search task 2.3), the package-set tools
+    (add-package-search task 2.3), the package files tool
+    (add-package-files-tool task 4.2), the package-set tools
     (add-package-sets task 3.2), the environment tool
     (add-portage-environment task 2.2), and the repository tools
     (add-repositories task 7.6) ride on the same server; the list is
@@ -134,6 +135,7 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "list_use_flags",
         "list_use_expand_flags",
         "search_packages",
+        "list_package_files",
         "list_sets",
         "get_set",
         "create_set",

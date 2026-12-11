@@ -364,6 +364,97 @@ a set outside the whitelist and `getSetAtoms` expands references regardless;
 set files are admin-authored, such a reference is pathological, and this
 entry is the diagnosis path if one ever appears.
 
+## 22. `CONTENTS` is a line-oriented vdb field with a five-kind grammar, and its paths already carry `EPREFIX`
+
+The installed database's file list lives in each entry's `CONTENTS` file.
+Its grammar (verified against `dblink._contents_re` in Portage 3.0.83 and
+against the target host's 2172 `CONTENTS` files — 1,776,320 lines, zero
+unparsed) is five record kinds, not one:
+
+- `dir|dev|fif <path>` — directories, device nodes, FIFOs; the path runs
+  to end of line and may contain spaces.
+- `obj <path> <md5> <mtime>` — regular files; the two trailing fields are
+  fixed, so the path is whatever precedes them (spaces included).
+- `sym <path> -> <target> <mtime>` — symlinks, with the recorded target;
+  an older merge generation wrote a stat tuple instead of the mtime, and
+  the tuple contains spaces, so it must be detected by its parenthesis
+  rather than split on spaces.
+
+`CONTENTS` is a **line-oriented** field: `vardbapi._aux_multi_line_re`
+matches it, and `aux_get` serves it verbatim as one string — the
+`" ".join(split())` normalisation every other vdb field gets does not
+apply. It is absent from the consolidated `metadata` file (trap 19's set
+does not carry it), and a version whose `CONTENTS` file is missing is
+served `""`, not a `KeyError` — injected packages are exactly that case
+(`isInjected` treats a missing `CONTENTS` as an injection marker).
+
+Paths in `CONTENTS` are absolute and already carry `EPREFIX` (the merge
+code comments say so explicitly) — prefixing them again double-prefixes.
+
+**Resolution:** the package-files adapter parses the grammar by hand
+(`parse_contents` in `portage_files.py`) rather than through `dblink`,
+whose constructor drags in settings, scheduler, and merge machinery the
+read path does not need; an unrecognized line is logged to stderr and
+skipped, never fatal. Symlink targets are re-read from disk with
+`readlink` — the record is the package's claim at merge time, the disk is
+the current truth.
+
+## 23. Template unit instances live in per-template cgroup slices, and `User=` templates need instances to resolve
+
+Two systemd facts the package-files service-user resolution leans on,
+both verified on the target host:
+
+- **Template instances are discoverable by instance name.** A unit like
+  `ly@.service` with `User=%i` resolves only against a concrete instance:
+  `systemctl show 'ly@*' --property=Id,ActiveState,UnitFileState` returns
+  `Id=ly@tty11.service` with its states (verified). The cgroup layout
+  backs it but is version-sensitive: current systemd files template
+  instances under per-template slices (`system-ly.slice/ly@tty11.service`,
+  verified), not directly under `system.slice` as older documentation
+  implies — a cgroup scan written against the old layout silently finds
+  nothing.
+- **Not every `User=` is a username.** The host's 237 package-owned
+  `.service` units carry `User=` on 26 of them, including template
+  specifiers (`User=c-%i` on `capsule@.service`) and `User=root` (six
+  units). `User=%i` on `user@.service` resolves to a numeric uid string,
+  not a name.
+
+**Resolution:** resolution goes through the read-only `systemctl show`
+query (ADR 0012) — authoritative across layouts, one call per template
+prefix; only `active` or `enabled` instances contribute; expanded values
+are validated against `passwd` (by name, or as a uid when numeric) and
+discarded when unknown. The cgroup and `*.wants/` alternatives were
+rejected: the first is layout-drift-prone (above), the second sees only
+enabled units and misses running-but-disabled ones.
+
+## 24. The vdb serves `DEPEND`/`RDEPEND` for installed versions, and dependency tokens need atom normalisation
+
+Reading an installed version's dependency records works —
+`vardb.aux_get(cpv, ("DEPEND", "RDEPEND"))` serves both strings for every
+matched CPV — with two wrinkles for the `acct-user` scan of the
+package-files adapter:
+
+- **Absent fields are served `""`, never `KeyError`** — but only for CPVs
+  that exist: `aux_get` raises `KeyError` for an absent CPV (trap 19).
+  The scan reads deps only for CPVs `vardb.match` returned, so the
+  KeyError path is unreachable by construction.
+- **Raw tokens are not `category/package`.** A dependency string carries
+  operators, slots, and USE brackets (`>=acct-user/postgres-1`,
+  `acct-user/x[foo]`); the `portage.dep.Atom` parser normalises each to
+  its bare `cp`. `Atom` also rejects forms the scan never sees (`!`
+  blockers raise `InvalidAtom`), so the parse is exception-guarded and an
+  unparseable token is dropped.
+
+Coverage caveat, measured on the target host: only 27 of 2172 installed
+packages carry an `acct-user/*` dependency, and `dev-db/postgresql`
+carries none — dependency-based user discovery is one source among three,
+never the whole story (design decision 6 of `add-package-files-tool`).
+
+**Resolution:** the adapter scans the matched CPVs' `DEPEND`/`RDEPEND`
+under the same locked phase as `CONTENTS`, extracts `acct-user/*` tokens
+by pattern, and normalises each through the injected `Atom` parser; the
+core stays Portage-free so the unit suite injects a fake.
+
 ## When the traps resurface
 
 A routine `emerge -u sys-apps/portage` can move this API. The typed adapter

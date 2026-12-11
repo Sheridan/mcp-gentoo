@@ -31,9 +31,17 @@ page.
 
 ::: mcp_gentoo.package_search
 
+## mcp_gentoo.package_files
+
+::: mcp_gentoo.package_files
+
 ## mcp_gentoo.portage_read
 
 ::: mcp_gentoo.portage_read
+
+## mcp_gentoo.portage_files
+
+::: mcp_gentoo.portage_files
 
 ## mcp_gentoo.portage_sets
 

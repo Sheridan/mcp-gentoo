@@ -1,0 +1,26 @@
+# mcp-gentoo systemd unit for the QEMU test VM (openspec change
+# add-qemu-testing, design decision 6). The install script copies this to
+# /etc/systemd/system/mcp-gentoo.service in the VM (baked into the golden).
+#
+# Fixed paths (design decision 6): the repository is rsynced to
+# /opt/mcp-gentoo/src, the venv lives at /opt/mcp-gentoo/venv (uv, with
+# --system-site-packages so the system portage is importable — ADR 0001),
+# and the configuration is /opt/mcp-gentoo/config.toml (a copy of the
+# committed deployment/config.example.toml, read as-is per the `make run`
+# convention: loopback 127.0.0.1:1337 + placeholder token).
+#
+# Runs as root: the package-set write tools need root (the Makefile's
+# sudo_run rationale); the container suite runs as root for the same reason.
+[Unit]
+Description=mcp-gentoo MCP server (QEMU test VM)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/mcp-gentoo
+ExecStart=/opt/mcp-gentoo/venv/bin/mcp-gentoo-server --config /opt/mcp-gentoo/config.toml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

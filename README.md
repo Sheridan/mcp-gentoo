@@ -60,8 +60,38 @@ alternative ways to run the same server.
 Scratch files and tool caches live under `trash/` (gitignored); `make clean`
 empties it and removes this project's Docker state — containers, network,
 volumes, images — and never a machine-wide prune. `make clean_all` goes
-further (base stage3 image, builder cache, and `.venv`) and is the one
-documented exception to ".venv stays at the project root".
+further (base stage3 image, builder cache, `.venv`, and the durable QEMU
+state in `.qemu/`, after stopping a running VM) and is the one documented
+exception to ".venv stays at the project root".
+
+## QEMU test environment
+
+Container tests (ADR 0011) share the host kernel. The durable test bed is a
+full QEMU VM running real Gentoo: real kernel, systemd, bootloader, and the
+compound storages (mdraid, btrfs, zfs, lvm) that container tests cannot
+provide. The harness lives in `tests/qemu/` (scripts + `configuration/`) and
+is driven by the Makefile targets below; decisions and verified environment
+constraints: `docs/adr/0014-qemu-test-environment.md`.
+
+| Command | Meaning |
+| --- | --- |
+| `make qemu_test` | full cycle: boot (first boot installs Gentoo), storages, venv, service, `tests/integration` in-VM, report, overlay discarded |
+| `make qemu_create` / `qemu_start` / `qemu_stop` | disk prep, boot, graceful stop |
+| `make qemu_ssh` | interactive shell in the running VM |
+| `make qemu_connect_info` | ssh / mcp / vnc endpoints of the running VM |
+| `make qemu_vnc` | open the VM display (VNC on 127.0.0.1:5901) |
+
+Prerequisites: user in the `kvm` group (the harness hard-fails without KVM —
+no TCG fallback), QEMU ≥ 9, TigerVNC's `vncviewer`. Durable state (golden
+image, pid/lock, SSH keypair) lives in `.qemu/` at the project root — like
+`.venv`, `make clean` preserves it and `make clean_all` stops the VM and
+removes it. Scratch (ISO cache, storage disks, run overlay, logs) lives under
+`trash/qemu/` and is recreated on demand after `make clean`. The first boot
+downloads a pinned minimal install ISO (checksum verified) and installs
+Gentoo into the golden image (binpkg where the official binhost covers a
+package; the kernel is built inside the VM); subsequent boots reuse the
+golden through a disposable overlay, so tests can never corrupt the installed
+system.
 
 ## Configuration and secrets
 

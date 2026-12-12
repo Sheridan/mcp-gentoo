@@ -14,5 +14,6 @@ acting on it; this file deliberately does not restate the rules.
 | MCP SDK | `docs/adr/0005-mcp-sdk-2x.md` |
 | Secrets and configuration | `docs/deployment.md`; documented example: `deployment/config.example.toml` |
 | Scratch and caches | `trash/` (gitignored), emptied by `make clean`; `.venv` stays at the root — design decision 8 in the foundation design |
+| QEMU test environment | `tests/qemu/` harness + `tests/qemu/configuration/`; durable state in `.qemu/` (only `make clean_all` removes it); decisions: `docs/adr/0014-qemu-test-environment.md` |
 | Docs | Markdown, English, `make doc`; ADRs are short, numbered, English, in `docs/adr/` — read existing ones before contradicting, add one for load-bearing decisions |
 | Change process | `openspec/` — proposals, designs, specs, tasks; project context and per-artifact rules in `openspec/config.yaml` |

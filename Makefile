@@ -17,6 +17,10 @@ UV := uv
 # one compose project for the integration suite and the manual server.
 CONTAINER := docker compose --file tests/container/docker-compose.yml
 
+# The QEMU test environment (openspec change add-qemu-testing, ADR 0014):
+# thin wrappers over tests/qemu/*.sh — the Makefile holds no build logic.
+QEMU := tests/qemu
+
 # Persistent container state lives under trash/ (gitignored, wiped by
 # clean). The container targets create the mount sources as the invoking
 # user — the Docker daemon would otherwise create them root-owned, and
@@ -28,7 +32,9 @@ CONTAINER_STATE := trash/container/testing/portage-tree \
 
 .PHONY: install lint format typecheck test test-unit test-integration doc \
         clean clean_all release run sudo_run check doctor \
-        build_image run_image
+        build_image run_image \
+        qemu_create qemu_start qemu_stop qemu_ssh qemu_test \
+        qemu_connect_info qemu_vnc
 
 ## Create the venv (with --system-site-packages), sync dependencies, and run
 ## the environment preflight so a broken environment fails here, not at runtime.
@@ -95,11 +101,14 @@ clean:
 
 ## Owner-only full reset: everything `clean` removes, plus the base
 ## gentoo/stage3 image(s), the daemon-wide BuildKit cache (layers carry no
-## project labels, so they are only safe to sweep here), and the host
-## .venv — a deliberate exception to ".venv stays at the project root".
+## project labels, so they are only safe to sweep here), the host
+## .venv — a deliberate exception to ".venv stays at the project root" —
+## and the durable QEMU test state (.qemu/, after stopping a running VM so
+## qemu never writes into deleted files; openspec change add-qemu-testing).
 ## Pure wipe: `make install` recreates the venv, `make build_image`
 ## re-pulls the base, the next test run re-assembles the tree.
-clean_all: clean
+clean_all: qemu_stop clean
+	rm -rf .qemu
 	@if docker info >/dev/null 2>&1; then \
 		docker images --format '{{.Repository}}:{{.Tag}}' gentoo/stage3 | xargs -r docker rmi \
 			|| echo "make clean_all: warning — some gentoo/stage3 images are still referenced by containers; remove them and re-run"; \
@@ -159,3 +168,31 @@ check: install lint typecheck test-unit test-integration doctor
 ## Preflight: verify this environment can support the project.
 doctor:
 	$(UV) run python tools/check_env.py
+
+## --- QEMU test environment (openspec change add-qemu-testing, ADR 0014) ----
+## Thin wrappers over tests/qemu/*.sh; the Makefile holds no build logic.
+## `make qemu_test` is the full cycle (first boot installs Gentoo into the
+## golden image); `make clean` preserves .qemu/, `make clean_all` removes it.
+
+qemu_create:
+	$(QEMU)/create.sh
+
+qemu_start:
+	$(QEMU)/start.sh
+
+qemu_stop:
+	$(QEMU)/stop.sh
+
+## Interactive shell in the running VM (pass a command via `make qemu_ssh`
+## arguments or use tests/qemu/ssh.sh directly for one-offs).
+qemu_ssh:
+	$(QEMU)/ssh.sh
+
+qemu_test:
+	$(QEMU)/test.sh
+
+qemu_connect_info:
+	$(QEMU)/connect-info.sh
+
+qemu_vnc:
+	$(QEMU)/vnc.sh

@@ -39,6 +39,7 @@ nav:
       - "0011 — container test isolation": adr/0011-container-test-isolation.md
       - "0012 — systemd queries via read-only systemctl": adr/0012-systemd-queries-via-readonly-systemctl.md
       - "0013 — filesystem tools: the unit sandbox is removed": adr/0013-filesystem-sandbox-removal.md
+      - "0014 — QEMU test environment": adr/0014-qemu-test-environment.md
 
 markdown_extensions:
   - toc:

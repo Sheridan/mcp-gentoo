@@ -3,6 +3,13 @@
 # deleted venv would be recreated without --system-site-packages (design 8).
 /.venv/
 
+# --- Durable QEMU test state ------------------------------------------------
+# Golden image, VM pid/lock, harness SSH keypair, install-state markers
+# (openspec change add-qemu-testing, design decision 2). By analogy with
+# .venv: `make clean` preserves it; `make clean_all` stops the VM and
+# removes it.
+/.qemu/
+
 # --- Python bytecode and build artifacts ------------------------------------
 __pycache__/
 *.py[cod]

@@ -1,0 +1,26 @@
+# Minimal world file for the QEMU test VM (openspec change add-qemu-testing,
+# design decision 4). Appended to the stage3 world by the install script
+# (tests/qemu/install.sh). Deliberately small: the desktop profile pulls
+# broad USE flags, so bloat is bounded here.
+#
+# NO `emerge -e @world` — full rebuilds are exercised manually through
+# mcp-gentoo later (user decision).
+#
+# Binhost coverage (task 1.4 spike): everything below except zfs, zfs-kmod,
+# mdadm and genkernel has an official binary; the rest build from source.
+# (zfs-kmod was dropped from world: zfs 2.4 soft-blocks it and its modules
+# are built post-boot on the real kernel — see install.sh step post-zfs.)
+# LVM2 lives in sys-fs/lvm2 in the current tree (sys-block/lvm2 resolves to
+# an empty set — verified against the host's portage).
+app-editors/vim
+dev-vcs/git
+net-misc/openssh
+net-misc/rsync
+net-misc/socat
+sys-boot/grub
+sys-fs/btrfs-progs
+sys-fs/lvm2
+sys-fs/mdadm
+sys-fs/zfs
+sys-kernel/genkernel
+sys-kernel/gentoo-sources

@@ -18,8 +18,8 @@ QEMU := tests/qemu
 
 .PHONY: install lint format typecheck test test-unit doc \
         clean clean_all release run sudo_run check doctor \
-        qemu_create qemu_start qemu_stop qemu_ssh qemu_test qemu_logs \
-        qemu_connect_info qemu_vnc
+        qemu_create qemu_start qemu_stop qemu_ssh qemu_test qemu_serve \
+        qemu_logs qemu_connect_info qemu_vnc
 
 ## Create the venv (with --system-site-packages), sync dependencies, and run
 ## the environment preflight so a broken environment fails here, not at runtime.
@@ -135,6 +135,14 @@ qemu_ssh:
 
 qemu_test:
 	$(QEMU)/test.sh
+
+## Bring the test VM up as a live mcp-gentoo server session: boot (or reuse
+## a running VM), sync the current working tree into it, start
+## mcp-gentoo.service, print the connection parameters, and stream the logs.
+## Ctrl-C stops the session and the VM. The first run without a golden image
+## installs Gentoo first (10-25 min).
+qemu_serve:
+	$(QEMU)/serve.sh
 
 ## Stream the test environment's logs live: the serial console, the
 ## mcp-gentoo service journal (in-VM, needs a running VM), and the pytest

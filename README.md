@@ -57,6 +57,22 @@ overlay, logs) is recreated on demand. `make clean_all` goes further (the
 durable QEMU state in `.qemu/`, after stopping a running VM, and `.venv`)
 and is the one documented exception to ".venv stays at the project root".
 
+## Manual prompt testing
+
+The tier the automated tests cannot provide: an operator pastes prompts from
+[`tests/prompts/`](tests/prompts/README.md) into an LLM chat connected to a
+running server and observes what the model does — whether the tool
+descriptions steer it to the right call, and whether the `status`/`reason`
+responses read clearly in a transcript. Nothing executes mechanically; the
+prompts are paste-ready text, and
+`tests/unit/test_prompt_coverage.py` keeps the prompt set in sync with the
+tool registry in both directions. Three tiers: `global.md` (a tour of every
+tool), `read-only.md` (the read-only surface — no state-changing tool, with
+filesystem operations allowed under `/tmp` only), and `groups/` (one detailed
+file per tool module). The operator guide — target choice, the read-only
+definition, the `/tmp` sandbox convention, and the cleanup policy — is
+[`tests/prompts/README.md`](tests/prompts/README.md).
+
 ## QEMU test environment
 
 The single integration test tier: a full QEMU VM running real Gentoo — real
@@ -68,6 +84,7 @@ constraints: `docs/adr/0014-qemu-test-environment.md`.
 | Command | Meaning |
 | --- | --- |
 | `make qemu_test` | full cycle: boot (first boot installs Gentoo), storages, venv, service, `tests/integration` in-VM, report, overlay discarded |
+| `make qemu_serve` | interactive session: boot (or reuse) the VM, serve the current working tree over MCP, stream logs — Ctrl-C stops the VM (first boot installs Gentoo, 10–25 min) |
 | `make qemu_logs` | stream the environment's logs live: serial console, service journal (in-VM), pytest output of a running cycle — Ctrl-C stops |
 | `make qemu_create` / `qemu_start` / `qemu_stop` | disk prep, boot, graceful stop |
 | `make qemu_ssh` | interactive shell in the running VM |

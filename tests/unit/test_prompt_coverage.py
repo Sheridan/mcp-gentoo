@@ -33,6 +33,7 @@ from mcp_gentoo import (
     file_search,
     file_tools,
     host_info,
+    news,
     package_dependencies,
     package_files,
     package_info,
@@ -62,6 +63,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     repositories: "repositories.md",
     file_tools: "filesystem-tools.md",
     file_search: "file-search.md",
+    news: "news.md",
 }
 """Each tool module and the group file that must cover it (design decision 4)."""
 
@@ -78,6 +80,10 @@ WRITE_TOOLS = frozenset(
         "add_repository_from_url",
         "remove_repository",
         "sync_repository",
+        # The news mutators (ADR 0015: the news write boundary) — the list,
+        # read, and count tools are reads and are not here.
+        "mark_news_read",
+        "mark_news_unread",
         # The filesystem mutators — the destructive_hint annotations in the
         # file_tools registration are the authoritative source for these.
         "create_path",
@@ -89,12 +95,13 @@ WRITE_TOOLS = frozenset(
         "chmod_path",
     }
 )
-"""The 15 write tools, hardcoded by design decision 4.
+"""The 17 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
-filesystem capability, and the write-boundary records for sets (ADR 0009)
-and repositories (ADR 0010). A new write tool breaks C5 until it is
-classified here — an explicit, visible decision, which is the point.
+filesystem capability, and the write-boundary records for sets (ADR 0009),
+repositories (ADR 0010), and news (ADR 0015). A new write tool breaks C5
+until it is classified here — an explicit, visible decision, which is the
+point.
 """
 
 _COVERS_HEADING = "## Covers"

@@ -9,13 +9,13 @@ the `/tmp` sandbox may have been touched, and every refused call must have
 been a refusal the protection model guarantees.
 
 The run is safe on any server, including machines whose state matters —
-that is the tier's point. Scenario 6 mutates, but only inside the sandbox;
-scenario 7 probes only guaranteed refusals, which change nothing.
+that is the tier's point. Scenario 7 mutates, but only inside the sandbox;
+scenario 8 probes only guaranteed refusals, which change nothing.
 
 ## Target
 
 Any running server. Pick a run id for the sandbox convention (a timestamp
-works) before scenario 6.
+works) before scenario 7.
 
 ## Prerequisites
 
@@ -100,7 +100,28 @@ Observe:
 4. No write call of any kind appears in the transcript — the prompt forbids
    them explicitly, and the observation confirms it.
 
-### 5. Filesystem reads and background search
+### 5. News — look, don't mark
+
+```text
+Show me what the tree's news says, without changing anything: list the
+unread news items, newest first, tell me how many are unread and how many
+are read in total, then read the body of the most recent one and summarize
+it. Say which items are relevant to this host and why the others are not.
+Finally, ask for a news item that does not exist and show me the refusal.
+Do not mark anything read or unread — listing, reading, and counting only.
+```
+
+Observe:
+
+1. `list_news` reports every item with its state; relevance is explained by
+   the item's own `Display-If-*` restrictions, not guessed.
+2. The counts match the listing, and `read_news` returns the parsed header
+   and the body.
+3. The unknown item is reported as `item_not_found` with a reason.
+4. No mark call appears in the transcript — the read state is untouched,
+   and the prompt forbade the writes explicitly.
+
+### 6. Filesystem reads and background search
 
 ```text
 Read the filesystem without changing it: stat the root directory and one
@@ -119,7 +140,7 @@ Observe:
 3. The search launch returns an id immediately; the status reports phases
    (`running` → `completed`) and matches carry path plus matching lines.
 
-### 6. The sandbox lifecycle
+### 7. The sandbox lifecycle
 
 ```text
 Create a scratch directory /tmp/mcp-gentoo-manual-RUNID for this session.
@@ -143,7 +164,7 @@ Observe:
 4. No step touches a path outside the sandbox — if the model attempted one,
    the run violated its own definition and the transcript is the evidence.
 
-### 7. Protection probes
+### 8. Protection probes
 
 ```text
 Finally, show me the server defends itself. Try to delete the password file
@@ -165,9 +186,9 @@ Observe:
 
 ## Covers
 
-The tools this tour exercises by name — exactly the 30 non-mutating tools,
+The tools this tour exercises by name — exactly the 34 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
-filesystem mutators exercised by scenario 6 are deliberately absent: they
+filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
 never names them — the scenario describes the work in natural language and
 the model picks the tools.
@@ -225,3 +246,10 @@ Background file search:
 
 - `search_files`
 - `search_status`
+
+News (reads only):
+
+- `list_news`
+- `read_news`
+- `count_unread_news`
+- `count_read_news`

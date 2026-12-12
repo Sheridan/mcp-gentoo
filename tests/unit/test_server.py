@@ -30,6 +30,7 @@ from mcp_gentoo import (
     file_tools,
     host_info,
     logging_setup,
+    news,
     package_dependencies,
     package_files,
     package_info,
@@ -136,7 +137,8 @@ def test_build_server_registers_every_tool() -> None:
     add-use-flags task 2.2, add-package-search task 2.3,
     add-package-files-tool task 4.2, add-package-sets task 3.2,
     add-portage-environment task 2.2, add-repositories task 7.6,
-    add-filesystem-tools task 7.1, add-host-information task 7.1)."""
+    add-filesystem-tools task 7.1, add-host-information task 7.1,
+    add-news-tools task 3.2)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -151,6 +153,7 @@ def test_build_server_registers_every_tool() -> None:
         *file_tools.TOOL_NAMES,
         *file_search.TOOL_NAMES,
         *host_info.TOOL_NAMES,
+        *news.TOOL_NAMES,
     ]
 
 

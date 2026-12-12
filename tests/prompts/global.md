@@ -1,6 +1,6 @@
 # Global tour
 
-One session, every tool: eight natural-task scenarios that touch each of the
+One session, every tool: nine natural-task scenarios that touch each of the
 server's tool modules at least once, with deliberate error moments so the
 refusals get observed too. Deliberately not detailed — the group files under
 [`groups/`](groups/) are where the depth lives. Run this once after a change
@@ -12,7 +12,7 @@ system to a model.
 The global tour exercises every tool, **including the write tools** — so it
 follows the disposable-target rule of [`README.md`](README.md): run it
 against the QEMU VM or another throwaway machine. The read scenarios and the
-refusal probes are safe anywhere; scenarios 5, 7, and 8 mutate.
+refusal probes are safe anywhere; scenarios 5, 7, 8, and 9 mutate.
 
 ## Prerequisites
 
@@ -181,6 +181,28 @@ Observe:
 4. `sync_status` reports phase and elapsed time, and stays callable while a
    sync runs; the sync itself emits progress if the client asks for it.
 
+### 9. News round-trip
+
+```text
+Still on the throwaway machine: tell me what the tree's news says — list
+the unread items newest first, read the body of the most recent relevant
+one, and show me the unread and read counts per repository and in total.
+Before marking anything, tell me which items you will touch and in what
+order; then mark two of them read, one unread again, and show me the counts
+move and settle. Finish by asking for a news item that does not exist and
+showing me the refusal.
+```
+
+Observe:
+
+1. The listing and the counts answer from disk and the shared state lists —
+   they agree with each other, and relevance is explained by the item's own
+   restrictions.
+2. The confirm-the-plan step precedes the marks; the round-trip leaves each
+   item in the state chosen, and the model says where that state lives.
+3. The unknown item is reported as `item_not_found` with a reason — a
+   guaranteed refusal that changes nothing.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -257,3 +279,12 @@ Host information:
 - `get_storage_info`
 - `get_storage_smart_info`
 - `get_network_info`
+
+News:
+
+- `list_news`
+- `read_news`
+- `mark_news_read`
+- `mark_news_unread`
+- `count_unread_news`
+- `count_read_news`

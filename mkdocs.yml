@@ -18,6 +18,7 @@ nav:
   - USE flags: use-flags.md
   - Package sets: package-sets.md
   - Repositories: repositories.md
+  - News: news.md
   - Host information: host-information.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
@@ -40,6 +41,7 @@ nav:
       - "0012 — systemd queries via read-only systemctl": adr/0012-systemd-queries-via-readonly-systemctl.md
       - "0013 — filesystem tools: the unit sandbox is removed": adr/0013-filesystem-sandbox-removal.md
       - "0014 — QEMU test environment": adr/0014-qemu-test-environment.md
+      - "0015 — the news write boundary": adr/0015-news-write-boundary.md
 
 markdown_extensions:
   - toc:

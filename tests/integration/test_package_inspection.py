@@ -108,8 +108,9 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
     (add-package-sets task 3.2), the environment tool
     (add-portage-environment task 2.2), the repository tools
     (add-repositories task 7.6), the filesystem tools plus the
-    background-search tools (add-filesystem-tools task 7.1), and the host
-    information tools (add-host-information task 7.1) ride on the
+    background-search tools (add-filesystem-tools task 7.1), the host
+    information tools (add-host-information task 7.1), and the news tools
+    (add-news-tools task 3.2) ride on the
     same server; the list is pinned so a tool that silently disappears —
     or appears — is caught here.
     """
@@ -171,6 +172,12 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "get_storage_info",
         "get_storage_smart_info",
         "get_network_info",
+        "list_news",
+        "read_news",
+        "mark_news_read",
+        "mark_news_unread",
+        "count_unread_news",
+        "count_read_news",
     }
     schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"

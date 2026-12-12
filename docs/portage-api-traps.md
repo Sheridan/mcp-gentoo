@@ -455,6 +455,76 @@ under the same locked phase as `CONTENTS`, extracts `acct-user/*` tokens
 by pattern, and normalises each through the injected `Atom` parser; the
 core stays Portage-free so the unit suite injects a fake.
 
+## 25. `NewsItem.parse` reports invalid items on stderr, and `isValid()` yields only a boolean
+
+`portage.news.NewsItem.parse` validates an item the way emerge does: the
+`News-Item-Format` must fnmatch `[12].*`, and every `Display-If-*`
+restriction must be well-formed for that format. An invalid item is
+reported through `writemsg_level` — "!!! Invalid news item: …" plus the
+offending lines — which in the daemon lands on stderr (ADR 0002); the
+public `isValid()` returns a bare boolean and never surfaces the detail.
+`parse` also runs `errors="replace"`, so an undecodable byte survives as
+replacement text rather than raising.
+
+**Resolution:** the adapter judges validity with `NewsItem.isValid` —
+Portage's own judgment, the single source — and phrases its own reason
+from the observed header (the `News-Item-Format` value when present, else
+the generic failure), reported per item in the tool output. The stderr
+lines are accepted as Portage's own error reporting: a host carrying an
+invalid item logs one per parse, and no client depends on them.
+
+## 26. `portage.locks.lockfile(wantnewlockfile=1)` locks a sidecar, not the file you pass
+
+With `wantnewlockfile=1`, `lockfile()` creates and locks
+`<dir>/.<basename>.portage_lockfile` (umask 000, unlinked on unlock) — the
+path you pass is only the sidecar's basis. It raises `DirectoryNotFound`
+when the parent directory does not exist. A hand-rolled `os.flock` on the
+state file itself is **not** equivalent: `NewsManager.updateItems` — the
+scan emerge runs to fill `news-<repo>.unread` — takes exactly this sidecar
+lock on the unread file, so only the same mechanism on the same path
+serializes against it.
+
+**Resolution:** the mark writes `ensure_dirs` the state directory first,
+then take `lockfile(unread_path, wantnewlockfile=1)` around the
+read-modify-write of both lists and release it in a `finally` (ADR 0015).
+
+## 27. `NewsItem.isRelevant` wants the `NewsManager`-normalized profile, not a raw path
+
+The `profile` argument of `isRelevant` is the active profile **relative to
+the main repository's `profiles/` directory**: the realpath of the
+settings' `profile_path` with the `<main repo>/profiles/` prefix removed —
+the `NewsManager.__init__` construction. Passing the absolute realpath
+instead never matches a `Display-If-Profile: default/linux/amd64/...`
+restriction, so every such item would silently read as not relevant. And
+when no profile path can be determined, Portage's own `count_unread_news`
+bails out entirely rather than guessing.
+
+**Resolution:** the adapter reproduces the `NewsManager` normalization
+(`portage.util.normalize_path` + `removeprefix`). With no profile
+determined, profile-restricted items are reported not relevant with a
+per-item reason — mirroring the bail-out — while the installed and keyword
+restrictions still evaluate against the host.
+
+## 28. The news state lives outside the repositories, and `.skip` is emerge's evaluated-once record
+
+The read state is not in the repositories: it is
+`<EROOT>/var/lib/gentoo/news/news-<repo>.read|.unread` — `NEWS_LIB_PATH`
+is a relative constant, so the settings' `EROOT` must be joined onto it.
+Beside them sits `news-<repo>.skip`: when `updateItems` adds a relevant
+item to `.unread`, it also records it in `.skip`, so a later scan never
+re-adds it — that is what keeps a marked-read item from coming back. Writing
+`.skip` would therefore change emerge's notification behavior, and the two
+lists are the only safe surface for a writer that is not emerge. GLEP 42
+ownership is part of the contract: root-owned, portage-grouped,
+group-writable (`664` files — what eselect writes and what the host carries;
+Portage's `NewsManager` uses `644` for the files it rewrites, and the flap
+between the two is harmless).
+
+**Resolution:** the adapter reads and writes only the two lists, never
+touches `.skip`, and never calls `NewsManager.updateItems`; its writes carry
+`root:portage` `664` through `apply_secpass_permissions`, created `0775`
+when the state directory is missing (ADR 0015).
+
 ## When the traps resurface
 
 A routine `emerge -u sys-apps/portage` can move this API. The typed adapter

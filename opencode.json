@@ -1,0 +1,14 @@
+{
+  "mcp": {
+    "servers": {
+      "mcp-gentoo-vm": {
+        "type": "remote",
+        "url": "http://127.0.0.1:1338/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer dev-placeholder-not-a-real-token"
+        }
+      }
+    }
+  }
+}

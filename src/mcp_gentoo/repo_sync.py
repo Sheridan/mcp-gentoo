@@ -18,8 +18,11 @@ exits non-zero if any targeted repository failed, but does not report which, so
 each targeted repository carries that code. Parsing emerge's output for exact
 per-repository attribution is deferred (an open question in the design); the
 observable contract — a completed/failed phase and a result per repository — is
-already met. Nothing here imports Portage; sync is an ``emerge`` subprocess per
-ADR 0003.
+already met. Nothing here imports Portage for the sync itself: synchronization
+is an ``emerge`` subprocess per ADR 0003. The one post-success crossing is the
+unread-news snapshot, taken through the sanctioned :mod:`mcp_gentoo.portage_news`
+facade behind the replaceable :func:`_count_news` seam — the same pattern as
+:func:`_spawn` — so the unit suite runs without Portage, emerge, or a network.
 """
 
 from __future__ import annotations
@@ -28,8 +31,15 @@ import logging
 import subprocess
 import threading
 
-from mcp_gentoo import sync_state
-from mcp_gentoo.sync_state import RepoSyncResult, SyncStatus
+from mcp_gentoo import portage_news, sync_state
+from mcp_gentoo.portage_news import NewsCountStatus
+from mcp_gentoo.sync_state import (
+    NewsSnapshot,
+    NewsSnapshotRow,
+    NewsSnapshotStatus,
+    RepoSyncResult,
+    SyncStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +48,9 @@ EMERGE = "emerge"
 
 _THREAD_NAME = "mcp-gentoo-sync"
 """The background thread's name, for logs and diagnostics."""
+
+_UNAVAILABLE_REASON = "the unread-news count could not be taken"
+"""The fallback reason when the facade reports a failure without one."""
 
 
 def _spawn(command: list[str]) -> subprocess.Popen[bytes]:
@@ -48,6 +61,45 @@ def _spawn(command: list[str]) -> subprocess.Popen[bytes]:
     the sync can finish, which is the orphan-detection seam.
     """
     return subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def _count_news() -> NewsSnapshot:
+    """Build the post-success unread-news snapshot; the unit suite replaces this.
+
+    A thin wrapper over :func:`portage_news.count_news` across every configured
+    repository (design decision 4 of ``update-sync-news-status``): ok with
+    ``total_unread > 0`` yields ``unread_news`` with one row per repository
+    that has unread items — mirroring the adapter's omission rule; ok with zero
+    yields ``no_unread_news``. A non-ok facade status, or any exception from
+    the count, yields ``unavailable`` with the reason — logged to stderr (ADR
+    0002), never raised: the sync's own outcome is already recorded, and a
+    failed count must not take the thread down with it.
+    """
+    try:
+        result = portage_news.count_news(None)
+    except Exception as exc:
+        logger.error("unread-news count failed after sync: %s", exc)
+        return NewsSnapshot(
+            status=NewsSnapshotStatus.UNAVAILABLE,
+            reason=f"the unread-news count failed: {exc}",
+        )
+    if result.status is not NewsCountStatus.OK:
+        return NewsSnapshot(
+            status=NewsSnapshotStatus.UNAVAILABLE,
+            reason=result.reason or _UNAVAILABLE_REASON,
+        )
+    rows = tuple(
+        NewsSnapshotRow(repository=entry.repository, unread=entry.unread)
+        for entry in result.counts
+        if entry.unread > 0
+    )
+    if result.total_unread > 0:
+        return NewsSnapshot(
+            status=NewsSnapshotStatus.UNREAD_NEWS,
+            unread_total=result.total_unread,
+            rows=rows,
+        )
+    return NewsSnapshot(status=NewsSnapshotStatus.NO_UNREAD_NEWS)
 
 
 def _derive_results(repositories: tuple[str, ...], returncode: int) -> tuple[RepoSyncResult, ...]:
@@ -67,7 +119,9 @@ def _run_sync(repositories: tuple[str, ...]) -> None:
 
     Runs on the thread :func:`start_sync` spawns. A spawn failure (emerge missing
     or unrunnable) is recorded as a failed sync rather than raised into the void,
-    so ``sync_status`` reports the outcome either way.
+    so ``sync_status`` reports the outcome either way. After a successful
+    outcome the unread-news snapshot is counted and recorded; a failed sync
+    counts nothing — news never rides a failure (design decision 1).
     """
     command = [EMERGE, "--sync", *repositories]
     try:
@@ -84,7 +138,10 @@ def _run_sync(repositories: tuple[str, ...]) -> None:
         ", ".join(repositories) if repositories else "auto-sync repositories",
         process.returncode,
     )
-    sync_state.record_finish(_derive_results(repositories, process.returncode or 0))
+    results = _derive_results(repositories, process.returncode or 0)
+    sync_state.record_finish(results)
+    if all(result.ok for result in results):
+        sync_state.record_news(_count_news())
 
 
 def start_sync(repositories: tuple[str, ...] = ()) -> SyncStatus | None:

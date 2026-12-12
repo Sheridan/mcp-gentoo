@@ -178,8 +178,11 @@ Observe:
    produces a clear error rather than a stale list.
 3. The add/remove round-trip restores `repos.conf` — verify with the read
    tools before declaring done.
-4. `sync_status` reports phase and elapsed time, and stays callable while a
-   sync runs; the sync itself emits progress if the client asks for it.
+4. `sync_status` reports the explicit `status` (`success` after a finished
+   good sync), the phase, and elapsed time, and stays callable while a sync
+   runs; a `success` result also carries the post-sync `news` block — its
+   `unread_news` reason is relayed to the operator, never swallowed; the
+   sync itself emits progress if the client asks for it.
 
 ### 9. News round-trip
 

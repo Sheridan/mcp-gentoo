@@ -83,6 +83,58 @@ class RepoSyncResult:
         return self.returncode == 0
 
 
+class NewsSnapshotStatus(StrEnum):
+    """What the post-sync unread-news snapshot reports.
+
+    ``unread_news`` carries the counts — at least one configured repository
+    holds an unread item; ``no_unread_news`` is the quiet success (nothing
+    unread anywhere); ``unavailable`` means the count could not be taken and
+    the reason explains (tool output hides nothing).
+    """
+
+    UNREAD_NEWS = "unread_news"
+    NO_UNREAD_NEWS = "no_unread_news"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class NewsSnapshotRow:
+    """One repository's unread count inside a :class:`NewsSnapshot`.
+
+    Attributes:
+        repository: The repository name.
+        unread: Its unread news items at sync completion.
+    """
+
+    repository: str
+    unread: int
+
+
+@dataclass(frozen=True, slots=True)
+class NewsSnapshot:
+    """The unread-news state taken once, at sync completion.
+
+    Plain data the runner builds from the news facade and hands to
+    :func:`record_news` — this module stays Portage-free. The snapshot is
+    frozen: later polls report what arrived with the sync, not what the
+    operator has since read through eselect.
+
+    Attributes:
+        status: The outcome of the count.
+        unread_total: The sum of the unread counts, ``0`` when nothing is
+            unread.
+        rows: One :class:`NewsSnapshotRow` per repository with unread items,
+            empty otherwise.
+        reason: The explanation for an ``unavailable`` snapshot; ``None``
+            otherwise.
+    """
+
+    status: NewsSnapshotStatus
+    unread_total: int = 0
+    rows: tuple[NewsSnapshotRow, ...] = ()
+    reason: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class SyncStatus:
     """A snapshot of the tracked synchronization, for ``sync_status``.
@@ -95,6 +147,9 @@ class SyncStatus:
         finished_at: Epoch seconds it ended, or ``None`` while running.
         results: One :class:`RepoSyncResult` per repository, empty while running.
         pid: The sync subprocess's pid once spawned, else ``None``.
+        news: The post-sync unread-news snapshot once recorded, ``None``
+            until :func:`record_news` attaches it (or for a sync that never
+            succeeded).
     """
 
     phase: SyncPhase
@@ -103,6 +158,7 @@ class SyncStatus:
     finished_at: float | None
     results: tuple[RepoSyncResult, ...]
     pid: int | None
+    news: NewsSnapshot | None = None
 
     @property
     def elapsed(self) -> float | None:
@@ -275,3 +331,21 @@ def record_finish(results: tuple[RepoSyncResult, ...]) -> None:
         _status = replace(_status, phase=phase, finished_at=time.time(), results=results)
     _clear_pid_file()
     logger.debug("sync finished: %s (%s result(s))", phase, len(results))
+
+
+def record_news(snapshot: NewsSnapshot) -> None:
+    """Attach the post-sync unread-news *snapshot* to the tracked status.
+
+    The runner counts the news after :func:`record_finish` and hands the
+    result here; this module stays Portage-free, so the snapshot arrives as
+    plain data. A no-op unless the tracked sync completed — news never rides
+    a failed or still-running status — which also makes a stray call from a
+    restarted daemon harmless.
+    """
+    global _status
+    with _lock:
+        if _status.phase is not SyncPhase.COMPLETED:
+            logger.debug("dropped news snapshot: sync phase is %s", _status.phase)
+            return
+        _status = replace(_status, news=snapshot)
+    logger.debug("recorded news snapshot: %s", snapshot.status)

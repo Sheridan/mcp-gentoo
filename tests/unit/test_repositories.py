@@ -42,7 +42,14 @@ from mcp_gentoo.repositories import (
     handle_sync_repository,
     handle_sync_status,
 )
-from mcp_gentoo.sync_state import RepoSyncResult, SyncPhase, SyncStatus
+from mcp_gentoo.sync_state import (
+    NewsSnapshot,
+    NewsSnapshotRow,
+    NewsSnapshotStatus,
+    RepoSyncResult,
+    SyncPhase,
+    SyncStatus,
+)
 
 
 @pytest.fixture
@@ -596,35 +603,103 @@ def test_sync_repository_reports_already_running(monkeypatch: pytest.MonkeyPatch
 
 def test_sync_status_idle(sync_env: None) -> None:
     result = handle_sync_status()
+    assert result["status"] == "idle"
     assert result["phase"] == "idle"
     assert result["running"] is False
     assert result["repositories"] == []
     assert result["results"] == []
+    assert "news" not in result
 
 
 def test_sync_status_running(sync_env: None) -> None:
     assert sync_state.try_begin(("guru",)) is None
     result = handle_sync_status()
+    assert result["status"] == "running"
     assert result["phase"] == "running"
     assert result["running"] is True
     assert result["repositories"] == ["guru"]
+    assert "news" not in result
+
+
+def _completed(result_code: int = 0) -> None:
+    """Drive the tracker to its finished state for the shaping tests."""
+    sync_state.try_begin(("guru",))
+    sync_state.record_finish((RepoSyncResult("guru", result_code),))
 
 
 def test_sync_status_completed_reports_results(sync_env: None) -> None:
-    sync_state.try_begin(("guru",))
-    sync_state.record_finish((RepoSyncResult("guru", 0),))
+    _completed(0)
     result = handle_sync_status()
+    assert result["status"] == "success"
     assert result["phase"] == "completed"
     assert result["running"] is False
     assert result["results"] == [{"repository": "guru", "returncode": 0, "ok": True}]
 
 
 def test_sync_status_failed_reports_results(sync_env: None) -> None:
-    sync_state.try_begin(("guru",))
-    sync_state.record_finish((RepoSyncResult("guru", 1),))
+    _completed(1)
     result = handle_sync_status()
+    assert result["status"] == "failed"
     assert result["phase"] == "failed"
     assert result["results"] == [{"repository": "guru", "returncode": 1, "ok": False}]
+    assert "news" not in result
+
+
+def test_sync_status_completed_without_snapshot_reports_unavailable(sync_env: None) -> None:
+    # The finish→snapshot gap: a successful sync polled before the runner
+    # recorded the snapshot hides nothing — it reports unavailable (design 1).
+    _completed(0)
+    result = handle_sync_status()
+    assert result["status"] == "success"
+    assert result["news"]["status"] == "unavailable"
+    assert result["news"]["reason"]
+
+
+def test_sync_status_reports_unread_news(sync_env: None) -> None:
+    _completed(0)
+    sync_state.record_news(
+        NewsSnapshot(
+            status=NewsSnapshotStatus.UNREAD_NEWS,
+            unread_total=3,
+            rows=(
+                NewsSnapshotRow(repository="gentoo", unread=2),
+                NewsSnapshotRow(repository="guru", unread=1),
+            ),
+        )
+    )
+    news = handle_sync_status()["news"]
+    assert news["status"] == "unread_news"
+    assert news["unread_total"] == 3
+    assert news["by_repository"] == [
+        {"repository": "gentoo", "unread": 2},
+        {"repository": "guru", "unread": 1},
+    ]
+    # The reason is phrased to draw the LLM's attention and name the tools.
+    assert "list_news" in news["reason"]
+    assert "read_news" in news["reason"]
+    assert "mark_news_read" in news["reason"]
+
+
+def test_sync_status_reports_no_unread_news(sync_env: None) -> None:
+    _completed(0)
+    sync_state.record_news(NewsSnapshot(status=NewsSnapshotStatus.NO_UNREAD_NEWS))
+    news = handle_sync_status()["news"]
+    assert news["status"] == "no_unread_news"
+    assert news["unread_total"] == 0
+    assert news["by_repository"] == []
+
+
+def test_sync_status_reports_unavailable_count(sync_env: None) -> None:
+    _completed(0)
+    sync_state.record_news(
+        NewsSnapshot(
+            status=NewsSnapshotStatus.UNAVAILABLE,
+            reason="the unread-news count failed: boom",
+        )
+    )
+    news = handle_sync_status()["news"]
+    assert news["status"] == "unavailable"
+    assert news["reason"] == "the unread-news count failed: boom"
 
 
 # --- registration --------------------------------------------------------------

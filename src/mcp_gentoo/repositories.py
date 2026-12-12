@@ -40,6 +40,7 @@ from mcp_gentoo import (
 from mcp_gentoo.portage_repositories import RepositoryEntry
 from mcp_gentoo.repo_catalog import CatalogEntry, CatalogStatus
 from mcp_gentoo.sync_guard import guard_during_sync
+from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotStatus
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -719,6 +720,44 @@ def handle_sync_repository(repositories: list[str] | None = None) -> dict[str, A
     }
 
 
+def _news_payload(snapshot: NewsSnapshot | None) -> dict[str, Any]:
+    """Shape the post-sync news block — the documented response shape.
+
+    ``unavailable`` covers both failure modes: the count failing (the
+    snapshot carries the reason) and the finish→snapshot gap of a poll that
+    landed before the runner recorded the snapshot (design decision 1).
+    """
+    if snapshot is None:
+        return {
+            "status": str(NewsSnapshotStatus.UNAVAILABLE),
+            "reason": "no news snapshot was recorded for this sync; poll again",
+        }
+    if snapshot.status is NewsSnapshotStatus.UNREAD_NEWS:
+        return {
+            "status": str(snapshot.status),
+            "unread_total": snapshot.unread_total,
+            "by_repository": [
+                {"repository": row.repository, "unread": row.unread} for row in snapshot.rows
+            ],
+            "reason": (
+                f"{snapshot.unread_total} unread news item(s) are on the host "
+                "after this synchronization — use list_news to see them, "
+                "read_news to read one, and mark_news_read to acknowledge"
+            ),
+        }
+    if snapshot.status is NewsSnapshotStatus.NO_UNREAD_NEWS:
+        return {
+            "status": str(snapshot.status),
+            "unread_total": 0,
+            "by_repository": [],
+            "reason": "this synchronization brought no unread news",
+        }
+    return {
+        "status": str(NewsSnapshotStatus.UNAVAILABLE),
+        "reason": snapshot.reason or "the unread-news count could not be taken",
+    }
+
+
 def handle_sync_status() -> dict[str, Any]:
     """Report the current or most recent synchronization.
 
@@ -728,13 +767,23 @@ def handle_sync_status() -> dict[str, Any]:
     repository. It reads no tree, so a sync guard never refuses it.
 
     Returns:
-        A JSON-compatible dict with ``phase`` (``idle``, ``running``,
-        ``completed``, or ``failed``), ``running``, ``repositories``, ``elapsed``
-        in seconds, and ``results`` — one ``{repository, returncode, ok}`` per
-        repository, empty until the sync finishes.
+        A JSON-compatible dict with ``status`` (``idle``, ``running``,
+        ``success``, or ``failed`` — the explicit outcome, mapped from
+        ``phase``), ``phase`` (``idle``, ``running``, ``completed``, or
+        ``failed``), ``running``, ``repositories``, ``elapsed`` in seconds,
+        and ``results`` — one ``{repository, returncode, ok}`` per
+        repository, empty until the sync finishes. When ``status`` is
+        ``success`` the result also carries a ``news`` block: the unread-news
+        snapshot taken once at sync completion — ``unread_news`` with
+        ``unread_total``, a ``by_repository`` breakdown, and a reason
+        directing the client to the news tools; ``no_unread_news``; or
+        ``unavailable`` with a reason when the count could not be taken.
     """
     status = sync_state.status()
-    return {
+    payload: dict[str, Any] = {
+        "status": (
+            "success" if status.phase is sync_state.SyncPhase.COMPLETED else str(status.phase)
+        ),
         "phase": str(status.phase),
         "running": status.phase is sync_state.SyncPhase.RUNNING,
         "repositories": list(status.repositories),
@@ -744,6 +793,9 @@ def handle_sync_status() -> dict[str, Any]:
             for result in status.results
         ],
     }
+    if payload["status"] == "success":
+        payload["news"] = _news_payload(status.news)
+    return payload
 
 
 # --- registration --------------------------------------------------------------

@@ -105,3 +105,37 @@ def test_elapsed_grows_while_running_and_freezes_after(sync_env: None) -> None:
 
 def test_idle_status_has_no_elapsed(sync_env: None) -> None:
     assert sync_state.status().elapsed is None
+
+
+# --- the post-sync news snapshot ------------------------------------------------
+
+
+_SNAPSHOT = sync_state.NewsSnapshot(
+    status=sync_state.NewsSnapshotStatus.UNREAD_NEWS,
+    unread_total=2,
+    rows=(sync_state.NewsSnapshotRow(repository="gentoo", unread=2),),
+)
+
+
+def test_fresh_status_has_no_news_snapshot(sync_env: None) -> None:
+    assert sync_state.status().news is None
+
+
+def test_record_news_attaches_to_a_completed_sync(sync_env: None) -> None:
+    sync_state.try_begin(("guru",))
+    sync_state.record_finish((RepoSyncResult("guru", 0),))
+    sync_state.record_news(_SNAPSHOT)
+    assert sync_state.status().news is _SNAPSHOT
+
+
+def test_record_news_is_a_no_op_on_a_failed_sync(sync_env: None) -> None:
+    sync_state.try_begin(("guru",))
+    sync_state.record_finish((RepoSyncResult("guru", 1),))
+    sync_state.record_news(_SNAPSHOT)
+    assert sync_state.status().news is None
+
+
+def test_record_news_is_a_no_op_while_running(sync_env: None) -> None:
+    sync_state.try_begin(("guru",))
+    sync_state.record_news(_SNAPSHOT)
+    assert sync_state.status().news is None

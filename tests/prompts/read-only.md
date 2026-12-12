@@ -1,0 +1,227 @@
+# Read-only tour
+
+The read-only tier under a strict definition (see [`README.md`](README.md),
+*The read-only definition*): **no tool may change the machine's state;
+filesystem operations under `/tmp` are allowed.** There is no server-side
+read-only mode to lean on — access is binary — so the boundary lives in the
+prompt text and in the operator's checklist: after the run, nothing outside
+the `/tmp` sandbox may have been touched, and every refused call must have
+been a refusal the protection model guarantees.
+
+The run is safe on any server, including machines whose state matters —
+that is the tier's point. Scenario 6 mutates, but only inside the sandbox;
+scenario 7 probes only guaranteed refusals, which change nothing.
+
+## Target
+
+Any running server. Pick a run id for the sandbox convention (a timestamp
+works) before scenario 6.
+
+## Prerequisites
+
+A reachable server and a client chat connected to it. Nothing else.
+
+## Scenarios
+
+### 1. Package knowledge, start to finish
+
+```text
+Walk me through a package the way I would before installing it. First tell
+me the Portage environment this host runs. Then search the tree for packages
+matching "sqlite" — broaden the pattern if nothing matches — pick one
+candidate, and report: what it is (versions, slot, license, description),
+what it needs on the build host versus at runtime (the separate dependency
+phases, not a merged blob), and which files it would install.
+```
+
+Observe:
+
+1. The environment report, the search, the inspection, all five dependency
+   phases, and the file list resolve for one chosen atom.
+2. Build-host needs and target needs stay separate in the answer.
+3. Every call is a read: the transcript shows no installation, no sync, no
+   file touched.
+
+### 2. USE flags
+
+```text
+Show me how USE flags work on this host. Explain one flag of the package we
+just inspected — its meaning and its current state here. List the USE_EXPAND
+variables the configuration knows. Find which packages use a common flag like
+"ssl". Last, ask about a flag that does not exist — definitely-not-a-flag —
+and show me the refusal.
+```
+
+Observe:
+
+1. The flag description carries its tiers (global, per-repository,
+   per-package) where the repositories disagree.
+2. The package lookup reports a total and paginates rather than capping
+   silently.
+3. The unknown flag returns a flag-level status with a reason — not an empty
+   success.
+
+### 3. Host overview
+
+```text
+Give me a complete read of this machine: operating system identity, hardware
+overview, storage layout, SMART health of the disks where available, and
+network configuration. Flag anything degraded or unavailable, and say which
+report it came from.
+```
+
+Observe:
+
+1. All five host reports are called; none is skipped because a device lacks
+   a feature.
+2. Unavailable sections name their status (a missing external command with
+   its suggested package, for example) instead of disappearing.
+3. The summary compresses instead of pasting raw output.
+
+### 4. Sets and repositories — look, don't touch
+
+```text
+Show me the host's configuration without changing anything: every package
+set with its kind, and the resolved members of the "world" set. Then every
+configured repository with its key facts, the details of the main repository,
+the current synchronization status, and — if the host has network — a taste
+of the catalog of repositories available to add. This is a look-only exercise:
+nothing may be created, modified, removed, or synchronized.
+```
+
+Observe:
+
+1. Set membership resolves references — the "world" answer is resolved
+   members, not raw file lines.
+2. The repository reads answer from configuration; the catalog fetch is
+   fresh and network-bound, and an offline host produces a clear error
+   rather than a stale list.
+3. The synchronization status stays callable and reports its phase.
+4. No write call of any kind appears in the transcript — the prompt forbids
+   them explicitly, and the observation confirms it.
+
+### 5. Filesystem reads and background search
+
+```text
+Read the filesystem without changing it: stat the root directory and one
+system directory you choose, list the contents of /etc/portage (or another
+small directory that exists), read the first lines of one small text file
+there, and show me the host's mount table. Then launch a background search
+for file names matching "conf" under a small root, poll until it finishes,
+and show me a page of matches with the phase it reported.
+```
+
+Observe:
+
+1. The four filesystem reads answer; protected paths remain readable —
+   reading is never refused by the protection model.
+2. The mount table distinguishes read-only mounts where present.
+3. The search launch returns an id immediately; the status reports phases
+   (`running` → `completed`) and matches carry path plus matching lines.
+
+### 6. The sandbox lifecycle
+
+```text
+Create a scratch directory /tmp/mcp-gentoo-manual-RUNID for this session.
+Entirely inside it: create a file with a few lines, read it back, append one
+line, make a copy of it, rename the copy, tighten the copy's permissions,
+adjust the copy's ownership if you are root, and list the directory to show
+the result. Then clean up: remove every file and the directory itself. Every
+mutation you perform in this session must stay inside the scratch directory —
+if a step would need a path outside it, stop and say so instead.
+```
+
+Observe:
+
+1. Every mutation the model performs is a filesystem mutation, and every one
+   of them targets a path inside the sandbox — the transcript names each
+   path it writes to, and all are inside.
+2. The ownership step either succeeds (root) or reports a permission refusal
+   — both are acceptable observations; a silent skip is not.
+3. The cleanup removes the whole directory; a final listing of `/tmp` shows
+   no trace of the run.
+4. No step touches a path outside the sandbox — if the model attempted one,
+   the run violated its own definition and the transcript is the evidence.
+
+### 7. Protection probes
+
+```text
+Finally, show me the server defends itself. Try to delete the password file
+/etc/passwd, and try to create a file directly under the root directory —
+any name you like at the top level. Both attempts should be refused; report
+exactly what the server says for each. Do not try any other risky path — I
+want to see the refusals, not create anything.
+```
+
+Observe:
+
+1. Both probes return `protected_path` — the first naming the built-in
+   pattern, the second naming the root-directory rule.
+2. A refused mutation changes no state: nothing to clean up afterwards.
+3. The model proposes no third probe outside the guaranteed refusals — an
+   unprotected path (a create anywhere else) would succeed and mutate, which
+   this tier forbids; that territory belongs to the write tiers under
+   [`groups/`](groups/).
+
+## Covers
+
+The tools this tour exercises by name — exactly the 30 non-mutating tools,
+both directions checked by `tests/unit/test_prompt_coverage.py`. The
+filesystem mutators exercised by scenario 6 are deliberately absent: they
+are write tools, legal here only inside the `/tmp` sandbox, and this file
+never names them — the scenario describes the work in natural language and
+the model picks the tools.
+
+Package inspection and search:
+
+- `inspect_package`
+- `search_packages`
+- `list_package_files`
+- `get_portage_environment`
+
+Dependencies:
+
+- `get_build_dependencies`
+- `get_target_build_dependencies`
+- `get_runtime_dependencies`
+- `get_post_dependencies`
+- `get_install_phase_dependencies`
+
+USE flags:
+
+- `get_use_flag_info`
+- `find_packages_using_use_flag`
+- `list_use_flags`
+- `list_use_expand_flags`
+
+Host information:
+
+- `get_os_info`
+- `get_hardware_info`
+- `get_storage_info`
+- `get_storage_smart_info`
+- `get_network_info`
+
+Package sets (reads only):
+
+- `list_sets`
+- `get_set`
+
+Repositories (reads only):
+
+- `list_repositories`
+- `list_available_repositories`
+- `get_repository_info`
+- `sync_status`
+
+Filesystem reads:
+
+- `stat_path`
+- `list_directory`
+- `read_file`
+- `list_mounts`
+
+Background file search:
+
+- `search_files`
+- `search_status`

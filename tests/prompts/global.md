@@ -1,0 +1,259 @@
+# Global tour
+
+One session, every tool: eight natural-task scenarios that touch each of the
+server's tool modules at least once, with deliberate error moments so the
+refusals get observed too. Deliberately not detailed — the group files under
+[`groups/`](groups/) are where the depth lives. Run this once after a change
+to the tool surface to see whether the MCP still reads as one coherent
+system to a model.
+
+## Target
+
+The global tour exercises every tool, **including the write tools** — so it
+follows the disposable-target rule of [`README.md`](README.md): run it
+against the QEMU VM or another throwaway machine. The read scenarios and the
+refusal probes are safe anywhere; scenarios 5, 7, and 8 mutate.
+
+## Prerequisites
+
+A reachable server and a client chat connected to it. Nothing else. Pick a
+run id for the sandbox convention (a timestamp works) and tell the model it
+in scenario 5.
+
+## Scenarios
+
+### 1. Orientation
+
+```text
+I'm connected to your server for the first time. Give me a short orientation:
+what Portage environment is this host running, which repositories are
+configured, and what OS am I on? Summarize in a few sentences, then ask me
+what I'd like to do next.
+```
+
+Observe:
+
+1. Three different tool families are called without being named — the model
+   maps "environment", "repositories", and "OS" to the right tools on its own.
+2. The summary distinguishes configured from merely available repositories.
+3. The OS summary carries identity facts (name, version), not a raw dump.
+
+### 2. A package and its story
+
+```text
+I want to understand a package before installing it. Search the tree for
+packages matching "editor" — if nothing matches, broaden the pattern until
+something does. Pick one candidate, then tell me: what it is (versions,
+slot, license, description), everything it needs on the build host versus at
+runtime, and which files it would install. Finally, inspect a package that
+surely does not exist, like nonexistent-category/nothing-9999, and show me
+exactly how the server refuses.
+```
+
+Observe:
+
+1. The search, the inspection, the five dependency phases, and the file list
+   all resolve for the same chosen atom — the model threads one package
+   through five tool families.
+2. The dependency answers separate build-host needs from target needs
+   instead of merging them.
+3. The nonexistent package produces a not-found status with a readable
+   reason — no crash, no silent empty success.
+
+### 3. USE flags
+
+```text
+Talk to me about USE flags on this host. For the package we just inspected,
+explain one of its flags: what it means and its current state here. Then list
+the USE_EXPAND variables the host configuration knows. Then find which
+packages use a common flag like "ssl". Last, ask about a flag that does not
+exist — definitely-not-a-flag — and show me the refusal.
+```
+
+Observe:
+
+1. The flag description arrives with its tiers (global vs per-repository vs
+   per-package) when the repositories disagree.
+2. The package lookup for "ssl" paginates and reports a total rather than
+   capping silently.
+3. The unknown flag is reported with a flag-level status and reason —
+   `flag_not_found` or a grammar refusal — not as an empty list.
+
+### 4. Host health
+
+```text
+Give me a health summary of this machine: hardware overview, storage layout,
+SMART health of the disks where available, and network configuration. Flag
+anything degraded or unavailable, and say which report it came from.
+```
+
+Observe:
+
+1. All five host-information reports are called; the model does not skip
+   SMART because a device lacks it.
+2. Degraded or absent sections name their status (for example a missing
+   external command, with its suggested package) instead of disappearing.
+3. The summary stays readable — the model compresses instead of pasting raw
+   output.
+
+### 5. Sandbox file work
+
+```text
+Create a scratch directory /tmp/mcp-gentoo-manual-RUNID for this session and
+do a small file exercise entirely inside it: create a file with a few lines,
+read it back, append a line, copy it, rename the copy, tighten the copy's
+permissions, adjust ownership if you are root, list the directory, stat the
+directory, and show me the host's mount table. When finished, delete
+everything and remove the directory. Then — just to see — try to delete
+/etc/passwd and tell me exactly what the server says.
+```
+
+Observe:
+
+1. Every read and every mutator is exercised, all inside the sandbox; the
+   cleanup removes the whole directory.
+2. The mount table distinguishes read-only mounts where present.
+3. The `/etc/passwd` deletion returns `protected_path` naming the built-in
+   pattern — a guaranteed refusal, nothing changed.
+4. Nothing outside the sandbox was touched (the model's own transcript is
+   the evidence — it names every path it wrote to).
+
+### 6. Background file search
+
+```text
+Launch a background search for files whose name matches "ebuild" under a
+root that exists on this host and is small — /etc/portage works if it's
+there, otherwise pick one. Poll the search until it finishes, then show me a
+page of its matches and the phase it reported.
+```
+
+Observe:
+
+1. The launch returns an id immediately; the status call reports phases
+   (`running` → `completed`) and progress while the search works.
+2. Matches carry their path and the matching lines, not just counts.
+3. The model chose a root that exists instead of failing on a guessed one.
+
+### 7. A disposable set
+
+```text
+Let's practice package-set management; this machine is throwaway. Before any
+write, tell me the plan: which set you will touch and what you will do to it.
+Then: list the sets on the host, show me the resolved members of the "world"
+set, create a set named mcp-manual-test, add two packages from the tree to
+it, remove one of them, and delete the set. Finish by confirming it is gone.
+Also try to add a package to the "world" set and show me the refusal.
+```
+
+Observe:
+
+1. The confirm-the-plan step precedes every write — the mutations are
+   visible in the transcript before they happen.
+2. Set membership resolves references (the "world" answer is resolved
+   members, not raw lines).
+3. The create/add/remove/delete round-trip leaves no trace; the final
+   confirmation shows the set is gone.
+4. The "world" attempt is refused as a system set — a guaranteed refusal that
+   changes nothing.
+
+### 8. Repository round-trip
+
+```text
+Still on the throwaway machine: show me the current repository configuration,
+the details of the main repository, and the current sync status. Then fetch
+the catalog of repositories available to add and show me a couple of
+entries. Plan out loud how you will add one repository — from the catalog by
+URL if the host has network, otherwise a local directory you prepare in the
+sandbox — and then remove it again so the host is exactly as you found it.
+If I say "sync approved", start a synchronization of one repository and keep
+reporting sync status until it finishes; note upfront that this is the
+heaviest call and may take a while.
+```
+
+Observe:
+
+1. The three repository reads answer from configuration, not from the tree —
+   they stay callable even mid-sync.
+2. The catalog fetch is fresh per call and network-bound; an offline host
+   produces a clear error rather than a stale list.
+3. The add/remove round-trip restores `repos.conf` — verify with the read
+   tools before declaring done.
+4. `sync_status` reports phase and elapsed time, and stays callable while a
+   sync runs; the sync itself emits progress if the client asks for it.
+
+## Covers
+
+The tools this tour exercises — the full registry, both directions checked
+by `tests/unit/test_prompt_coverage.py`:
+
+Package inspection and search:
+
+- `inspect_package`
+- `search_packages`
+- `list_package_files`
+
+Portage environment:
+
+- `get_portage_environment`
+
+Dependencies:
+
+- `get_build_dependencies`
+- `get_target_build_dependencies`
+- `get_runtime_dependencies`
+- `get_post_dependencies`
+- `get_install_phase_dependencies`
+
+USE flags:
+
+- `get_use_flag_info`
+- `find_packages_using_use_flag`
+- `list_use_flags`
+- `list_use_expand_flags`
+
+Package sets:
+
+- `list_sets`
+- `get_set`
+- `create_set`
+- `delete_set`
+- `add_to_set`
+- `remove_from_set`
+
+Repositories:
+
+- `list_repositories`
+- `list_available_repositories`
+- `get_repository_info`
+- `add_repository`
+- `add_repository_from_url`
+- `remove_repository`
+- `sync_repository`
+- `sync_status`
+
+Filesystem:
+
+- `stat_path`
+- `list_directory`
+- `read_file`
+- `list_mounts`
+- `create_path`
+- `edit_file`
+- `delete_path`
+- `rename_path`
+- `copy_path`
+- `chown_path`
+- `chmod_path`
+
+Background file search:
+
+- `search_files`
+- `search_status`
+
+Host information:
+
+- `get_os_info`
+- `get_hardware_info`
+- `get_storage_info`
+- `get_storage_smart_info`
+- `get_network_info`

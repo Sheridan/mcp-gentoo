@@ -1,38 +1,23 @@
 # mcp-gentoo — the single entry point for base operations.
 #
-# A thin wrapper over uv, ruff, and docker compose: no build logic lives
-# here, and nothing in this file deploys. The container targets manage this
-# project's Docker state only — its own images, containers, networks, and
-# volumes — and never a machine-wide prune: this machine may host other
-# projects. `clean_all` is the owner-only exception that goes further (base
-# stage3 image, builder cache, host .venv — a deliberate exception to
-# ".venv stays at the root"). Container test strategy: docs/adr/0011.
+# A thin wrapper over uv and ruff: no build logic lives here, and nothing
+# in this file deploys. `clean_all` is the owner-only exception that goes
+# further (host .venv — a deliberate exception to ".venv stays at the
+# root"). Test strategy: `make test` / `make check` run the unit tests on
+# the host; the integration suite runs in the QEMU VM via `make qemu_test`
+# (docs/adr/0014).
 # The venv needs --system-site-packages so the system `portage` is
 # importable (design decision 2); `install` owns that flag so nobody has to
 # remember it.
 
 UV := uv
 
-# The container test environment (tests/container/docker-compose.yml):
-# one compose project for the integration suite and the manual server.
-CONTAINER := docker compose --file tests/container/docker-compose.yml
-
 # The QEMU test environment (openspec change add-qemu-testing, ADR 0014):
 # thin wrappers over tests/qemu/*.sh — the Makefile holds no build logic.
 QEMU := tests/qemu
 
-# Persistent container state lives under trash/ (gitignored, wiped by
-# clean). The container targets create the mount sources as the invoking
-# user — the Docker daemon would otherwise create them root-owned, and
-# `rm -rf trash` cannot recurse into root-owned directories.
-CONTAINER_STATE := trash/container/testing/portage-tree \
-                   trash/container/testing/venv \
-                   trash/container/testing/cache \
-                   trash/container/testing/markers
-
-.PHONY: install lint format typecheck test test-unit test-integration doc \
+.PHONY: install lint format typecheck test test-unit doc \
         clean clean_all release run sudo_run check doctor \
-        build_image run_image \
         qemu_create qemu_start qemu_stop qemu_ssh qemu_test \
         qemu_connect_info qemu_vnc
 
@@ -58,64 +43,38 @@ format:
 typecheck:
 	$(UV) run mypy
 
-## Run the whole test suite: unit tests on the host, integration tests in
-## the container (the container is the isolation boundary — ADR 0011).
-test: test-unit test-integration
+## Run the whole test suite: unit tests on the host. The integration suite
+## needs a real Gentoo system and runs in the QEMU VM — `make qemu_test`
+## (docs/adr/0014).
+test: test-unit
 
 ## Run unit tests only (no Gentoo or Portage required).
 test-unit:
 	$(UV) run pytest tests/unit
 
-## Run integration tests inside the container. The image builds on demand;
-## the cold first run assembles tree, venv, and git inside it (minutes),
-## warm runs take seconds. Exit code 5 means "no tests collected yet"; that
-## is tolerated until the first integration suite lands.
-test-integration:
-	@mkdir -p $(CONTAINER_STATE)
-	HOST_UID=$$(id -u) HOST_GID=$$(id -g) $(CONTAINER) run --rm testing || [ $$? -eq 5 ]
-
 ## Build the documentation site (mkdocs + mkdocstrings).
 doc:
 	$(UV) run mkdocs build --strict
 
-## Empty trash/ — the sanctioned scratch directory, tool caches, and the
-## container's persistent state (tree, venv, uv cache) — and remove this
-## project's Docker state: the compose project's containers, network,
-## volumes, images, and dangling layers. Touches nothing else; in
+## Empty trash/ — the sanctioned scratch directory and the tool caches,
+## including the QEMU environment's scratch (ISO cache, storage disks, run
+## overlay, logs), which is recreated on demand. Touches nothing else; in
 ## particular it never touches deployment/ (the committed example
 ## configuration lives there and must survive every clean — design decision
-## 5 in the mcp-server-base change) and never runs a machine-wide
-## `docker system prune` (other projects live on this machine). With no
-## Docker daemon reachable the container part is skipped with a notice.
-## The next `make test-integration` / `make build_image` re-assembles
-## everything the clean removed.
+## 5 in the mcp-server-base change) and preserves the durable QEMU state in
+## .qemu/ (`make clean_all` is what removes that, after stopping a VM).
 clean:
 	rm -rf trash
 	mkdir -p trash/opencode
-	@if docker info >/dev/null 2>&1; then \
-		$(CONTAINER) down --rmi all --volumes --remove-orphans; \
-		docker image prune -f; \
-	else \
-		echo "make clean: no Docker daemon reachable — skipping container cleanup"; \
-	fi
 
-## Owner-only full reset: everything `clean` removes, plus the base
-## gentoo/stage3 image(s), the daemon-wide BuildKit cache (layers carry no
-## project labels, so they are only safe to sweep here), the host
-## .venv — a deliberate exception to ".venv stays at the project root" —
-## and the durable QEMU test state (.qemu/, after stopping a running VM so
-## qemu never writes into deleted files; openspec change add-qemu-testing).
-## Pure wipe: `make install` recreates the venv, `make build_image`
-## re-pulls the base, the next test run re-assembles the tree.
+## Owner-only full reset: everything `clean` removes, the durable QEMU test
+## state (.qemu/, after stopping a running VM so qemu never writes into
+## deleted files; openspec change add-qemu-testing), and the host .venv — a
+## deliberate exception to ".venv stays at the project root". Pure wipe:
+## `make install` recreates the venv and the next `make qemu_test` re-installs
+## the VM from the minimal ISO.
 clean_all: qemu_stop clean
 	rm -rf .qemu
-	@if docker info >/dev/null 2>&1; then \
-		docker images --format '{{.Repository}}:{{.Tag}}' gentoo/stage3 | xargs -r docker rmi \
-			|| echo "make clean_all: warning — some gentoo/stage3 images are still referenced by containers; remove them and re-run"; \
-		docker builder prune -f; \
-	else \
-		echo "make clean_all: no Docker daemon reachable — skipping Docker cleanup"; \
-	fi
 	rm -rf .venv
 
 ## Placeholder: fails until the release process is defined.
@@ -135,7 +94,7 @@ run:
 ## package-set write tools need: `create_set`/`add_to_set`/`remove_from_set`/
 ## `delete_set` create and edit files under /etc/portage/sets, which a
 ## non-root `run` cannot. The integration suite no longer needs this
-## workaround — it runs as root inside the container (ADR 0011); `sudo_run`
+## workaround — it runs as root inside the test VM (ADR 0014); `sudo_run`
 ## is for running the server as root on the host itself. The venv's entry
 ## point is invoked directly rather than `$(UV) run`: sudo does not carry the
 ## user's PATH (uv is user-installed, outside sudo's secure_path), and
@@ -146,24 +105,10 @@ run:
 sudo_run: install
 	sudo .venv/bin/mcp-gentoo-server --config deployment/config.example.toml
 
-## Build the container test image (tests/container/Dockerfile). Building
-## through compose keeps the image project-scoped — which is what `clean`
-## removes without hardcoded tags.
-build_image:
-	$(CONTAINER) build
-
-## Run the MCP server inside the container in the foreground, logs to the
-## console. Host networking: the server binds loopback only by design (the
-## config loader rejects wildcards), so 127.0.0.1:1337 here IS the host's
-## loopback — it conflicts with a simultaneously running host `run` by
-## design; the two are alternative ways to run the same server. Default
-## committed configuration, placeholder credential.
-run_image:
-	@mkdir -p $(CONTAINER_STATE)
-	HOST_UID=$$(id -u) HOST_GID=$$(id -g) $(CONTAINER) run --rm server
-
-## Run every check: environment, lint, types, tests.
-check: install lint typecheck test-unit test-integration doctor
+## Run every check: environment, lint, types, unit tests. Host-only — the
+## integration suite needs a real Gentoo system and runs in the QEMU VM
+## (`make qemu_test`, ADR 0014).
+check: install lint typecheck test-unit doctor
 
 ## Preflight: verify this environment can support the project.
 doctor:

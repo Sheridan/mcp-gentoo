@@ -1,5 +1,13 @@
 # 0011. Container test isolation
 
+> **Superseded by [ADR 0014](0014-qemu-test-environment.md).** The QEMU VM is
+> the single integration test tier; the container tier described here was
+> removed by the `remove-container-testing` change. The decision record is
+> kept because one part of it still stands: the per-test isolation fixtures
+> were deleted on the argument that the environment is disposable — that
+> argument now rests on the VM's overlay, and it is why the mutation tests
+> still write the real `/etc/portage/sets`.
+
 The integration suite needs real Portage: a real tree, a real VDB, a real
 `/etc/portage`. Run against a host, that forced the tests to grow protection
 machinery — temporary config roots via `MCP_GENTOO_PORTAGE_CONFIG_ROOT`,

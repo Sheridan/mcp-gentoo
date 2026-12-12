@@ -1,18 +1,18 @@
 """Integration tests for the host information tools (add-host-information
 task 8.1).
 
-Everything here runs against the real server subprocess in the testing
-container: the contract is what the container's kernel and configuration
-say, and a mock would only reproduce assumptions. The container is also
-the live testbed for the degradation convention — it provably lacks
-``lspci``, ``lsusb``, ``dmidecode``, and ``smartctl`` (probe-verified at
-change time), so the missing-command statuses and their install suggestions
-are exercised for real, not simulated.
+Everything here runs against the real server subprocess in the test VM
+(ADR 0014): the contract is what the VM's kernel and configuration
+say, and a mock would only reproduce assumptions. The golden image is
+also the live testbed for the degradation convention — it provably lacks
+``lspci``, ``lsusb``, ``dmidecode``, and ``smartctl`` (the absence
+assertions below pass in the VM), so the missing-command statuses and
+their install suggestions are exercised for real, not simulated.
 
-Container semantics are the spec's, not a failure: identity and interface
-fields reflect the container, kernel and module fields reflect the running
-kernel (spec: reports reflect the server's runtime environment). The test
-process shares the container with the server subprocess, so the runtime
+Runtime-environment semantics are the spec's, not a failure: identity and
+interface fields reflect the VM, kernel and module fields reflect the
+running kernel (spec: reports reflect the server's runtime environment).
+The test process shares the VM with the server subprocess, so the runtime
 assertions compare against the test process's own view.
 """
 
@@ -39,7 +39,7 @@ HOST_TOOLS = (
     "get_network_info",
 )
 
-#: The command→package suggestions the container's missing binaries must carry.
+#: The command→package suggestions the VM's missing binaries must carry.
 SUGGESTIONS = {
     "pci": "sys-apps/pciutils",
     "usb": "sys-apps/usbutils",
@@ -93,7 +93,7 @@ def test_os_info_reports_the_runtime_environment(
     start_server: Callable[..., LiveServer],
 ) -> None:
     """Spec: identity fields come from the runtime environment (the
-    container's), kernel fields from the running kernel — a normal success."""
+    VM's), kernel fields from the running kernel — a normal success."""
     server = start(start_server)
     report = call_tool(server, "get_os_info", {})
     assert report["hostname"]["status"] == "ok"
@@ -124,7 +124,7 @@ def test_os_info_reports_the_runtime_environment(
 def test_hardware_info_degrades_the_missing_inventory_commands(
     start_server: Callable[..., LiveServer],
 ) -> None:
-    """The container provably lacks lspci, lsusb, and dmidecode: those
+    """The test VM provably lacks lspci, lsusb, and dmidecode: those
     sections report absence with the install suggestion, while the
     procfs/sysfs sections return real data — no external commands."""
     server = start(start_server)
@@ -153,7 +153,7 @@ def test_storage_info_reports_devices_and_mounts(
     report = call_tool(server, "get_storage_info", {})
     devices = report["block_devices"]
     assert devices["status"] == "ok"
-    assert devices["value"], "the container shares the host sysfs block tree"
+    assert devices["value"], "the test VM's sysfs exposes real block devices"
     for device in devices["value"]:
         assert {"name", "model", "capacity_bytes", "partitions"} <= set(device)
     mounts = report["mounts"]
@@ -172,13 +172,13 @@ def test_storage_info_reports_devices_and_mounts(
 def test_smart_info_reports_absence_per_device_and_rejects_unknown_devices(
     start_server: Callable[..., LiveServer],
 ) -> None:
-    """The container lacks smartctl: every eligible device degrades to the
+    """The test VM lacks smartctl: every eligible device degrades to the
     absent status with the suggestion; an unknown ``device`` is rejected
     without querying anything."""
     server = start(start_server)
     report = call_tool(server, "get_storage_smart_info", {})
     devices = report["devices"]
-    assert devices, "the shared sysfs exposes the host's disks"
+    assert devices, "the test VM's sysfs exposes real disks"
     for entry in devices:
         assert entry["device"].startswith("/dev/"), entry
         assert entry["status"] == "command_absent", entry

@@ -2,15 +2,16 @@
 4.2).
 
 Everything here runs against the real server subprocess and the real Portage
-registry: the tools' contract is what the container's set configuration
+registry: the tools' contract is what the VM's set configuration
 says, and a mock would only reproduce assumptions. ``portage`` is imported
 lazily inside tests where a tree handle is needed, so a machine without it
 can still collect the base server suite in this directory.
 
-The read-side tests (1.4) run against the real container registry. The
-mutation tests (4.2) write the real ``/etc/portage/sets``: the container is
-the isolation boundary (ADR 0011), it runs as root, and it is disposable —
-if its state ever gets corrupted, the container is recreated. Set names are
+The read-side tests (1.4) run against the real VM registry. The
+mutation tests (4.2) write the real ``/etc/portage/sets``: the VM is
+the isolation boundary (ADR 0014), it runs as root, and its overlay is
+disposable — every cycle boots a fresh overlay over the immutable golden
+image, so corrupted state is discarded with it. Set names are
 uuid-unique, so tests never collide with each other or with anything
 pre-existing, and residue never outlives a run.
 """

@@ -102,9 +102,11 @@ reported per device (query-conventions).
 The tools report the state visible to the **server process**: identity and
 configuration fields come from its runtime environment — a container's —
 while kernel and module fields come from the running kernel. Reporting
-container-visible state is a normal successful result, never an error:
-the container test environment of
-[ADR 0011](adr/0011-container-test-isolation.md) exercises exactly this.
+runtime-visible state is a normal successful result, never an error: the
+QEMU VM test environment of
+[ADR 0014](adr/0014-qemu-test-environment.md) exercises exactly this for a
+real runtime, and the unit tests cover the degraded paths a minimal
+container shows.
 
 ## Scope limits
 

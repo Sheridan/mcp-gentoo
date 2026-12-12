@@ -3,8 +3,9 @@
 The container suite (ADR 0011) shares the host kernel: it cannot exercise a
 real kernel, systemd, bootloader, or the compound storage stacks (mdraid,
 btrfs, zfs, lvm) that production Gentoo machines have. The decision: a full
-QEMU VM is the durable test bed; the container tier is removed in a follow-up
-change once this environment is proven.
+QEMU VM is the durable test bed. The container tier has since been removed
+(change `remove-container-testing`, ADR 0011 superseded), leaving the VM as
+the single integration tier.
 
 **The installed system is a single immutable golden image; every run uses a
 disposable overlay.** `.qemu/golden.qcow2` is created by the first-boot
@@ -56,7 +57,8 @@ rejects wildcard binds, so a socat bridge inside the VM (0.0.0.0:1339 →
 127.0.0.1:1337) plus the hostfwd tunnel exposes the service without loosening
 the server. `make qemu_connect_info` prints the endpoints.
 
-Consequences: `make test-integration` (container) and `make qemu_test` (VM)
-are alternative tiers until the follow-up change removes the container tier;
-unit tests stay host-only and Portage-free; the VM runs the existing
-integration suite unmodified (it is container-agnostic — verified).
+Consequences: `make qemu_test` is the single integration tier — `make test`
+and `make check` run the unit tests only, on the host; unit tests stay
+host-only and Portage-free; the VM runs the existing integration suite
+unmodified (it is environment-agnostic — verified: it passed in the VM
+before the container tier was removed).

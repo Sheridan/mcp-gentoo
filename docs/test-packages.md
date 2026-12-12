@@ -11,7 +11,7 @@ bodies where it would be invisible (design decision 5 of the
 ## The safety property an entry must satisfy
 
 **Building or removing an entry must not be able to affect critical parts of
-the operating system the suite runs on — the test container (ADR 0011).** An
+the operating system the suite runs on — the test VM (ADR 0014).** An
 entry is curated only when all of the following hold:
 
 - **It exists in the tree.** `portdb.cp_list(atom)` is non-empty; the
@@ -27,8 +27,8 @@ entry is curated only when all of the following hold:
 Leaf utilities are the natural candidates: small, no critical runtimes,
 buildable in seconds. The current entries (`app-editors/mg`,
 `app-text/html2text`, `net-misc/ipcalc-ng`) were checked against all three
-properties inside the test container (the suite's environment — ADR 0011);
-re-check them when the base image is bumped.
+properties inside the test VM (the suite's environment — ADR 0014);
+re-check them when the golden image is recreated.
 
 ## How the list is consumed
 
@@ -46,7 +46,7 @@ re-check them when the base image is bumped.
 destructive operation, the removal set is checked against the list, and a set
 that is not a subset of it aborts the run (`UnsafeRemovalError`, naming every
 offender). Curation is a human act and humans err — the guard converts a bad
-entry from "the test suite removed a package the container's system depends
+entry from "the test suite removed a package the VM's system depends
 on" into "the test suite refused to run" (design decision 6).
 
 The `add-package-info` change ships no destructive operation — inspection is
@@ -56,9 +56,9 @@ it instead of building its own.
 ## Curating a new entry
 
 Add the atom to the file, one per line, and verify the three safety
-properties above inside the test container — a throwaway
-`docker compose run --rm testing` probe is the natural instrument: the tree,
-the world file (`/var/lib/portage/world`), and the installed database
-(`/var/db/pkg`) it reads are the container's, never the host's. The list is
-reviewed code: an entry is a grant that the test suite may build or remove
-that package inside the container.
+properties above inside the test VM — a probe in the running VM (`make
+qemu_start`, then one-off commands through `tests/qemu/ssh.sh`) is the
+natural instrument: the tree, the world file (`/var/lib/portage/world`), and
+the installed database (`/var/db/pkg`) it reads are the guest's, never the
+host's. The list is reviewed code: an entry is a grant that the test suite
+may build or remove that package inside the test VM.

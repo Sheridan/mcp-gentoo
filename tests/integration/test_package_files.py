@@ -10,7 +10,7 @@ rather than pinning absolute values.
 
 The subject package is chosen at run time: the installed CPV with the
 fewest ``CONTENTS`` lines (sorted tie-break) — small, fast, and present in
-whatever the container's vdb happens to carry. The runtime half needs no
+whatever the VM's vdb happens to carry. The runtime half needs no
 privileged setup: the explicit ``runtime_paths`` parameter points at a
 ``tmp_path`` directory the test fills, which is exactly the spec's
 runtime-entry scenario.
@@ -248,7 +248,7 @@ def test_runtime_entries_from_an_explicit_runtime_path(
 def test_an_uninstalled_atom_is_reported_not_installed(
     start_server: Callable[..., LiveServer], package_list: tuple[str, ...]
 ) -> None:
-    """A curated tree package is not installed in the test container: the
+    """A curated tree package is not installed in the test VM: the
     tool says ``not_installed`` rather than pretending to an empty list
     (spec: the atom with no installed versions)."""
     server = start_server()

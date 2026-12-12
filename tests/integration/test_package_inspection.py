@@ -353,7 +353,7 @@ def test_installation_facts_agree_with_the_installed_record(
 ) -> None:
     """Spec: the installation facts come from the installed database's
     record of the installation. The suite installs nothing, so the
-    installed version is discovered from the container's own vdb — the
+    installed version is discovered from the VM's own vdb — the
     first installed package the tree carries — and every fact is compared
     against the test process's direct read of the same record."""
     from datetime import UTC, datetime
@@ -370,7 +370,7 @@ def test_installation_facts_agree_with_the_installed_record(
         if portdb.cp_list(f"{cat}/{pkg}"):
             target, target_cp = cpv, f"{cat}/{pkg}"
             break
-    assert target is not None, "the container carries no installed package the tree has"
+    assert target is not None, "the test VM carries no installed package the tree has"
 
     payload = call_tool(server, {"package": target_cp})
     assert payload["status"] == "found"

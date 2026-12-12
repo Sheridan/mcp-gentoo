@@ -29,48 +29,40 @@ mode into a clear, actionable error instead of a confusing runtime crash.
 ## Development
 
 All base operations go through the `Makefile` — the single entry point, a thin
-wrapper over `uv`, `ruff`, and `docker compose` with no build logic of its own:
+wrapper over `uv` and `ruff` with no build logic of its own:
 
 | Command | What it does |
 |---|---|
 | `make install` | venv with `--system-site-packages` + dependencies + preflight |
 | `make lint` / `make format` | ruff check / reformat + autofix |
 | `make typecheck` | mypy (strict) |
-| `make test` | unit tests (host) + integration tests (container) |
+| `make test` | unit tests on the host — the integration suite runs in the QEMU VM (`make qemu_test`) |
 | `make test-unit` | unit tests on the host — no Gentoo or Portage needed |
-| `make test-integration` | integration tests inside the container (image builds on demand) |
-| `make build_image` | build the container test image (`tests/container/`) |
-| `make run_image` | run the MCP server in the container: foreground, logs to console |
-| `make check` | everything above, including `make doctor` |
+| `make check` | everything above, including `make doctor` (host-only) |
 | `make doc` | build the documentation site (mkdocs) |
-| `make clean` | empty `trash/` + remove this project's Docker state |
-| `make clean_all` | owner-only full reset: clean + base image + builder cache + `.venv` |
+| `make clean` | empty `trash/` (scratch and tool caches) |
+| `make clean_all` | owner-only full reset: clean + `.qemu/` + `.venv` |
 | `make doctor` | verify this environment can support the project |
 
 Unit tests do not require Gentoo or Portage; integration tests do — they run
-inside a `gentoo/stage3` container (see
-`docs/adr/0011-container-test-isolation.md`), so **Docker with a running
-daemon is a prerequisite for `make test-integration` and `make test`**. The
-first container run assembles its Portage tree, venv, and git (minutes cold,
-seconds warm); that persistent state lives under `trash/container/testing/`.
-`make run` (host) and `make run_image` (container) both bind
-`127.0.0.1:1337` — running both at once conflicts by design; they are
-alternative ways to run the same server.
+inside a QEMU VM against a real Gentoo system (see
+`docs/adr/0014-qemu-test-environment.md`), so `make test` and `make check`
+are **host-only** and the integration suite runs exclusively through
+`make qemu_test` (section below). That cycle needs KVM and the durable state
+in `.qemu/`.
 
 Scratch files and tool caches live under `trash/` (gitignored); `make clean`
-empties it and removes this project's Docker state — containers, network,
-volumes, images — and never a machine-wide prune. `make clean_all` goes
-further (base stage3 image, builder cache, `.venv`, and the durable QEMU
-state in `.qemu/`, after stopping a running VM) and is the one documented
-exception to ".venv stays at the project root".
+empties it — the QEMU environment's scratch (ISO cache, storage disks, run
+overlay, logs) is recreated on demand. `make clean_all` goes further (the
+durable QEMU state in `.qemu/`, after stopping a running VM, and `.venv`)
+and is the one documented exception to ".venv stays at the project root".
 
 ## QEMU test environment
 
-Container tests (ADR 0011) share the host kernel. The durable test bed is a
-full QEMU VM running real Gentoo: real kernel, systemd, bootloader, and the
-compound storages (mdraid, btrfs, zfs, lvm) that container tests cannot
-provide. The harness lives in `tests/qemu/` (scripts + `configuration/`) and
-is driven by the Makefile targets below; decisions and verified environment
+The single integration test tier: a full QEMU VM running real Gentoo — real
+kernel, systemd, bootloader, and the compound storages (mdraid, btrfs, zfs,
+lvm). The harness lives in `tests/qemu/` (scripts + `configuration/`) and is
+driven by the Makefile targets below; decisions and verified environment
 constraints: `docs/adr/0014-qemu-test-environment.md`.
 
 | Command | Meaning |

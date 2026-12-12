@@ -36,8 +36,8 @@ from conftest import LiveServer
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-#: The real user-set directory inside the test container (ADR 0011): the
-#: set-scope tests seed user sets here. The container is disposable, so
+#: The real user-set directory inside the test VM (ADR 0014): the
+#: set-scope tests seed user sets here. The VM's overlay is disposable, so
 #: seeded residue never outlives a run.
 USERSETS_DIR = Path("/etc/portage/sets")
 
@@ -427,8 +427,8 @@ def test_the_installed_and_orphans_scopes_change_nothing_and_hold_no_lock(
 
 # --- extend-package-search-to-sets tasks 4.1/4.2: the set scope ------------------------
 #
-# The set registry is the real one: the container is the isolation boundary
-# (ADR 0011), so user sets are seeded as plain files under the real
+# The set registry is the real one: the VM is the isolation boundary
+# (ADR 0014), so user sets are seeded as plain files under the real
 # /etc/portage/sets and the server builds its registry from there. The tree
 # scan always reads the real tree (portage_read uses config_root="/"), so
 # the seeded members are real curated atoms and the absent member is

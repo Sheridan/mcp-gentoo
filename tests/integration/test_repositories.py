@@ -1,10 +1,10 @@
 """Integration tests for the repository tools (add-repositories task 9.1).
 
 Everything here runs against the real server subprocess and the real Portage
-configuration inside the container: the container is the isolation boundary
-(ADR 0011), runs as root, and is disposable, so the add/remove tests write the
-real ``/etc/portage/repos.conf`` and create/remove real trees. The container
-ships the gentoo tree (webrsync'd) and git, and reaches ``api.gentoo.org`` and
+configuration inside the test VM: the VM is the isolation boundary
+(ADR 0014), runs as root, and is disposable, so the add/remove tests write the
+real ``/etc/portage/repos.conf`` and create/remove real trees. The golden
+image ships the gentoo tree and git, and the VM reaches ``api.gentoo.org`` and
 ``github.com``, so the catalog, probe, and sync paths are exercised for real.
 
 Repository names added by a test are uuid-unique and removed in teardown, so
@@ -27,7 +27,7 @@ from conftest import LiveServer
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-#: The container's main repository (global repos.conf: main-repo = gentoo).
+#: The VM's main repository (global repos.conf: main-repo = gentoo).
 MAIN_REPO = "gentoo"
 
 #: Cap on how long the real-sync test waits for ``emerge --sync`` to finish.
@@ -69,12 +69,12 @@ def _unique_name() -> str:
 
 
 def test_list_repositories_reports_the_main_repo(start_server: Any) -> None:
-    """``list_repositories`` lists the container's configured repositories,
+    """``list_repositories`` lists the VM's configured repositories,
     sorted, with the main repository flagged and its config facts present."""
     server = start_server()
     payload = _payload(_call(server, "list_repositories", {}))
     repos = payload["repositories"]
-    assert repos, "the container carries at least the gentoo repository"
+    assert repos, "the test VM carries at least the gentoo repository"
 
     names = [entry["name"] for entry in repos]
     assert names == sorted(names), "entries are sorted by name"
@@ -256,7 +256,7 @@ def test_sync_repository_runs_a_real_sync_and_guards_tree_reads(start_server: An
 
     **Network-dependent by design.** ``emerge --sync`` of a large tree can fail
     transiently on a mirror or network blip, and this test asserts a completed
-    sync strictly (no retry), so ``make test-integration`` can occasionally go
+    sync strictly (no retry), so ``make qemu_test`` can occasionally go
     red with no code cause. That prod-fidelity — the real rsync path, exactly as
     production runs it — was chosen deliberately: completeness over a guaranteed
     green suite. A failure here is worth re-running before suspecting the code.

@@ -68,6 +68,7 @@ constraints: `docs/adr/0014-qemu-test-environment.md`.
 | Command | Meaning |
 | --- | --- |
 | `make qemu_test` | full cycle: boot (first boot installs Gentoo), storages, venv, service, `tests/integration` in-VM, report, overlay discarded |
+| `make qemu_logs` | stream the environment's logs live: serial console, service journal (in-VM), pytest output of a running cycle — Ctrl-C stops |
 | `make qemu_create` / `qemu_start` / `qemu_stop` | disk prep, boot, graceful stop |
 | `make qemu_ssh` | interactive shell in the running VM |
 | `make qemu_connect_info` | ssh / mcp / vnc endpoints of the running VM |

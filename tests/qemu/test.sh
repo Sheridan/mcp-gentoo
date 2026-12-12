@@ -119,9 +119,11 @@ ext_code="$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer dev
 echo "health (host via hostfwd ${QEMU_MCP_PORT:-1338}): HTTP ${ext_code}" | tee "$report/external.log"
 
 # ------------------------------------------------------------- pytest in VM
+# The remote command tees to a live log inside the VM (`make qemu_logs`
+# tails it) under pipefail, so pytest's exit status survives the pipeline.
 log "running tests/integration inside the VM"
 set +e
-ssh_retry 2 "$VM_GUARD; cd /opt/mcp-gentoo/src && /opt/mcp-gentoo/venv/bin/python -m pytest tests/integration -o cache_dir=/tmp/mcp-gentoo-pytest-cache" |
+ssh_retry 2 "$VM_GUARD; set -o pipefail; cd /opt/mcp-gentoo/src && /opt/mcp-gentoo/venv/bin/python -m pytest tests/integration -o cache_dir=/tmp/mcp-gentoo-pytest-cache 2>&1 | tee /tmp/mcp-gentoo-pytest-live.log" |
     tee "$report/pytest.log"
 rc=${PIPESTATUS[0]}
 set -e

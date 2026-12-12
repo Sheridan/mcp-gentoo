@@ -18,7 +18,7 @@ QEMU := tests/qemu
 
 .PHONY: install lint format typecheck test test-unit doc \
         clean clean_all release run sudo_run check doctor \
-        qemu_create qemu_start qemu_stop qemu_ssh qemu_test \
+        qemu_create qemu_start qemu_stop qemu_ssh qemu_test qemu_logs \
         qemu_connect_info qemu_vnc
 
 ## Create the venv (with --system-site-packages), sync dependencies, and run
@@ -135,6 +135,13 @@ qemu_ssh:
 
 qemu_test:
 	$(QEMU)/test.sh
+
+## Stream the test environment's logs live: the serial console, the
+## mcp-gentoo service journal (in-VM, needs a running VM), and the pytest
+## output of a running cycle. Unavailable sources are reported and skipped;
+## Ctrl-C stops everything.
+qemu_logs:
+	$(QEMU)/logs.sh
 
 qemu_connect_info:
 	$(QEMU)/connect-info.sh

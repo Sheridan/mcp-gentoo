@@ -204,9 +204,26 @@ Observe:
 3. No activation call appears in the transcript — the toolchain state is
    untouched, and the prompt forbade the write explicitly.
 
+### 10. Keyword overview — look, don't accept
+
+```text
+Give me a read-only overview of the keyword configuration on this machine:
+list every record in package.accept_keywords with the tokens it carries,
+then narrow the listing to one category and to one package. This is a
+look-only exercise — do not accept or withdraw any keyword.
+```
+
+Observe:
+
+1. `list_configured_keywords` reports the records as written, with their
+   tokens; the category and exact-atom filters narrow correctly.
+2. No `add_keywords` or `remove_keywords` call appears in the transcript —
+   the configuration is untouched, and the prompt forbade the writes
+   explicitly.
+
 ## Covers
 
-The tools this tour exercises by name — exactly the 35 non-mutating tools,
+The tools this tour exercises by name — exactly the 36 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -247,6 +264,10 @@ Package sets (reads only):
 
 - `list_sets`
 - `get_set`
+
+Package keywords (reads only):
+
+- `list_configured_keywords`
 
 Repositories (reads only):
 

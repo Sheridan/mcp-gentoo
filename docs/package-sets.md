@@ -245,6 +245,9 @@ when it is set, and from `/` otherwise — the daemon's default, so production
 behaviour is unchanged. The variable is a **test seam**: the integration
 suite points it at a temporary directory so mutation tests exercise the real
 registry and the real file-edit path without touching the host's
-`/etc/portage/sets`. Only the set adapter honors it; the read tools
-([package inspection](package-inspection.md), [search](package-search.md),
-[USE flags](use-flags.md)) always use `/`. Do not set it in production.
+`/etc/portage/sets`. The keyword-configuration and repository adapters honor
+it too, and the keyword fields of [package inspection](package-inspection.md)
+derive their settings snapshot from it (see
+[package keywords](package-keywords.md)); the remaining read tools
+([search](package-search.md), [USE flags](use-flags.md)) always use `/`. Do
+not set it in production.

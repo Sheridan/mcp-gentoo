@@ -43,6 +43,7 @@ from mcp_gentoo import (
     package_dependencies,
     package_files,
     package_info,
+    package_keywords,
     package_search,
     package_sets,
     portage_environment,
@@ -124,7 +125,8 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     tools (``add-use-flags``), the package search tool
     (``add-package-search``), the package files tool
     (``add-package-files-tool``), the package-set tools
-    (``add-package-sets``), the environment tool
+    (``add-package-sets``), the three keyword-configuration tools
+    (``add-package-keywords``), the environment tool
     (``add-portage-environment``), the eight repository tools
     (``add-repositories``), the eleven filesystem tools, the two
     background-search tools (``add-filesystem-tools``), the five host
@@ -162,6 +164,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_search.register(server)
     package_files.register(server)
     package_sets.register(server)
+    package_keywords.register(server)
     portage_environment.register(server)
     repositories.register(server)
     file_tools.register(server)

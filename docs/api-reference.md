@@ -55,6 +55,14 @@ page.
 
 ::: mcp_gentoo.package_sets
 
+## mcp_gentoo.portage_keywords
+
+::: mcp_gentoo.portage_keywords
+
+## mcp_gentoo.package_keywords
+
+::: mcp_gentoo.package_keywords
+
 ## mcp_gentoo.host_info
 
 ::: mcp_gentoo.host_info

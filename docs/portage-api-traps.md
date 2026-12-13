@@ -9,8 +9,9 @@ do not import. Four traps cost the original spike its time, two more were
 verified while building the dependency core, one more surfaced under
 concurrent load, five more while building the USE-flag core, four more while
 building the package-set adapter, two more while building the environment
-read, and three more while extending the package inspection (installation
-records and set resolution); they are recorded here so implementation and
+read, three more while extending the package inspection (installation
+records and set resolution), and six more while building the
+keyword-configuration adapter; they are recorded here so implementation and
 future maintenance do not rediscover them. Each is also marked at its call
 site inside the adapter.
 
@@ -524,6 +525,116 @@ between the two is harmless).
 touches `.skip`, and never calls `NewsManager.updateItems`; its writes carry
 `root:portage` `664` through `apply_secpass_permissions`, created `0775`
 when the state directory is missing (ADR 0015).
+
+## 29. The keyword-config loader accepts a narrower atom grammar than the dep layer, and a bare CPV is not an atom
+
+`grabdict_package` parses the first field of each line with
+`Atom(k, allow_wildcard=True, allow_repo=True, allow_build_id=True, eapi=None)`
+(the exact flags `KeywordsManager` passes for user configuration). Verified
+against Portage 3.0.83 with `trash/spike_keywords.py`: plain `cat/pkg`,
+version-pinned `=cat/pkg-1.2.3`, operator atoms (`>=`, `<=`, `~`), slot
+suffixes (`cat/pkg:3`), repository suffixes (`cat/pkg::gentoo`), and the
+wildcards `cat/*` and `*/*` all parse. Rejected: the **bare CPV without `=`**
+(`cat/pkg-1.2.3` — the dep layer's most obvious atom form), glob versions
+(`=cat/pkg-*`), bare categories (`cat`), bare stars (`*`), and name globs
+(`cat/pkg/*`). Line handling: whitespace-split, `#` tokens end the line
+(trailing comments drop), lines with no tokens survive (see trap 32), and
+repeat atoms merge in line order (`incremental=True`). Invalid atoms are
+skipped with a `writemsg`, never raised.
+
+**Resolution:** the keyword adapter validates tool input with the same
+`Atom(...)` flags the loader uses — whatever the loader rejects, the tools
+reject as `invalid_atom` — and its scanner reproduces the line grammar.
+
+## 30. The recursive keyword-config read skips dotfiles, `~`-suffixed files, and VCS directories — but eats an `eapi` file
+
+`_recursive_file_list` (used by `grabdict_package` with `recursive=1`)
+yields regular files whose basename passes `_recursive_basename_filter`
+(`not f.startswith(".") and not f.endswith("~")`) and skips the
+`portage.const.VCS_DIRS` entries (`CVS`, `RCS`, `SCCS`, `.bzr`, `.git`,
+`.hg`, `.svn`) as directories. Verified: `.hidden`, `backup~`, and `.git/**`
+are not read; a directory named `eapi` — or a file named `eapi` — is treated
+as an ordinary configuration file and its lines parsed as atoms (the
+`verify_eapi=False` path never consults it as an EAPI marker).
+
+**Resolution:** the keyword adapter's scanner mirrors exactly this selection
+so the records it consolidates are the records Portage reads; the migration's
+hidden temporary backup (`.package.accept_keywords.mcp-gentoo-migrating`) is
+therefore invisible to the loader by the same rule.
+
+## 31. `getPKeywords` returns only configuration tokens — the caller must seed `ACCEPT_KEYWORDS` before intersecting
+
+`KeywordsManager.getPKeywords(cpv, slot, repo, global_accept_keywords)`
+returns the *configuration-side* tokens (profile `package.accept_keywords`
+plus the user's `pkeywordsdict` matches); the `global_accept_keywords`
+argument only feeds the `~arch` default for profile entries. The real
+acceptance model (`getMissingKeywords`, replicated in `getmaskingstatus`)
+seeds `pgroups = global_accept_keywords.split()` **first** and then extends
+it with `getPKeywords` — the first spike run that skipped the seeding called
+a stable package with a redundant `~amd64` record inconsistent
+(`acct-user/ollama-0`: tree `amd64`, config `~amd64`, accepted). The
+`backupenv` `ACCEPT_KEYWORDS` branch (`_getEgroups`) only matters inside an
+emerge run with a backup environment and is empty for the server.
+
+**Resolution:** the keyword adapter computes acceptance as
+`pgroups = set(ACCEPT_KEYWORDS.split()) | set(getPKeywords(...))` and never
+consults `backupenv`; the formula is cross-checked against
+`settings._getMissingKeywords` in `trash/spike_keywords.py` (all probes
+consistent).
+
+## 32. A tokenless configuration record means "~arch", materialised at load time
+
+An entry with no keyword tokens (`cat/pkg` alone) is not empty: user entries
+get `"~" + kw` for each `ACCEPT_KEYWORDS` token that lacks a `~`/`-` prefix
+in `KeywordsManager.__init__`, and profile accept entries get the same
+default inside `getPKeywords`. Verified: on an `amd64` host the tokenless
+record accepts a `~amd64` ebuild (`getMissingKeywords` returns `[]`), and
+`settings.pkeywordsdict` reports the materialised `("~amd64",)`.
+
+**Resolution:** the keyword adapter treats `pkeywordsdict`'s materialised
+tokens as the configured truth for read fields, never writes tokenless
+records itself (the tools always write explicit tokens), and when it edits a
+tokenless record it makes the implied tokens explicit.
+
+## 33. `settings.pkeywordsdict` is the public merged view of both user keyword files, matched through atom specificity
+
+`settings.pkeywordsdict` (a property on the settings snapshot) returns
+`{cp: {Atom: tokens}}` merged from **both** `package.keywords` (legacy) and
+`package.accept_keywords` in the same `grabdict_package` pass — no
+deprecation warning fires for the server because that warning is gated on
+`portage._internal_caller`, which the server never sets. Per-version
+matching is `ordered_by_atom_specificity(pkeywordsdict[cp], _pkg_str(cpv,
+slot=..., repo=...))`, ascending by specificity — the most specific atom
+last — and a CP absent from the dict simply has no records. Verified shapes
+in `trash/spike_keywords.py` parts B1/B3.
+
+**Resolution:** the keyword adapter reads user configuration through
+`settings.pkeywordsdict` + `ordered_by_atom_specificity` for the read fields
+and keeps its own line scanner only where file+line provenance is required
+(the write tools' reports); it never imports `KeywordsManager` directly and
+never sets `portage._internal_caller`.
+
+## 34. Effective acceptance is `getmaskingstatus`'s keyword model: `**` first, then the intersection — and profile keyword groups ride the tree side
+
+The keyword acceptance branch of `getmaskingstatus` resolves in this order:
+if `"**"` is in the accepted set (`ACCEPT_KEYWORDS` plus configuration
+tokens) the version is accepted **regardless of its `KEYWORDS`** (verified
+against the host's live ebuilds `sys-apps/portage-9999` and
+`sys-libs/glibc-9999`, whose empty `KEYWORDS` report missing `["**"]` until
+`**` is accepted); otherwise acceptance is `mygroups ∩ pgroups`, where
+`mygroups = settings._getKeywords(cpv, metadata)` folds in profile-level
+`package.keywords` groups (this settles the design's open question: the
+effective field follows the fold-in, the configured field stays
+user-configuration-only) and tree `KEYWORDS` arrive with `-*` stripped.
+Legacy branches also accept a version whose tree keywords contain `*` (any
+accept) or `~*` (any testing token accepted) — rare live-ebuild
+conventions, kept for fidelity.
+
+**Resolution:** the keyword adapter computes `effective_keywords` exactly in
+this order — `["**"]` when `**` is accepted, else the intersection, else the
+legacy `*`/`~*` acceptance branches, else empty — sourced from
+`settings._getKeywords` and `settings._keywords_manager.getPKeywords`, so the
+reported field cannot drift from what emerge accepts.
 
 ## When the traps resurface
 

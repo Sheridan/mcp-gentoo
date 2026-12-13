@@ -1,6 +1,6 @@
 """Typed read adapter over Portage's database API.
 
-This is the only module in the shipped package that imports ``portage``
+This is one of the sanctioned typed adapters that may import ``portage``
 (ADR 0003); an audit test in ``tests/unit`` enforces the boundary.
 Everything Portage knows enters the codebase here and leaves here as
 plain, fully annotated dataclasses: no ``portage.config`` objects, no
@@ -47,6 +47,19 @@ are fast; serializing them matches Portage's single-threaded assumption
 and changes no result.
 """
 
+CONFIG_ROOT_ENV_VAR = "MCP_GENTOO_PORTAGE_CONFIG_ROOT"
+"""The config-root override the integration suite sets to isolate the host.
+
+Shared with the keyword-configuration, package-set, and repos.conf adapters
+so one variable redirects all of them; unset, the daemon's real ``/`` config
+root applies (design decision 9 of ``add-package-keywords`` — the keyword
+fields of the inspection must see the same configuration the write tools
+edit).
+"""
+
+DEFAULT_CONFIG_ROOT = "/"
+"""The config root in effect when :data:`CONFIG_ROOT_ENV_VAR` is unset."""
+
 _METADATA_KEYS = (
     "DESCRIPTION",
     "KEYWORDS",
@@ -58,12 +71,16 @@ _METADATA_KEYS = (
     "RESTRICT",
     "REQUIRED_USE",
     "SRC_URI",
+    "repository",
 )
 """The ebuild metadata fields the adapter reads, in response order.
 
 One ``aux_get`` call serves all of them from the same md5-cache entry, so
 the fields beyond the original three are close to free (design decision 5
-of ``extend-package-inspection``).
+of ``extend-package-inspection``). The trailing ``repository`` is the
+tree-resolved repository the keyword-configuration matching needs — the
+copy's repo is what ``::repo``-suffixed configuration atoms match against
+(``add-package-keywords`` design decision 9).
 """
 
 _VDB_KEYS = ("repository", "USE", "BUILD_TIME", "REPO_REVISIONS", "INHERITED")
@@ -114,6 +131,20 @@ class VersionInfo:
         architectures: The ``KEYWORDS`` exactly as the tree records them —
             masked (``-x86``) and unstable (``~amd64``) included, never
             filtered.
+        configured_keywords: The keyword tokens the host's configuration
+            records for this version — the ``package.accept_keywords`` and
+            legacy ``package.keywords`` entries that match it, Portage's own
+            matching (version pins, operators, slots, wildcards) and the
+            "~arch" materialisation of a tokenless record included (traps
+            32–33 of ``docs/portage-api-traps.md``); empty when nothing is
+            configured for the version.
+        effective_keywords: The tokens by which this version is accepted on
+            the server host — its tree ``KEYWORDS`` resolved against the
+            host's ``ACCEPT_KEYWORDS`` and the configured tokens, in
+            ``getmaskingstatus``'s own order (traps 31 and 34); empty when
+            no accepted token covers it. A fact about keyword acceptance,
+            never a masking verdict — ``masked`` remains the masking field
+            (spec: masking stays out of scope).
         available_use_flags: The version's ``IUSE`` flags, without the
             default-enabled ``+`` marker.
         enabled_use_flags: The supported flags whose bare name appears in
@@ -162,6 +193,8 @@ class VersionInfo:
     cpv: str
     description: str
     architectures: tuple[str, ...]
+    configured_keywords: tuple[str, ...]
+    effective_keywords: tuple[str, ...]
     available_use_flags: tuple[str, ...]
     enabled_use_flags: tuple[str, ...]
     disabled_use_flags: tuple[str, ...]
@@ -315,6 +348,7 @@ def inspect_package(atom: str, version: str | None = None) -> InspectionResult:
             portdb=portdb,
             vardb=vardb,
             masking_lookup=_build_masking_lookup(settings, portdb),
+            keyword_facts=_build_keyword_facts(settings),
             cpv_sort_key=_build_cp_sort_key(),
         )
     logger.debug(
@@ -390,13 +424,18 @@ def get_dependencies(atom: str, version: str | None, dep_type: DepType) -> Depen
 def _build_settings() -> Any:
     """Construct the one settings snapshot every version in a call uses.
 
-    Trap-free: ``config_root="/"`` with the process environment is the
-    shape the spike verified; the returned object carries the host's
-    effective USE and keyword state.
+    Trap-free: the config root with the process environment is the shape the
+    spike verified; the returned object carries the host's effective USE and
+    keyword state. The config root comes from :data:`CONFIG_ROOT_ENV_VAR`
+    (default ``/``) — the test seam shared with the keyword-configuration,
+    package-set, and repos.conf adapters, so an isolated-root integration run
+    exercises the real code path instead of the host's configuration
+    (design decision 9 of ``add-package-keywords``).
     """
     import portage
 
-    return portage.config(config_root="/", env=dict(os.environ))
+    config_root = os.environ.get(CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT)
+    return portage.config(config_root=config_root, env=dict(os.environ))
 
 
 def _build_portdb(settings: Any) -> Any:
@@ -442,6 +481,29 @@ def _build_masking_lookup(settings: Any, portdb: Any) -> Callable[[str], list[st
     return lookup
 
 
+def _build_keyword_facts(
+    settings: Any,
+) -> Callable[[str, str, str, str | None], tuple[tuple[str, ...], tuple[str, ...]]]:
+    """Bind the keyword-facts lookup to this call's settings snapshot.
+
+    The facts are Portage's own: ``portage_keywords.keyword_facts_for_version``
+    reads ``settings.pkeywordsdict``, ``settings._getKeywords``, and
+    ``getPKeywords`` — traps 31–34 of ``docs/portage-api-traps.md``. The
+    import is lazy inside the closure: ``portage_keywords`` imports this
+    module's lock, so a top-level import here would cycle (the same reason
+    every other ``portage`` import in this module is lazy).
+    """
+
+    def facts(
+        cpv: str, slot: str, keywords: str, repository: str | None
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        from mcp_gentoo.portage_keywords import keyword_facts_for_version
+
+        return keyword_facts_for_version(settings, cpv, slot, keywords, repository)
+
+    return facts
+
+
 def _build_cp_sort_key() -> Any:
     """Build the version-ordering key for ``sorted``.
 
@@ -479,6 +541,7 @@ def _collect(
     portdb: Any,
     vardb: Any,
     masking_lookup: Callable[[str], list[str]],
+    keyword_facts: Callable[[str, str, str, str | None], tuple[tuple[str, ...], tuple[str, ...]]],
     cpv_sort_key: Any,
 ) -> InspectionResult:
     """Assemble the inspection from injected handles.
@@ -509,6 +572,7 @@ def _collect(
             portdb=portdb,
             vardb=vardb,
             masking_lookup=masking_lookup,
+            keyword_facts=keyword_facts,
             effective_use=effective_use,
             repositories=repositories.get(cpv, ()),
         )
@@ -545,6 +609,7 @@ def _version_info(
     portdb: Any,
     vardb: Any,
     masking_lookup: Callable[[str], list[str]],
+    keyword_facts: Callable[[str, str, str, str | None], tuple[tuple[str, ...], tuple[str, ...]]],
     effective_use: str,
     repositories: tuple[str, ...],
 ) -> VersionInfo:
@@ -552,8 +617,11 @@ def _version_info(
 
     Each field maps to one Portage entry point with its own signature and
     failure mode (design decision 2), so a breakage names the field it
-    came from. The ten metadata keys ride one ``aux_get`` read of the
-    version's md5-cache entry.
+    came from. The eleven metadata keys ride one ``aux_get`` read of the
+    version's md5-cache entry; the keyword facts — the host's configured
+    and effective keyword tokens — come through the injected ``keyword_facts``
+    closure (the ``_build_keyword_facts`` pattern: Portage's configuration
+    view stays behind one seam).
     """
     _require_cpv(cpv)  # trap 2 guard: aux_get demands a full CPV
     (
@@ -567,6 +635,7 @@ def _version_info(
         restrict,
         required_use,
         src_uri,
+        tree_repository,
     ) = portdb.aux_get(cpv, _METADATA_KEYS)
 
     available = _strip_use_defaults(iuse.split())
@@ -578,10 +647,19 @@ def _version_info(
     else:
         repository = use_record = build_time = revisions = inherited = ""
 
+    # The tree-resolved repository is what ``::repo``-suffixed configuration
+    # atoms match against (trap 33); the vdb's ``installed_from`` above is a
+    # different field with a different question.
+    configured_keywords, effective_keywords = keyword_facts(
+        cpv, slot, keywords, tree_repository or None
+    )
+
     return VersionInfo(
         cpv=cpv,
         description=description,
         architectures=tuple(keywords.split()),
+        configured_keywords=configured_keywords,
+        effective_keywords=effective_keywords,
         available_use_flags=available,
         enabled_use_flags=enabled,
         disabled_use_flags=disabled,

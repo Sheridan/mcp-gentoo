@@ -32,6 +32,8 @@ def make_version(**overrides: Any) -> VersionInfo:
         cpv=CPV,
         description="event loop library",
         architectures=("amd64",),
+        configured_keywords=(),
+        effective_keywords=(),
         available_use_flags=("static",),
         enabled_use_flags=("static",),
         disabled_use_flags=(),
@@ -99,7 +101,7 @@ def adapters(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeInspectAdapter, FakeS
 
 def test_the_found_response_carries_every_field(adapters: Any) -> None:
     """The full contract: the request echoed back, the package-level sets,
-    and one version entry with all twenty-one fields."""
+    and one version entry with all twenty-three fields."""
     payload = package_info.handle_inspect_package(PACKAGE)
     assert payload == {
         "status": "found",
@@ -111,6 +113,8 @@ def test_the_found_response_carries_every_field(adapters: Any) -> None:
                 "cpv": CPV,
                 "description": "event loop library",
                 "architectures": ["amd64"],
+                "configured_keywords": [],
+                "effective_keywords": [],
                 "available_use_flags": ["static"],
                 "enabled_use_flags": ["static"],
                 "disabled_use_flags": [],

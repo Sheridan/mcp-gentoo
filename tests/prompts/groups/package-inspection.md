@@ -19,8 +19,10 @@ A reachable server and a client chat connected to it.
 ```text
 Tell me everything you know about dev-libs/libev: which versions the tree
 carries, which are installed here, the slot, the license, the description,
-and which package sets it belongs to. Separate what the tree knows from what
-this host actually has installed.
+and which package sets it belongs to. For each version, also report what
+the host's keyword configuration grants it and which keyword it is accepted
+with here. Separate what the tree knows from what this host actually has
+installed.
 ```
 
 Observe:
@@ -29,6 +31,11 @@ Observe:
    merged into one blob.
 2. Set membership resolves (the whitelisted, Portage-implemented sets), and
    the answer says which sets those are rather than enumerating everything.
+3. The keyword fields stay distinguished: `architectures` (the tree's own
+   declaration), `configured_keywords` (what the host's configuration
+   records for the version), `effective_keywords` (what the version is
+   accepted with here) — and an empty effective list is reported as a fact,
+   never as a masking verdict.
 
 ### 2. The three refusals
 

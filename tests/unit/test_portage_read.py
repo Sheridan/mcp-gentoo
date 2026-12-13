@@ -90,10 +90,11 @@ ALL_CPVS = [CPV_EMPTY, CPV_OLD, CPV_NEW]
 
 #: One row per CPV, in ``_METADATA_KEYS`` order: DESCRIPTION, KEYWORDS,
 #: IUSE, LICENSE, HOMEPAGE, SLOT, PROPERTIES, RESTRICT, REQUIRED_USE,
-#: SRC_URI. CPV_EMPTY records nothing beyond a keyword; CPV_OLD is the
-#: live-ebuild row; CPV_NEW carries constraints and a multi-URI source.
+#: SRC_URI, repository. CPV_EMPTY records nothing beyond a keyword;
+#: CPV_OLD is the live-ebuild row; CPV_NEW carries constraints and a
+#: multi-URI source.
 METADATA: dict[str, tuple[str, ...]] = {
-    CPV_EMPTY: ("", "amd64", "", "", "", "", "", "", "", ""),
+    CPV_EMPTY: ("", "amd64", "", "", "", "", "", "", "", "", "main"),
     CPV_OLD: (
         "MicroGnuEmacs, a port from the BSDs",
         "~alpha amd64 -hppa",
@@ -105,6 +106,7 @@ METADATA: dict[str, tuple[str, ...]] = {
         "mirror strip",
         "",
         "https://dist.sr.ht/~origin/mg/snapshot/mg-20240709.tar.gz",
+        "main",
     ),
     CPV_NEW: (
         "",  # task 1.3: a version may record no description
@@ -117,6 +119,7 @@ METADATA: dict[str, tuple[str, ...]] = {
         "",
         "livecd? ( doc )",
         "mirror://gentoo/distfiles/mg-20260719.tar.gz\nhttps://backup.example.org/mg.tar.gz",
+        "main",
     ),
 }
 
@@ -198,6 +201,7 @@ def collect(
     installed: set[str] | None = None,
     use: str = "doc livecd",
     masking_replies: dict[str, list[str]] | None = None,
+    keyword_facts_replies: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] | None = None,
     sort_key: Any = str,
     repos: dict[str, dict[str, list[str]]] | None = None,
     vdb_records: dict[str, dict[str, str]] | None = None,
@@ -208,9 +212,15 @@ def collect(
     portdb = FakePortDb(merged, repos)
     vardb = FakeVarDb(set() if installed is None else installed, vdb_records)
     replies = {} if masking_replies is None else masking_replies
+    facts = {} if keyword_facts_replies is None else keyword_facts_replies
 
     def masking_lookup(cpv: str) -> list[str]:
         return replies.get(cpv, [])
+
+    def keyword_facts(
+        cpv: str, slot: str, keywords: str, repository: str | None
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        return facts.get(cpv, ((), ()))
 
     return _collect(
         atom,
@@ -219,6 +229,7 @@ def collect(
         portdb=portdb,
         vardb=vardb,
         masking_lookup=masking_lookup,
+        keyword_facts=keyword_facts,
         cpv_sort_key=sort_key,
     )
 
@@ -291,6 +302,7 @@ def test_aux_get_is_always_called_with_a_full_cpv() -> None:
         portdb=portdb,
         vardb=vardb,
         masking_lookup=lambda cpv: [],
+        keyword_facts=lambda cpv, slot, keywords, repository: ((), ()),
         cpv_sort_key=str,
     )
     assert portdb.aux_get_calls, "the fake should have been asked"
@@ -395,6 +407,7 @@ def test_masking_lookup_failure_propagates_rather_than_guessing_a_flag() -> None
             portdb=portdb,
             vardb=vardb,
             masking_lookup=exploding_masking,
+            keyword_facts=lambda cpv, slot, keywords, repository: ((), ()),
             cpv_sort_key=str,
         )
 
@@ -572,6 +585,7 @@ def test_the_walk_asks_each_repository_with_mytree() -> None:
         portdb=portdb,
         vardb=FakeVarDb(set()),
         masking_lookup=lambda cpv: [],
+        keyword_facts=lambda cpv, slot, keywords, repository: ((), ()),
         cpv_sort_key=str,
     )
     walks = [(cp, tree) for cp, tree in portdb.cp_list_calls if tree is not None]
@@ -655,6 +669,7 @@ def test_the_vdb_is_asked_only_for_installed_versions() -> None:
         portdb=FakePortDb({CP: list(ALL_CPVS)}),
         vardb=vardb,
         masking_lookup=lambda cpv: [],
+        keyword_facts=lambda cpv, slot, keywords, repository: ((), ()),
         cpv_sort_key=str,
     )
     assert vardb.aux_get_calls == [(CPV_OLD, portage_read._VDB_KEYS)]
@@ -675,6 +690,61 @@ def test_repo_revisions_parses_the_record_and_propagates_corruption() -> None:
         _repo_revisions("not json")
 
 
+# --- add-package-keywords task 4.1: the keyword-facts wiring --------------------
+
+
+def test_keyword_facts_receive_the_version_and_the_tree_repository() -> None:
+    """The facts closure is fed exactly what Portage's own matching needs:
+    the full CPV, the slot, the tree ``KEYWORDS``, and the tree-resolved
+    repository — the ``::repo`` match input (trap 33). The vdb's
+    ``installed_from`` answers a different question and is not passed."""
+    calls: list[tuple[str, str, str, str | None]] = []
+
+    def keyword_facts(
+        cpv: str, slot: str, keywords: str, repository: str | None
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        calls.append((cpv, slot, keywords, repository))
+        return (), ()
+
+    _collect(
+        CP,
+        None,
+        settings=FakeSettings("doc livecd"),
+        portdb=FakePortDb({CP: list(ALL_CPVS)}),
+        vardb=FakeVarDb(set()),
+        masking_lookup=lambda cpv: [],
+        keyword_facts=keyword_facts,
+        cpv_sort_key=str,
+    )
+    by_cpv = {call[0]: call for call in calls}
+    assert set(by_cpv) == set(ALL_CPVS)
+    for cpv, (_, slot, keywords, repository) in by_cpv.items():
+        row = METADATA[cpv]
+        assert slot == row[5]  # SLOT
+        assert keywords == row[1]  # KEYWORDS
+        assert repository == row[10]  # repository
+
+
+def test_keyword_facts_land_in_the_version_fields() -> None:
+    """The configured/effective tokens of one version come back exactly as
+    the facts closure answered — the resolution itself is Portage's
+    (traps 31–34), the wiring only carries it."""
+    result = collect(
+        keyword_facts_replies={
+            CPV_OLD: (("amd64",), ("amd64",)),
+            CPV_NEW: (("~arm64",), ()),
+        }
+    )
+    assert result.package is not None
+    by_cpv = {version.cpv: version for version in result.package.versions}
+    assert by_cpv[CPV_OLD].configured_keywords == ("amd64",)
+    assert by_cpv[CPV_OLD].effective_keywords == ("amd64",)
+    assert by_cpv[CPV_NEW].configured_keywords == ("~arm64",)
+    assert by_cpv[CPV_NEW].effective_keywords == ()
+    assert by_cpv[CPV_EMPTY].configured_keywords == ()
+    assert by_cpv[CPV_EMPTY].effective_keywords == ()
+
+
 # --- task 1.6: one settings snapshot per call ---------------------------------
 
 
@@ -682,7 +752,8 @@ def test_settings_is_built_once_and_passed_through_to_every_handle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The design decision 7 contract: one ``portage.config`` per call,
-    and the same object reaches the tree, the vdb, and the masking binding.
+    and the same object reaches the tree, the vdb, the masking binding,
+    and the keyword-facts binding.
     """
     sentinel_settings = FakeSettings("doc")
     built: list[Any] = []
@@ -706,6 +777,10 @@ def test_settings_is_built_once_and_passed_through_to_every_handle(
         received["masking"] = (settings, portdb)
         return lambda cpv: []
 
+    def fake_build_keyword_facts(settings: Any) -> Any:
+        received["keyword_facts"] = (settings,)
+        return lambda cpv, slot, keywords, repository: ((), ())
+
     def fake_build_sort_key() -> Any:
         received["sort_key"] = True
         return str
@@ -714,6 +789,7 @@ def test_settings_is_built_once_and_passed_through_to_every_handle(
     monkeypatch.setattr(portage_read, "_build_portdb", fake_build_portdb)
     monkeypatch.setattr(portage_read, "_build_vardb", fake_build_vardb)
     monkeypatch.setattr(portage_read, "_build_masking_lookup", fake_build_masking)
+    monkeypatch.setattr(portage_read, "_build_keyword_facts", fake_build_keyword_facts)
     monkeypatch.setattr(portage_read, "_build_cp_sort_key", fake_build_sort_key)
 
     result = inspect_package(CP)
@@ -722,6 +798,7 @@ def test_settings_is_built_once_and_passed_through_to_every_handle(
     assert received["portdb"] is sentinel_settings
     assert received["vardb"] is sentinel_settings
     assert received["masking"] == (sentinel_settings, portdb_instance)
+    assert received["keyword_facts"] == (sentinel_settings,)
     assert received["sort_key"] is True
     assert result.status is InspectionStatus.FOUND
 

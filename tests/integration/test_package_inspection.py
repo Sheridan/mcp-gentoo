@@ -105,7 +105,8 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
     tools (add-use-flags task 2.2), the package search tool
     (add-package-search task 2.3), the package files tool
     (add-package-files-tool task 4.2), the package-set tools
-    (add-package-sets task 3.2), the environment tool
+    (add-package-sets task 3.2), the keyword-configuration tools
+    (add-package-keywords task 3.1), the environment tool
     (add-portage-environment task 2.2), the repository tools
     (add-repositories task 7.6), the filesystem tools plus the
     background-search tools (add-filesystem-tools task 7.1), the host
@@ -146,6 +147,9 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "delete_set",
         "add_to_set",
         "remove_from_set",
+        "add_keywords",
+        "remove_keywords",
+        "list_configured_keywords",
         "get_portage_environment",
         "list_repositories",
         "list_available_repositories",
@@ -247,6 +251,8 @@ def test_every_reported_field_agrees_with_the_tree_and_the_databases(
     server = start_server()
     settings, portdb, vardb = tree
     from portage import getmaskingstatus
+    from portage.package.ebuild._config.helper import ordered_by_atom_specificity
+    from portage.versions import _pkg_str
 
     atom = _atom_with_most_versions(package_list, portdb)
     payload = call_tool(server, {"package": atom})
@@ -272,6 +278,8 @@ def test_every_reported_field_agrees_with_the_tree_and_the_databases(
         assert entry["cpv"] == cpv
         assert isinstance(entry["description"], str)
         assert isinstance(entry["architectures"], list)
+        assert isinstance(entry["configured_keywords"], list)
+        assert isinstance(entry["effective_keywords"], list)
         for field in ("available_use_flags", "enabled_use_flags", "disabled_use_flags"):
             assert isinstance(entry[field], list)
         assert isinstance(entry["installed"], bool)
@@ -294,6 +302,7 @@ def test_every_reported_field_agrees_with_the_tree_and_the_databases(
             restrict,
             required_use,
             src_uri,
+            tree_repository,
         ) = portdb.aux_get(
             cpv,
             (
@@ -307,12 +316,39 @@ def test_every_reported_field_agrees_with_the_tree_and_the_databases(
                 "RESTRICT",
                 "REQUIRED_USE",
                 "SRC_URI",
+                "repository",
             ),
         )
         assert entry["description"] == description
 
         # Architectures are reported as the tree records them.
         assert entry["architectures"] == keywords.split()
+
+        # The keyword fields agree with the loader's own view of the host's
+        # keyword configuration: ``configured_keywords`` is the merged view's
+        # tokens for this version in specificity order, and
+        # ``effective_keywords`` agrees with Portage's missing-keyword
+        # computation — an empty effective list means keywords the host does
+        # not accept, stated as a fact and never as a masking verdict
+        # (traps 31–34 in docs/portage-api-traps.md).
+        pkg = _pkg_str(cpv, slot=slot, repo=tree_repository or None)
+        cpdict = settings.pkeywordsdict.get(pkg.cp) or {}
+        expected_configured: list[str] = []
+        for group in ordered_by_atom_specificity(cpdict, pkg) if cpdict else ():
+            for token in group:
+                if token not in expected_configured:
+                    expected_configured.append(token)
+        assert entry["configured_keywords"] == expected_configured, cpv
+
+        missing = settings._keywords_manager.getMissingKeywords(
+            cpv,
+            slot,
+            keywords,
+            tree_repository,
+            settings.get("ACCEPT_KEYWORDS", ""),
+            "",
+        )
+        assert bool(entry["effective_keywords"]) == (missing == []), cpv
 
         # The USE split: available mirrors IUSE (without the + marker);
         # enabled/disabled mirror the host's effective USE.

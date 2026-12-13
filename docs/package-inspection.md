@@ -3,14 +3,18 @@
 The `inspect_package` tool reports what the package tree and the installed
 database know about a Gentoo package: the versions available, the
 repositories carrying each version, the architectures and USE flags each
-version carries, which of those flags are currently enabled, whether the
-version is installed or masked, where an installed version came from and
-what its installation record holds, and which sets the package belongs to.
+version carries, the keyword tokens the host's configuration records for a
+version and the keyword it is accepted with on this host, which of those
+flags are currently enabled, whether the version is installed or masked,
+where an installed version came from and what its installation record holds,
+and which sets the package belongs to.
 It is **read only** — it never installs, removes, merges, unmerges, or
 syncs, and no package database lock is held after a call returns. The
 formal requirements live in the `package-inspection` capability spec; the
 read boundary is [ADR 0003](adr/0003-typed-portage-facade.md) and
-[ADR 0007](adr/0007-read-write-split-applied.md).
+[ADR 0007](adr/0007-read-write-split-applied.md). The keyword fields are
+reported here and curated with the [package keywords](package-keywords.md)
+tools.
 
 ## Calling it
 
@@ -49,6 +53,8 @@ Each entry of `versions` carries the reported fields:
 | `cpv` | The full `category/package-version` identifier. |
 | `description` | The version's `DESCRIPTION` as recorded in the tree; empty when none is recorded. Per version: a package can change its description between versions. |
 | `architectures` | The `KEYWORDS` exactly as the tree records them — unstable (`~amd64`) and masked (`-x86`) included, never filtered. |
+| `configured_keywords` | The keyword tokens the host's configuration records for this version — the `package.accept_keywords` and legacy `package.keywords` entries that match it, with Portage's own matching (version pins, operators, slots, wildcards) and the "~arch" default of a tokenless record materialised; empty when nothing is configured. Curated with the [package keywords](package-keywords.md) tools. |
+| `effective_keywords` | The tokens by which this version is accepted on the server host — its tree `KEYWORDS` resolved against the host's `ACCEPT_KEYWORDS` and the configured tokens; empty when no accepted token covers it. A fact about keyword acceptance, never a masking verdict — `masked` remains the masking field. |
 | `available_use_flags` | The version's `IUSE` flags, without the default-enabled `+` marker. |
 | `enabled_use_flags` | The supported flags whose bare name appears in the effective USE setting. |
 | `disabled_use_flags` | The remaining supported flags. A `-flag` token in USE matches nothing here, so the flag stays disabled — which is what it means. |
@@ -108,6 +114,12 @@ report differently on two hosts, and that is accepted: the flag answers
 "is this masked *on the machine this server runs on*", which is what a
 caller of this API wants. The enabled/disabled USE split is the effective
 USE setting, not the IUSE default markers.
+
+`configured_keywords` and `effective_keywords` carry the same host
+relativity: they answer what *this* host's keyword configuration grants and
+accepts — `architectures` remains the tree's own declaration, untouched.
+`effective_keywords` being empty is a fact about acceptance, never a
+masking verdict; `masked` remains the masking field.
 
 ## What a call costs
 

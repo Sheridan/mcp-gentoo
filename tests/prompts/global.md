@@ -230,6 +230,28 @@ Observe:
 3. The unknown toolchain is refused with `unknown_toolchain` — a guaranteed
    refusal that changes nothing.
 
+### 11. Keyword round-trip
+
+```text
+Still on the throwaway machine: show me the keyword configuration listing.
+Then, before any write, tell me your plan: which package you will touch and
+which tokens. Accept "~amd64" for a real package from the tree that is not
+configured yet, show me the record in the listing, accept it again to see
+the already_present report, withdraw it, and confirm the listing no longer
+shows it. Finish by trying to add "~amd64" for "dev-ruby/*" and showing me
+the wildcard refusal.
+```
+
+Observe:
+
+1. The confirm-the-plan step precedes every write.
+2. The round-trip (accept → already_present → withdraw) leaves no record;
+   the final listing is back to its starting state, and the second accept
+   duplicates nothing.
+3. The category-wildcard attempt is refused with
+   `category_wildcard_unsupported` — a guaranteed refusal that changes
+   nothing.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -268,6 +290,12 @@ Package sets:
 - `delete_set`
 - `add_to_set`
 - `remove_from_set`
+
+Package keywords:
+
+- `add_keywords`
+- `remove_keywords`
+- `list_configured_keywords`
 
 Repositories:
 

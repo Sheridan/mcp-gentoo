@@ -38,6 +38,8 @@ def _version_payload(info: VersionInfo) -> dict[str, Any]:
         "cpv": info.cpv,
         "description": info.description,
         "architectures": list(info.architectures),
+        "configured_keywords": list(info.configured_keywords),
+        "effective_keywords": list(info.effective_keywords),
         "available_use_flags": list(info.available_use_flags),
         "enabled_use_flags": list(info.enabled_use_flags),
         "disabled_use_flags": list(info.disabled_use_flags),
@@ -112,7 +114,13 @@ def handle_inspect_package(package: str, version: str | None = None) -> dict[str
         not-found result — and a ``versions`` list, empty unless ``status``
         is ``found``. Each version entry carries ``cpv``, ``description``,
         ``architectures`` (as the tree records them, unstable and masked
-        included), ``available_use_flags``, ``enabled_use_flags``,
+        included), ``configured_keywords`` (the keyword tokens the host's
+        configuration records for the version, empty when nothing is
+        configured), ``effective_keywords`` (the tokens the version is
+        accepted with on this host — its tree keywords resolved against the
+        host's ``ACCEPT_KEYWORDS`` and the configuration; empty when no
+        accepted token covers it, which is a fact, never a masking verdict),
+        ``available_use_flags``, ``enabled_use_flags``,
         ``disabled_use_flags``, ``installed``, ``masked``, ``repositories``
         (every configured repository carrying the version, sorted; when
         several carry it, the metadata fields describe the highest-priority

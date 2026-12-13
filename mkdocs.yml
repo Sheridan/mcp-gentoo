@@ -17,6 +17,7 @@ nav:
   - Package search: package-search.md
   - USE flags: use-flags.md
   - Package sets: package-sets.md
+  - Package keywords: package-keywords.md
   - Repositories: repositories.md
   - News: news.md
   - Host information: host-information.md

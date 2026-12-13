@@ -37,6 +37,7 @@ from mcp_gentoo import (
     package_dependencies,
     package_files,
     package_info,
+    package_keywords,
     package_search,
     package_sets,
     portage_environment,
@@ -61,6 +62,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     use_flags: "use-flags.md",
     host_info: "host-information.md",
     package_sets: "package-sets.md",
+    package_keywords: "package-keywords.md",
     repositories: "repositories.md",
     file_tools: "filesystem-tools.md",
     file_search: "file-search.md",
@@ -76,6 +78,11 @@ WRITE_TOOLS = frozenset(
         "delete_set",
         "add_to_set",
         "remove_from_set",
+        # The keyword-configuration mutators (the ADR 0009 precedent applied
+        # to package.accept_keywords — add-package-keywords) —
+        # list_configured_keywords is a read and is not here.
+        "add_keywords",
+        "remove_keywords",
         # The repository mutators (ADR 0010: the repositories write
         # boundary) — sync_status is a read and is not here.
         "add_repository",
@@ -100,11 +107,13 @@ WRITE_TOOLS = frozenset(
         "chmod_path",
     }
 )
-"""The 18 write tools, hardcoded by design decision 4.
+"""The 20 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),
-repositories (ADR 0010), news (ADR 0015), and toolchains (ADR 0016). A new
+repositories (ADR 0010), news (ADR 0015), toolchains (ADR 0016), and the
+keyword configuration (the ADR 0009 precedent applied in
+``add-package-keywords``). A new
 write tool breaks C5 until it is classified here — an explicit, visible
 decision, which is the point.
 """

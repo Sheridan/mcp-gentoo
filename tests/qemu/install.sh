@@ -224,6 +224,38 @@ emerge -C sys-apps/pciutils >/dev/null 2>&1 || true
 REMOTE
 }
 
+do_toolchains() {
+    # The toolchain test surface (add-toolchain-management): the compilers,
+    # interpreters, runtimes, and build tools — plus their eselect management
+    # modules — the `toolchains` capability manages, so the integration suite
+    # exercises list_toolchains and set_toolchain_version against real
+    # toolchains instead of only the few a stage3 happens to carry. Shipped in
+    # from the repository copy; ~amd64 is accepted for the masked toolchain
+    # atoms and for dev-ruby/* (rails' component gems) through a generated
+    # package.accept_keywords file, then emerged --noreplace so a resumed run
+    # skips what is already installed.
+    "$SSH" "mkdir -p ${MNT}/etc/portage/package.accept_keywords ${MNT}/tmp && cat > ${MNT}/tmp/packages.list" \
+        < tests/qemu/configuration/packages.list
+    chroot_script <<'REMOTE'
+set -euo pipefail
+# Accept ~amd64 for the toolchain atoms masked on amd64 (scala-bin, openjdk-bin,
+# gradle-bin, rails) and for dev-ruby/* — rails 8.1 pulls ~60 component gems
+# (activesupport, actionpack, …) released at the same ~amd64 version, and a
+# per-package list cannot enumerate them. The ruby *interpreter* needs no help:
+# rails targets ruby 3.3, which is stable, and the unversioned dev-lang/ruby
+# that would drag in testing 4.0.x is omitted from the list on purpose.
+# Deliberately NOT `*/* ~amd64`: blanket acceptance drags ~amd64 *core*
+# packages (openssl, qtbase, systemd, python, curl) into slot conflicts with
+# the installed stable base — dev-ruby/* is confined to gems, which coexist.
+{
+    awk '!/^[[:space:]]*(#|$)/ {print $1, "~amd64"}' /tmp/packages.list
+    echo 'dev-ruby/* ~amd64'
+} > /etc/portage/package.accept_keywords/qemu-toolchains
+mapfile -t pkgs < <(awk '!/^[[:space:]]*(#|$)/ {print $1}' /tmp/packages.list)
+emerge --noreplace "${pkgs[@]}"
+REMOTE
+}
+
 do_kernel() {
     # Emerge FIRST: on a fresh chroot /usr/share/genkernel (the pristine
     # config source) does not exist until the package is installed.
@@ -371,6 +403,7 @@ step stage3 do_stage3
 step tree-sync do_tree_sync
 step chroot-base do_chroot_base
 step emerge-world do_emerge_world
+step toolchains do_toolchains
 step kernel do_kernel
 step zfs do_zfs
 step grub do_grub

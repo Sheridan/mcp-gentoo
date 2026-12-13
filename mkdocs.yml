@@ -20,6 +20,7 @@ nav:
   - Repositories: repositories.md
   - News: news.md
   - Host information: host-information.md
+  - Toolchains: toolchains.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
   - Logging: logging.md
@@ -42,6 +43,7 @@ nav:
       - "0013 — filesystem tools: the unit sandbox is removed": adr/0013-filesystem-sandbox-removal.md
       - "0014 — QEMU test environment": adr/0014-qemu-test-environment.md
       - "0015 — the news write boundary": adr/0015-news-write-boundary.md
+      - "0016 — the toolchain orchestration subprocess boundary": adr/0016-toolchain-orchestration-subprocess.md
 
 markdown_extensions:
   - toc:

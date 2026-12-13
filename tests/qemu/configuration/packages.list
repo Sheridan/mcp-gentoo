@@ -1,0 +1,48 @@
+# Toolchain packages for the mcp-gentoo toolchain-management integration
+# tests (add-toolchain-management). Installed into the QEMU test VM by
+# tests/qemu/install.sh (step `toolchains`) so the golden image carries the
+# compilers, interpreters, runtimes, and build tools — and their eselect
+# management modules — that the `toolchains` capability manages. That lets the
+# integration suite exercise list_toolchains and set_toolchain_version against
+# real toolchains instead of only the base-system few a stage3 happens to have.
+#
+# Kept separate from `world` (the minimal harness set, design decision 4 of
+# add-qemu-testing) so the base image stays lean; this list is the toolchain
+# test surface. install.sh accepts ~amd64 for every package here via a generated
+# package.accept_keywords entry, because several are ~amd64-masked (scala-bin,
+# openjdk-bin, rails) on the amd64 test VM.
+#
+# Deliberately NOT here:
+#   * nodejs — app-eselect/eselect-nodejs was removed from the tree upstream, so
+#     there is no management module to install; net-libs/nodejs alone leaves
+#     nodejs reported `unavailable` (the honest current-Gentoo state). The
+#     nodejs reader stays exercised by unit tests, not this list.
+#   * luajit, zig, maven — their readers are verified against the hosts that
+#     carry them, and luajit's module / zig are ~amd64 or unstable; adding them
+#     would bloat the golden image for little extra coverage. They remain in the
+#     registry and report availability honestly.
+
+# --- eselect management modules ---
+app-eselect/eselect-python
+app-eselect/eselect-ruby
+app-eselect/eselect-java          # provides BOTH the java-vm and maven modules
+app-eselect/eselect-gradle
+app-eselect/eselect-scala
+app-eselect/eselect-php
+app-eselect/eselect-rails
+app-eselect/eselect-rust
+app-eselect/eselect-lua
+
+# --- toolchains ---
+dev-java/openjdk-bin              # ~amd64; the JVM scala/gradle/maven need, and the java toolchain
+dev-lang/scala-bin                # ~amd64
+dev-java/gradle-bin
+dev-lang/php
+dev-ruby/rails                    # ~amd64; pulls the ruby toolchain in through
+                                  # its own dependency (3.3). No unversioned
+                                  # dev-lang/ruby on purpose: the resolver would
+                                  # take newest (4.0.x), whose ruby_targets_ruby40
+                                  # gem USE churn will not resolve against
+                                  # rails' ruby33 target.
+dev-lang/rust-bin                 # the rust toolchain (a fresh stage3 has none)
+dev-lang/lua

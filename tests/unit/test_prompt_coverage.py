@@ -41,6 +41,7 @@ from mcp_gentoo import (
     package_sets,
     portage_environment,
     repositories,
+    toolchains,
     use_flags,
 )
 
@@ -64,6 +65,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     file_tools: "filesystem-tools.md",
     file_search: "file-search.md",
     news: "news.md",
+    toolchains: "toolchains.md",
 }
 """Each tool module and the group file that must cover it (design decision 4)."""
 
@@ -84,6 +86,9 @@ WRITE_TOOLS = frozenset(
         # read, and count tools are reads and are not here.
         "mark_news_read",
         "mark_news_unread",
+        # The toolchain mutator (ADR 0016: the toolchain orchestration
+        # subprocess boundary) — list_toolchains is a read and is not here.
+        "set_toolchain_version",
         # The filesystem mutators — the destructive_hint annotations in the
         # file_tools registration are the authoritative source for these.
         "create_path",
@@ -95,13 +100,13 @@ WRITE_TOOLS = frozenset(
         "chmod_path",
     }
 )
-"""The 17 write tools, hardcoded by design decision 4.
+"""The 18 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),
-repositories (ADR 0010), and news (ADR 0015). A new write tool breaks C5
-until it is classified here — an explicit, visible decision, which is the
-point.
+repositories (ADR 0010), news (ADR 0015), and toolchains (ADR 0016). A new
+write tool breaks C5 until it is classified here — an explicit, visible
+decision, which is the point.
 """
 
 _COVERS_HEADING = "## Covers"

@@ -38,6 +38,7 @@ from mcp_gentoo import (
     package_sets,
     portage_environment,
     repositories,
+    toolchains,
     use_flags,
 )
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
@@ -138,7 +139,7 @@ def test_build_server_registers_every_tool() -> None:
     add-package-files-tool task 4.2, add-package-sets task 3.2,
     add-portage-environment task 2.2, add-repositories task 7.6,
     add-filesystem-tools task 7.1, add-host-information task 7.1,
-    add-news-tools task 3.2)."""
+    add-news-tools task 3.2, add-toolchain-management task 4.2)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -154,6 +155,7 @@ def test_build_server_registers_every_tool() -> None:
         *file_search.TOOL_NAMES,
         *host_info.TOOL_NAMES,
         *news.TOOL_NAMES,
+        *toolchains.TOOL_NAMES,
     ]
 
 

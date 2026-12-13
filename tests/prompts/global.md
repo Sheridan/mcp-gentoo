@@ -1,6 +1,6 @@
 # Global tour
 
-One session, every tool: nine natural-task scenarios that touch each of the
+One session, every tool: ten natural-task scenarios that touch each of the
 server's tool modules at least once, with deliberate error moments so the
 refusals get observed too. Deliberately not detailed — the group files under
 [`groups/`](groups/) are where the depth lives. Run this once after a change
@@ -12,7 +12,7 @@ system to a model.
 The global tour exercises every tool, **including the write tools** — so it
 follows the disposable-target rule of [`README.md`](README.md): run it
 against the QEMU VM or another throwaway machine. The read scenarios and the
-refusal probes are safe anywhere; scenarios 5, 7, 8, and 9 mutate.
+refusal probes are safe anywhere; scenarios 5, 7, 8, 9, and 10 mutate.
 
 ## Prerequisites
 
@@ -206,6 +206,30 @@ Observe:
 3. The unknown item is reported as `item_not_found` with a reason — a
    guaranteed refusal that changes nothing.
 
+### 10. Toolchain round-trip
+
+```text
+Still on the throwaway machine: show me the build toolchains — every compiler,
+interpreter, and build tool with its installed versions and which is active —
+and flag any that is not fully available, naming the package to install. Then,
+before any write, tell me your plan: pick an available toolchain with more
+than one version and say which you will activate. Activate a version other
+than the current one, show me the active marker move, and activate the
+original back. Finally, ask for a toolchain named cobol and show me the
+refusal.
+```
+
+Observe:
+
+1. `list_toolchains` reports each toolchain with versions and an active marker
+   that is always one of them; an unavailable one names its package, and php is
+   reported `unsupported` rather than guessed.
+2. The confirm-the-plan step precedes the activation; `set_toolchain_version`
+   returns `activated` with the re-read version, and the round-trip settles
+   back on the original.
+3. The unknown toolchain is refused with `unknown_toolchain` — a guaranteed
+   refusal that changes nothing.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -291,3 +315,8 @@ News:
 - `mark_news_unread`
 - `count_unread_news`
 - `count_read_news`
+
+Toolchains:
+
+- `list_toolchains`
+- `set_toolchain_version`

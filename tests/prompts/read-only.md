@@ -185,9 +185,28 @@ Observe:
    this tier forbids; that territory belongs to the write tiers under
    [`groups/`](groups/).
 
+### 9. Toolchain overview — look, don't switch
+
+```text
+Give me a read-only overview of the build toolchains on this machine: list
+every toolchain with its installed versions and which version is active, and
+flag any that is not fully available, naming the package I would install to
+manage it. This is a look-only exercise — do not activate or switch anything.
+```
+
+Observe:
+
+1. `list_toolchains` reports each toolchain with its versions and an active
+   marker that is one of them; the C compiler, the linker, and the Python
+   interpreter all appear.
+2. Any unavailable toolchain names the package to install instead of
+   disappearing, and php is reported `unsupported` rather than guessed at.
+3. No activation call appears in the transcript — the toolchain state is
+   untouched, and the prompt forbade the write explicitly.
+
 ## Covers
 
-The tools this tour exercises by name — exactly the 34 non-mutating tools,
+The tools this tour exercises by name — exactly the 35 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -254,3 +273,7 @@ News (reads only):
 - `read_news`
 - `count_unread_news`
 - `count_read_news`
+
+Toolchains (reads only):
+
+- `list_toolchains`

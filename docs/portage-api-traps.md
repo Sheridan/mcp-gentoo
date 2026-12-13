@@ -636,6 +636,27 @@ legacy `*`/`~*` acceptance branches, else empty — sourced from
 `settings._getKeywords` and `settings._keywords_manager.getPKeywords`, so the
 reported field cannot drift from what emerge accepts.
 
+## 35. `package.mask`/`package.unmask` lines are bare atoms — `grabfile` feeds the whole comment-stripped line to `Atom`
+
+The mask loader (`MaskManager` → `grabfile_package` → `grabfile`) normalises
+each line by whitespace, drops every field from the first `#` on, and hands
+the **whole remaining line** to `Atom(...)` — a free-text "reason" after the
+atom (`cat/pkg some reason`) is not a record: it fails the atom parse
+(`--- Invalid atom`) and Portage silently ignores the line. Only a bare
+atom — optionally with a trailing comment — is loader-valid; verified
+empirically against Portage 3.0.83-r1 on the target host, consistent with
+the repository's `profiles/package.mask` (zero trailing-text lines; reasons
+live in comment blocks per its contribution rules). This differs from
+`package.accept_keywords`, whose loader (`grabdict_package`) splits fields
+and carries tokens — the keyword files take trailing words, the mask files
+do not.
+
+**Resolution:** the masking adapter (`add-package-masking`) writes bare-atom
+records with the reason as a trailing comment (`cat/pkg # reason`), treats
+trailing-text lines as invisible (never a record, never removed, never
+listed), and its integration suite reads back through `MaskManager`'s merged
+view so a format regression fails the tests rather than production.
+
 ## When the traps resurface
 
 A routine `emerge -u sys-apps/portage` can move this API. The typed adapter

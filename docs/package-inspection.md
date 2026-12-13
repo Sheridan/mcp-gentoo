@@ -54,12 +54,13 @@ Each entry of `versions` carries the reported fields:
 | `description` | The version's `DESCRIPTION` as recorded in the tree; empty when none is recorded. Per version: a package can change its description between versions. |
 | `architectures` | The `KEYWORDS` exactly as the tree records them — unstable (`~amd64`) and masked (`-x86`) included, never filtered. |
 | `configured_keywords` | The keyword tokens the host's configuration records for this version — the `package.accept_keywords` and legacy `package.keywords` entries that match it, with Portage's own matching (version pins, operators, slots, wildcards) and the "~arch" default of a tokenless record materialised; empty when nothing is configured. Curated with the [package keywords](package-keywords.md) tools. |
-| `effective_keywords` | The tokens by which this version is accepted on the server host — its tree `KEYWORDS` resolved against the host's `ACCEPT_KEYWORDS` and the configured tokens; empty when no accepted token covers it. A fact about keyword acceptance, never a masking verdict — `masked` remains the masking field. |
+| `effective_keywords` | The tokens by which this version is accepted on the server host — its tree `KEYWORDS` resolved against the host's `ACCEPT_KEYWORDS` and the configured tokens; empty when no accepted token covers it. A fact about keyword acceptance, never a masking verdict — `masked` and `masking_reasons` remain the masking fields. |
 | `available_use_flags` | The version's `IUSE` flags, without the default-enabled `+` marker. |
 | `enabled_use_flags` | The supported flags whose bare name appears in the effective USE setting. |
 | `disabled_use_flags` | The remaining supported flags. A `-flag` token in USE matches nothing here, so the flag stays disabled — which is what it means. |
 | `installed` | Whether the version is present in the installed database. |
 | `masked` | Whether the masking lookup returned any reason for this version. |
+| `masking_reasons` | The reasons this version is masked on the host, phrased for LLM clients — `package.mask` for a mask-configuration or profile mask, keyword requirements in the dependency tools' vocabulary, other mechanisms (LICENSE, PROPERTIES, RESTRICT, EAPI) passed through as reported. Empty exactly when `masked` is false; the `package.mask` label does not attribute a user or profile source. The configuration behind the reasons is managed by the [package masking](package-masking.md) tools. |
 | `repositories` | Every configured repository carrying this version, sorted by name. The order carries no priority semantics. |
 | `license` | The version's `LICENSE` exactly as the tree records it; empty when none is recorded. |
 | `homepage` | The version's `HOMEPAGE` verbatim; empty when the tree records none. |
@@ -82,11 +83,11 @@ nothing.
 ## Which copy the metadata describes
 
 When several configured repositories carry the same version, `description`,
-`architectures`, the USE flags, and `masked` describe the copy from the
-**highest-priority repository** — while `repositories` still names every
-carrier. The resolution is declared behavior, never a silent fact: it is
-trap 10 in [Portage API traps](portage-api-traps.md), and the spec states
-it as a requirement.
+`architectures`, the USE flags, `masked`, and `masking_reasons` describe the
+copy from the **highest-priority repository** — while `repositories` still
+names every carrier. The resolution is declared behavior, never a silent
+fact: it is trap 10 in [Portage API traps](portage-api-traps.md), and the
+spec states it as a requirement.
 
 ## Sets
 
@@ -119,7 +120,15 @@ USE setting, not the IUSE default markers.
 relativity: they answer what *this* host's keyword configuration grants and
 accepts — `architectures` remains the tree's own declaration, untouched.
 `effective_keywords` being empty is a fact about acceptance, never a
-masking verdict; `masked` remains the masking field.
+masking verdict; `masked` and `masking_reasons` remain the masking fields.
+
+`masking_reasons` is the same lookup's phrasing as `masked` — the boolean
+says *that* a version is masked, the list says *why*, and the mechanism
+names the remedy: a `package.mask` reason is what
+[package masking](package-masking.md)'s `unmask_package` overrides, a
+keyword requirement is what its `add_keywords` accepts. The list is empty
+exactly when `masked` is false, and the `package.mask` label does not
+attribute the mask to a user record or a profile.
 
 ## What a call costs
 

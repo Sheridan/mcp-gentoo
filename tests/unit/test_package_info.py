@@ -39,6 +39,7 @@ def make_version(**overrides: Any) -> VersionInfo:
         disabled_use_flags=(),
         installed=True,
         masked=False,
+        masking_reasons=(),
         repositories=("gentoo",),
         license="BSD-2",
         homepage="http://software.tar.hep.dk/libev/",
@@ -101,7 +102,7 @@ def adapters(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeInspectAdapter, FakeS
 
 def test_the_found_response_carries_every_field(adapters: Any) -> None:
     """The full contract: the request echoed back, the package-level sets,
-    and one version entry with all twenty-three fields."""
+    and one version entry with all twenty-four fields."""
     payload = package_info.handle_inspect_package(PACKAGE)
     assert payload == {
         "status": "found",
@@ -120,6 +121,7 @@ def test_the_found_response_carries_every_field(adapters: Any) -> None:
                 "disabled_use_flags": [],
                 "installed": True,
                 "masked": False,
+                "masking_reasons": [],
                 "repositories": ["gentoo"],
                 "license": "BSD-2",
                 "homepage": "http://software.tar.hep.dk/libev/",
@@ -142,6 +144,26 @@ def test_the_response_shape_is_json_compatible(adapters: Any) -> None:
     """The payload crosses the wire as JSON: every value is a JSON type."""
     payload = package_info.handle_inspect_package(PACKAGE)
     assert json.loads(json.dumps(payload)) == payload
+
+
+def test_the_masking_reasons_travel_with_the_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``masking_reasons`` rides the version entry beside ``masked``: the
+    phrased reasons and the boolean agree by construction
+    (add-package-masking task 4.1)."""
+    masked_version = make_version(masked=True, masking_reasons=("package.mask",))
+    monkeypatch.setattr(
+        portage_read,
+        "inspect_package",
+        lambda atom, version=None: InspectionResult(
+            status=InspectionStatus.FOUND,
+            package=PackageInfo(package=PACKAGE, versions=(masked_version,)),
+        ),
+    )
+    monkeypatch.setattr(portage_sets, "list_sets_containing", lambda package: ())
+    payload = package_info.handle_inspect_package(PACKAGE)
+    entry = payload["versions"][0]
+    assert entry["masked"] is True
+    assert entry["masking_reasons"] == ["package.mask"]
 
 
 @pytest.mark.parametrize(

@@ -45,6 +45,7 @@ def _version_payload(info: VersionInfo) -> dict[str, Any]:
         "disabled_use_flags": list(info.disabled_use_flags),
         "installed": info.installed,
         "masked": info.masked,
+        "masking_reasons": list(info.masking_reasons),
         "repositories": list(info.repositories),
         "license": info.license,
         "homepage": info.homepage,
@@ -121,7 +122,11 @@ def handle_inspect_package(package: str, version: str | None = None) -> dict[str
         host's ``ACCEPT_KEYWORDS`` and the configuration; empty when no
         accepted token covers it, which is a fact, never a masking verdict),
         ``available_use_flags``, ``enabled_use_flags``,
-        ``disabled_use_flags``, ``installed``, ``masked``, ``repositories``
+        ``disabled_use_flags``, ``installed``, ``masked``,
+        ``masking_reasons`` (the reasons this version is masked on the
+        host, phrased for LLM clients — ``package.mask``, a keyword
+        requirement, LICENSE and friends — empty exactly when ``masked``
+        is false), ``repositories``
         (every configured repository carrying the version, sorted; when
         several carry it, the metadata fields describe the highest-priority
         copy), ``license``, ``homepage``, ``slot``, ``live``, ``restricted``,
@@ -131,8 +136,8 @@ def handle_inspect_package(package: str, version: str | None = None) -> dict[str
         ones included), ``installed_at`` (ISO-8601 UTC), ``repo_revision``
         (repository → commit map), and ``inherited`` (eclasses) — every one
         ``null`` for a version that is not installed. The enabled/disabled
-        USE split and the masking flag reflect the server host's own keyword
-        and USE configuration.
+        USE split and the masking fields (``masked``, ``masking_reasons``)
+        reflect the server host's own keyword and USE configuration.
     """
     result = portage_read.inspect_package(package, version)
     sets = (

@@ -143,8 +143,8 @@ class VersionInfo:
             host's ``ACCEPT_KEYWORDS`` and the configured tokens, in
             ``getmaskingstatus``'s own order (traps 31 and 34); empty when
             no accepted token covers it. A fact about keyword acceptance,
-            never a masking verdict — ``masked`` remains the masking field
-            (spec: masking stays out of scope).
+            never a masking verdict — ``masked`` and ``masking_reasons``
+            remain the masking fields.
         available_use_flags: The version's ``IUSE`` flags, without the
             default-enabled ``+`` marker.
         enabled_use_flags: The supported flags whose bare name appears in
@@ -155,6 +155,14 @@ class VersionInfo:
         masked: Whether the masking lookup returned any reason for this
             version under the server host's own keyword and USE
             configuration.
+        masking_reasons: The reasons this version is masked on the server
+            host, phrased for LLM clients — ``package.mask`` for a
+            mask-configuration or profile mask, the dependency tools'
+            keyword vocabulary, other mechanisms (LICENSE, PROPERTIES,
+            RESTRICT, EAPI) passed through as reported. Empty exactly
+            when ``masked`` is false — the two agree by construction, and
+            the ``package.mask`` label does not attribute a user or
+            profile source.
         repositories: Every configured repository carrying this version,
             sorted by name. The order carries no priority semantics; when
             several repositories carry the version, the metadata fields
@@ -200,6 +208,7 @@ class VersionInfo:
     disabled_use_flags: tuple[str, ...]
     installed: bool
     masked: bool
+    masking_reasons: tuple[str, ...]
     repositories: tuple[str, ...]
     license: str
     homepage: str
@@ -654,6 +663,11 @@ def _version_info(
         cpv, slot, keywords, tree_repository or None
     )
 
+    # One lookup feeds both masking fields — the boolean flag and the
+    # phrased reasons agree by construction (add-package-masking design
+    # decision 9).
+    raw_masking = masking_lookup(cpv)
+
     return VersionInfo(
         cpv=cpv,
         description=description,
@@ -664,7 +678,8 @@ def _version_info(
         enabled_use_flags=enabled,
         disabled_use_flags=disabled,
         installed=installed,
-        masked=bool(masking_lookup(cpv)),
+        masked=bool(raw_masking),
+        masking_reasons=tuple(_phrase_reason_list(raw_masking)),
         repositories=repositories,
         license=licenses,
         homepage=homepage,
@@ -871,14 +886,15 @@ def _unresolvable(
     )
 
 
-def _phrase_reasons(reasons: Sequence[str]) -> str:
-    """Phrase ``getmaskingstatus`` reasons for an LLM client.
+def _phrase_reason_list(reasons: Sequence[str]) -> list[str]:
+    """Phrase each ``getmaskingstatus`` reason for an LLM client — one phrase per reason.
 
     The raw reasons are internal strings the project does not guarantee;
     the phrasing keeps their content — which keyword, which mask — but
     not their form (design decision 5). Anything outside the
     keyword/package.mask vocabulary — LICENSE, PROPERTIES, RESTRICT,
-    invalid — passes through unchanged.
+    invalid — passes through unchanged. ``inspect_package`` reports the
+    list as ``masking_reasons``; the dependencies tool joins it.
     """
     phrases: list[str] = []
     for reason in reasons:
@@ -893,7 +909,12 @@ def _phrase_reasons(reasons: Sequence[str]) -> str:
             phrases.append(f"keyword explicitly masked ({reason.split()[0]})")
         else:
             phrases.append(reason)
-    return ", ".join(phrases)
+    return phrases
+
+
+def _phrase_reasons(reasons: Sequence[str]) -> str:
+    """The phrased reasons as one sentence — the dependencies tool's join."""
+    return ", ".join(_phrase_reason_list(reasons))
 
 
 def _extract_dependencies(

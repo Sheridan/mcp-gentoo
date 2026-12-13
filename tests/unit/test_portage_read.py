@@ -387,6 +387,32 @@ def test_empty_reason_list_reports_not_masked() -> None:
     result = collect(masking_replies={})
     assert result.package is not None
     assert all(v.masked is False for v in result.package.versions)
+    assert all(v.masking_reasons == () for v in result.package.versions)
+
+
+def test_masking_reasons_are_phrased_and_agree_with_the_flag() -> None:
+    """The reasons field is the same lookup's phrasing — empty exactly
+    when the flag is false, the dependencies tool's vocabulary preserved
+    (add-package-masking task 4.1)."""
+    result = collect(
+        masking_replies={
+            CPV_OLD: ["package.mask", "~amd64 keyword", "-x86 keyword", "license(s)"],
+            CPV_NEW: ["missing keyword"],
+        }
+    )
+    assert result.package is not None
+    by_cpv = {v.cpv: v for v in result.package.versions}
+    assert by_cpv[CPV_OLD].masked is True
+    assert by_cpv[CPV_OLD].masking_reasons == (
+        "package.mask",
+        "unaccepted testing keyword amd64",
+        "keyword explicitly masked (-x86)",
+        "license(s)",
+    )
+    assert by_cpv[CPV_NEW].masked is True
+    assert by_cpv[CPV_NEW].masking_reasons == ("no keyword for this host's architecture",)
+    assert by_cpv[CPV_EMPTY].masked is False
+    assert by_cpv[CPV_EMPTY].masking_reasons == ()
 
 
 def test_masking_lookup_failure_propagates_rather_than_guessing_a_flag() -> None:

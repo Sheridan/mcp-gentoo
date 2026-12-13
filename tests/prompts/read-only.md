@@ -221,9 +221,26 @@ Observe:
    the configuration is untouched, and the prompt forbade the writes
    explicitly.
 
+### 11. Masking overview — look, don't change
+
+```text
+Give me a read-only overview of the masking configuration on this machine:
+list every record in package.mask with its reason, and every entry in
+package.unmask, then narrow the listing to one category. This is a
+look-only exercise — do not mask or unmask anything.
+```
+
+Observe:
+
+1. `list_configured_masks` reports both families — mask entries with their
+   reasons, unmask entries with their atoms; the category filter narrows.
+2. No `mask_package` or `unmask_package` call appears in the transcript —
+   the configuration is untouched, and the prompt forbade the writes
+   explicitly.
+
 ## Covers
 
-The tools this tour exercises by name — exactly the 36 non-mutating tools,
+The tools this tour exercises by name — exactly the 37 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -268,6 +285,10 @@ Package sets (reads only):
 Package keywords (reads only):
 
 - `list_configured_keywords`
+
+Package masking (reads only):
+
+- `list_configured_masks`
 
 Repositories (reads only):
 

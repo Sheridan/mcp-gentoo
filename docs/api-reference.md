@@ -63,6 +63,14 @@ page.
 
 ::: mcp_gentoo.package_keywords
 
+## mcp_gentoo.portage_masks
+
+::: mcp_gentoo.portage_masks
+
+## mcp_gentoo.package_masks
+
+::: mcp_gentoo.package_masks
+
 ## mcp_gentoo.host_info
 
 ::: mcp_gentoo.host_info

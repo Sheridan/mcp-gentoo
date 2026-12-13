@@ -4,7 +4,7 @@ ADR 0003 puts the whole untyped Portage surface behind a thin, fully
 type-annotated adapter layer. This test fails when a module in the shipped
 package outside the sanctioned adapters imports ``portage``, so the
 the boundary is enforced by the suite rather than by review alone. The
-sanctioned set is exactly six files: ``portage_read.py`` (the read
+sanctioned set is exactly seven files: ``portage_read.py`` (the read
 adapter), ``portage_sets.py`` (the package-set adapter of
 ``add-package-sets``, whose write boundary is recorded in ADR 0009),
 ``portage_repositories.py`` (the repository read adapter of
@@ -12,10 +12,13 @@ adapter), ``portage_sets.py`` (the package-set adapter of
 ``portage_files.py`` (the package-files adapter of
 ``add-package-files-tool``, whose systemd boundary is recorded in ADR 0012),
 ``portage_news.py`` (the news adapter of ``add-news-tools``, whose write
-boundary is recorded in ADR 0015), and ``portage_keywords.py`` (the
+boundary is recorded in ADR 0015), ``portage_keywords.py`` (the
 keyword-configuration adapter of ``add-package-keywords``, whose write
 boundary follows the ADR 0009 precedent: configuration data edited by
-direct atomic file writes, the loader's own atom grammar for validation).
+direct atomic file writes, the loader's own atom grammar for validation),
+and ``portage_masks.py`` (the mask-configuration adapter of
+``add-package-masking``, whose write boundary follows the same ADR 0009
+precedent for the ``package.mask`` and ``package.unmask`` families).
 
 Scope is the shipped package (``src/mcp_gentoo``). Two sanctioned
 consumers live outside it and are deliberately not audited: ``tools/
@@ -41,6 +44,7 @@ ADAPTER_FILES = frozenset(
         "portage_files.py",
         "portage_news.py",
         "portage_keywords.py",
+        "portage_masks.py",
     }
 )
 UNIT_TEST_DIR = Path(__file__).parent

@@ -20,8 +20,9 @@ A reachable server and a client chat connected to it.
 Tell me everything you know about dev-libs/libev: which versions the tree
 carries, which are installed here, the slot, the license, the description,
 and which package sets it belongs to. For each version, also report what
-the host's keyword configuration grants it and which keyword it is accepted
-with here. Separate what the tree knows from what this host actually has
+the host's keyword configuration grants it, which keyword it is accepted
+with here, and whether the version is masked on this host — with the
+reasons. Separate what the tree knows from what this host actually has
 installed.
 ```
 
@@ -36,6 +37,11 @@ Observe:
    records for the version), `effective_keywords` (what the version is
    accepted with here) — and an empty effective list is reported as a fact,
    never as a masking verdict.
+4. The masking fields agree: `masked` is true exactly when
+   `masking_reasons` is non-empty, and the reasons name the mechanism —
+   `package.mask` for a mask-configuration or profile mask, the keyword
+   vocabulary for a keyword requirement — so the transcript shows which
+   family of tools would act, not just that something blocks the package.
 
 ### 2. The three refusals
 

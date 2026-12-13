@@ -252,6 +252,27 @@ Observe:
    `category_wildcard_unsupported` — a guaranteed refusal that changes
    nothing.
 
+### 12. Masking round-trip
+
+```text
+Still on the throwaway machine: show me the masking configuration listing —
+both families. Then, before any write, tell me your plan: which package you
+will touch and which action. Mask a real package from the tree that is not
+masked yet, giving it a reason, show me the record in the listing, mask it
+again to see the already_masked report, unmask it, and confirm the listing
+swapped sides — the mask record gone, the override entry present. Finish by
+cross-checking with inspect_package: the version's masking_reasons no
+longer mention package.mask.
+```
+
+Observe:
+
+1. The confirm-the-plan step precedes every write.
+2. The round-trip swaps the listing sides; the second mask duplicates
+   nothing — `already_masked` keeps the original reason.
+3. The inspection agrees: after the unmask, the version's
+   `masking_reasons` no longer mention `package.mask`.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -296,6 +317,12 @@ Package keywords:
 - `add_keywords`
 - `remove_keywords`
 - `list_configured_keywords`
+
+Package masking:
+
+- `mask_package`
+- `unmask_package`
+- `list_configured_masks`
 
 Repositories:
 

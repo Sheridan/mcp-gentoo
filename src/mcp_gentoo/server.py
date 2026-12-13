@@ -44,6 +44,7 @@ from mcp_gentoo import (
     package_files,
     package_info,
     package_keywords,
+    package_masks,
     package_search,
     package_sets,
     portage_environment,
@@ -165,6 +166,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_files.register(server)
     package_sets.register(server)
     package_keywords.register(server)
+    package_masks.register(server)
     portage_environment.register(server)
     repositories.register(server)
     file_tools.register(server)

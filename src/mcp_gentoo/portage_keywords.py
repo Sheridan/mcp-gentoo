@@ -1,29 +1,33 @@
-"""The keyword-configuration adapter: scanning the per-package keyword records.
+"""The keyword-configuration adapter: the keyword family's engine and read side.
 
-This is one more sanctioned Portage-access module beside the existing five
-(ADR 0003); the boundary audit in ``tests/unit/test_portage_boundary.py``
-sanctions ``portage_keywords.py`` for the matching helpers that reuse
-Portage's own configuration view — ``settings.pkeywordsdict``,
+The family-agnostic configuration-file machinery — the line scanner with
+file+line provenance, the family-neutral input judge, the file plan and
+renderer, the atomic writes, and the crash-safe file-to-directory migration
+with orphan recovery — lives in :mod:`mcp_gentoo.config_files`, shared with
+the masking adapter so the families cannot drift in their file semantics.
+This module owns what is keyword-specific:
+
+- the keyword-token grammar and the token-union merge that maintains the
+  one-record-per-package invariant by line surgery across every source
+  file, including the legacy ``package.keywords``;
+- the covering-wildcard gate and the write engine over the scanned
+  configuration;
+- the loader-flag ``Atom`` validator binding — this module's Portage touch
+  on the write side — and the host's ``ACCEPT_KEYWORDS`` snapshot;
+- the read entries: ``list_configured`` (the listing tool's scan) and
+  ``keyword_facts_for_version`` (the acceptance formula behind
+  ``package_info``'s keyword fields, traps 31–34).
+
+This is one of the sanctioned Portage-access modules (ADR 0003); the
+boundary audit in ``tests/unit/test_portage_boundary.py`` sanctions
+``portage_keywords.py`` for the matching helpers that reuse Portage's own
+configuration view — ``settings.pkeywordsdict``,
 ``ordered_by_atom_specificity``, the acceptance formula (traps 31–34). The
 write side follows the ADR 0009 precedent: keyword records are configuration
 data (atom plus keyword tokens per line, Portage's loader the only reader),
 edited by direct atomic file operations — tempfile + ``os.replace``, the
 ``repos_conf.py`` path — and never through an ``emerge`` subprocess, which has
 no command that edits keyword configuration at all.
-
-This module owns:
-
-- the line scanner for both configuration forms — a single file, or a
-  directory read recursively under Portage's own file-selection rules (trap
-  30) — with file+line provenance for the write tools' reports;
-- the consolidation engine that maintains the one-record-per-package
-  invariant by line surgery across every source file, including the legacy
-  ``package.keywords``;
-- the crash-safe file-to-directory migration with its hidden temporary
-  backup;
-- the read entries: ``list_configured`` (the listing tool's scan) and
-  ``keyword_facts_for_version`` (the acceptance formula behind
-  ``package_info``'s keyword fields, traps 31–34).
 
 The ``portage`` imports are deliberately lazy — inside the matching helpers —
 so this module imports cleanly on a machine without Portage and the unit
@@ -35,61 +39,70 @@ recorded in ``docs/portage-api-traps.md`` (traps 29–34).
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import os
 import re
-import stat
-import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from mcp_gentoo.config_files import (
+    _MIGRATION_ORPHAN_SUFFIX as _MIGRATION_ORPHAN_SUFFIX,
+)
+from mcp_gentoo.config_files import (
+    CONFIG_ROOT_ENV_VAR,
+    DEFAULT_CONFIG_ROOT,
+    InputRefusal,
+    _category_of,
+    _comment_suffix,
+    _FilePlan,
+    _record_line,
+    _render_file,
+    _wildcard_covers,
+    _write_atomic,
+    ensure_directory_form,
+    is_config_wildcard,
+    judge_input_atom,
+    plan_for,
+    scan_config,
+)
+from mcp_gentoo.config_files import (
+    ConfigForm as ConfigForm,
+)
+from mcp_gentoo.config_files import (
+    ConfigKind as ConfigKind,
+)
+from mcp_gentoo.config_files import (
+    ConfigRecord as ConfigRecord,
+)
+from mcp_gentoo.config_files import (
+    ConsolidatedRecord as ConsolidatedRecord,
+)
+from mcp_gentoo.config_files import (
+    MigrationError as MigrationError,
+)
+from mcp_gentoo.config_files import (
+    _config_files as _config_files,
+)
+from mcp_gentoo.config_files import (
+    _orphan_path as _orphan_path,
+)
+from mcp_gentoo.config_files import (
+    _parse_line as _parse_line,
+)
+from mcp_gentoo.config_files import (
+    _split_migration as _split_migration,
+)
 from mcp_gentoo.portage_read import _PORTAGE_LOCK
 
 logger = logging.getLogger(__name__)
-
-CONFIG_ROOT_ENV_VAR = "MCP_GENTOO_PORTAGE_CONFIG_ROOT"
-"""The config-root override the integration suite sets to isolate the host.
-
-Shared with the package-set and repos.conf adapters so one variable redirects
-all of them; unset, the daemon's real ``/`` config root applies.
-"""
-
-DEFAULT_CONFIG_ROOT = "/"
-"""The config root in effect when :data:`CONFIG_ROOT_ENV_VAR` is unset."""
 
 _ACCEPT_KEYWORDS_SUBPATH = os.path.join("etc", "portage", "package.accept_keywords")
 """The keyword configuration location under a config root (Portage's global config)."""
 
 _LEGACY_KEYWORDS_SUBPATH = os.path.join("etc", "portage", "package.keywords")
 """The legacy keyword configuration location, still read by Portage (trap 33)."""
-
-BACKUP_SUFFIX = "~"
-"""Editors' backup suffix; the loader skips those files, so does the scanner (trap 30)."""
-
-VCS_DIR_NAMES = ("CVS", "RCS", "SCCS", ".bzr", ".git", ".hg", ".svn")
-"""The directory names ``portage.const.VCS_DIRS`` carries; the recursive read skips them (trap 30)."""
-
-_UNCLASSIFIED_NAME = "_unclassified_"
-"""The migration's catch-all: orphaned comments and unparseable lines land here (design decision 5)."""
-
-_MIGRATION_ORPHAN_SUFFIX = ".mcp-gentoo-migrating"
-"""The hidden temporary backup's suffix during a file-to-directory migration (design decision 5)."""
-
-
-class ConfigKind(StrEnum):
-    """The form the keyword configuration takes at a scanned path.
-
-    ``file`` is the legacy single-file form (migrated on the first write);
-    ``directory`` is the canonical per-category form; ``absent`` means the
-    path does not exist — a successful empty configuration, never an error.
-    """
-
-    ABSENT = "absent"
-    FILE = "file"
-    DIRECTORY = "directory"
 
 
 class WriteStatus(StrEnum):
@@ -120,75 +133,6 @@ class Rejection(StrEnum):
     CATEGORY_WILDCARD_UNSUPPORTED = "category_wildcard_unsupported"
     COVERED_BY_WILDCARD = "covered_by_wildcard"
     NOT_FOUND = "not_found"
-
-
-@dataclass(frozen=True, slots=True)
-class ConfigRecord:
-    """One parsed configuration line, with its provenance.
-
-    ``atom`` and ``tokens`` follow the loader's line grammar (trap 29):
-    whitespace-split, with every field from the first ``#``-prefixed one on
-    dropped. ``raw`` keeps the original line verbatim so untouched content
-    survives an edit byte-for-byte. Whether the atom is valid under the
-    grammar is the validator's judgement, not the scanner's — the scanner
-    reports structure, the validator reports meaning.
-    """
-
-    file: str
-    """The absolute path of the file the line came from."""
-
-    line_number: int
-    """The 1-based line number within that file."""
-
-    atom: str
-    """The first field, as written — ``cat/pkg``, ``=cat/pkg-1.2``, ``cat/*``…"""
-
-    tokens: tuple[str, ...]
-    """The remaining fields: the keyword tokens, empty for a tokenless record."""
-
-    raw: str
-    """The original line, verbatim including any comment."""
-
-
-@dataclass(frozen=True, slots=True)
-class ConfigForm:
-    """The keyword configuration at one scanned path.
-
-    ``records`` are in deterministic order — files sorted by path, lines by
-    number — so a listing is stable across calls.
-    """
-
-    path: str
-    """The path that was scanned."""
-
-    kind: ConfigKind
-    """The form found: ``file``, ``directory``, or ``absent``."""
-
-    records: tuple[ConfigRecord, ...]
-    """Every parsed line of every consumed file, loader-order."""
-
-
-@dataclass(frozen=True, slots=True)
-class ConsolidatedRecord:
-    """A record absorbed into the canonical one during consolidation.
-
-    The provenance of one absorbed line, reported under ``consolidated_from``
-    so the operator sees where a record used to live — wherever it lived:
-    another file of the configuration directory, the legacy file, or a
-    duplicate line inside the canonical file itself.
-    """
-
-    file: str
-    """The file the record was removed from."""
-
-    line_number: int
-    """The 1-based line number the record occupied there."""
-
-    atom: str
-    """The record's atom as written."""
-
-    tokens: tuple[str, ...]
-    """The record's keyword tokens as written."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,111 +201,7 @@ def default_legacy_keywords_path() -> str:
     return os.path.join(config_root, _LEGACY_KEYWORDS_SUBPATH)
 
 
-def _loader_skips(name: str) -> bool:
-    """Whether the loader's recursive read skips a basename (trap 30).
-
-    Hidden names and ``~``-suffixed editor backups are invisible to Portage;
-    the scanner's view of "what is configured" has to match, or consolidation
-    would move records Portage never reads.
-    """
-    return name.startswith(".") or name.endswith(BACKUP_SUFFIX)
-
-
-def _config_files(directory: str) -> list[str]:
-    """The regular files under *directory*, mirroring ``portage.util._recursive_file_list``.
-
-    The walk is recursive; hidden and ``~``-suffixed names are skipped at
-    every level, the ``VCS_DIR_NAMES`` directories are not descended into,
-    and a permission error propagates exactly where the loader raises
-    ``PermissionDenied`` (trap 30). The result is sorted by path.
-    """
-    files: list[str] = []
-    stack = [directory]
-    while stack:
-        current = stack.pop()
-        try:
-            entries = sorted(os.scandir(current), key=lambda entry: entry.name)
-        except PermissionError:
-            raise
-        except OSError:
-            continue
-        for entry in entries:
-            if _loader_skips(entry.name):
-                continue
-            if entry.is_dir(follow_symlinks=True):
-                if entry.name in VCS_DIR_NAMES:
-                    continue
-                stack.append(entry.path)
-            elif entry.is_file(follow_symlinks=True):
-                files.append(entry.path)
-    return sorted(files)
-
-
-def _read_text(path: str) -> str:
-    """Read one configuration file; a vanished file reads as empty (the loader's semantics).
-
-    ``errors="replace"`` so an undecodable byte survives a rewrite rather than
-    failing the edit (the ``repos_conf.py`` precedent).
-    """
-    try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            return handle.read()
-    except FileNotFoundError:
-        return ""
-
-
-def _parse_line(path: str, line_number: int, raw: str) -> ConfigRecord | None:
-    """One raw line as a record under the loader's line grammar (trap 29) — pure.
-
-    Whitespace-split; every field from the first ``#``-prefixed one on drops,
-    so trailing comments vanish and a comment-only or blank line yields
-    ``None``. A line whose only field is the atom survives with empty tokens —
-    the tokenless "~arch" record (trap 32).
-    """
-    kept: list[str] = []
-    for part in raw.split():
-        if part.startswith("#"):
-            break
-        kept.append(part)
-    if not kept:
-        return None
-    return ConfigRecord(
-        file=path,
-        line_number=line_number,
-        atom=kept[0],
-        tokens=tuple(kept[1:]),
-        raw=raw,
-    )
-
-
-def _scan_file(path: str) -> list[ConfigRecord]:
-    """The records of one configuration file, in line order."""
-    records = []
-    for line_number, raw in enumerate(_read_text(path).splitlines(), start=1):
-        record = _parse_line(path, line_number, raw)
-        if record is not None:
-            records.append(record)
-    return records
-
-
-def scan_config(path: str) -> ConfigForm:
-    """The keyword configuration at *path* as the scanner finds it.
-
-    Mirrors the loader's view of the world: a missing path is ``ABSENT`` (a
-    successful empty configuration, never an error); a single file is
-    ``FILE``; a directory is ``DIRECTORY`` scanned recursively under
-    Portage's file-selection rules (trap 30). Atom validity is not judged
-    here — the scanner reports structure, the validator reports meaning.
-    """
-    if not os.path.exists(path):
-        return ConfigForm(path=path, kind=ConfigKind.ABSENT, records=())
-    if os.path.isdir(path):
-        records = tuple(record for file in _config_files(path) for record in _scan_file(file))
-        return ConfigForm(path=path, kind=ConfigKind.DIRECTORY, records=records)
-    return ConfigForm(path=path, kind=ConfigKind.FILE, records=tuple(_scan_file(path)))
-
-
-# --- The validation layer: token grammar, atom grammar, refusals ----------------
+# --- The keyword grammar: tokens, refusals, the loader-atom validator ---------------
 
 _KEYWORD_TOKEN = re.compile(r"\*\*|~?[A-Za-z0-9][A-Za-z0-9._-]*")
 """The keyword-token grammar (design decision 7).
@@ -407,36 +247,22 @@ def dedupe_tokens(tokens: Sequence[str]) -> tuple[str, ...]:
     return tuple(out)
 
 
-def is_config_wildcard(atom: str) -> bool:
-    """Whether *atom* carries the category wildcard (``cat/*``) or the global one (``*/*``).
-
-    Both are first-class forms of a configuration *file* (trap 29) that the
-    tools refuse as *input*: whole-category acceptance is not supported, and
-    the refusal carries its own status (``category_wildcard_unsupported``),
-    never the generic ``invalid_atom``. The check is the ``/*`` substring:
-    package names carry neither ``*`` nor ``/``, so any entry containing it
-    is a wildcard form — with or without a slot or repository suffix
-    (``cat/*:3``, ``*/*::gentoo``) — or a malformed glob the policy refuses
-    just the same. A bare ``*`` carries no ``/*`` and falls through to the
-    grammar, which refuses it as ``invalid_atom``.
-    """
-    return "/*" in atom
-
-
 def judge_atom(atom: str, validate: Callable[[str], bool]) -> Rejection | None:
-    """The per-package refusal for *atom*, or ``None`` when it may proceed — pure.
+    """The per-package refusal for *atom*, or ``None`` when it may proceed.
 
-    The wildcard policy is judged **before** the grammar: ``cat/*`` and
-    ``*/*`` parse under the loader's flags, so a grammar-only verdict would
-    call them valid and the policy refusal would never fire. The validator is
-    injected so the pure core stays Portage-free (the ``portage_sets``
-    decision-4 pattern).
+    The shared judge (:func:`mcp_gentoo.config_files.judge_input_atom`)
+    carries the family-neutral policy — the wildcard refusal judged before
+    the grammar refusal; this wrapper maps its verdict onto the keyword
+    vocabulary, which adds ``covered_by_wildcard`` and ``not_found`` inside
+    the write engine. The validator is injected so this call site stays
+    Portage-free (the ``portage_sets`` decision-4 pattern).
     """
-    if is_config_wildcard(atom):
+    refusal = judge_input_atom(atom, validate)
+    if refusal is None:
+        return None
+    if refusal is InputRefusal.CATEGORY_WILDCARD_UNSUPPORTED:
         return Rejection.CATEGORY_WILDCARD_UNSUPPORTED
-    if not validate(atom):
-        return Rejection.INVALID_ATOM
-    return None
+    return Rejection.INVALID_ATOM
 
 
 def check_empty_parameters(packages: Sequence[str], keywords: Sequence[str]) -> str | None:
@@ -475,37 +301,15 @@ def build_config_atom_validator() -> Callable[[str], bool]:
     return validate
 
 
-# --- The consolidation engine: pure file logic, no Portage ----------------------
+# --- The consolidation engine: pure file logic over the scanned records -------------
 
 # The engine is a pure function of (targets, tokens, host ACCEPT_KEYWORDS, the
 # injected validator, the two configuration paths) over the scanned records.
 # Everything Portage-flavoured — the validator, the host's ACCEPT_KEYWORDS —
 # arrives injected, so the unit suite exercises the real merge/surgery logic
-# without a Portage import (the portage_sets decision-4 pattern).
-
-
-def _category_of(atom: str) -> str:
-    """The category part of a validated non-wildcard atom — pure.
-
-    Operator and pin prefixes (``=``, ``>=``, ``<=``, ``~``) strip away; the
-    category is everything before the first ``/``. The loader grammar
-    guarantees a ``/`` survives validation (trap 29).
-    """
-    return atom.lstrip("=<>~").split("/", 1)[0]
-
-
-def _wildcard_covers(record_atom: str, category: str) -> bool:
-    """Whether a configuration record's atom is a wildcard covering *category* — pure.
-
-    Covers ``cat/*``-shaped records (with any slot or repository suffix, e.g.
-    ``cat/*:3``, ``*/*::gentoo``) whose category is ``*`` or the target's.
-    Exact-atom records never cover — consolidation matches exact strings only
-    (spec: one record per package).
-    """
-    record_category, slash, name = record_atom.lstrip("=<>~").partition("/")
-    if not slash:
-        return False
-    return record_category == "*" or (record_category == category and name.startswith("*"))
+# without a Portage import (the portage_sets decision-4 pattern). The shared
+# line scanner, plan, renderer, and writer come from
+# :mod:`mcp_gentoo.config_files`.
 
 
 def _materialized_tokens(tokens: Sequence[str], accept_keywords: Sequence[str]) -> list[str]:
@@ -518,98 +322,6 @@ def _materialized_tokens(tokens: Sequence[str], accept_keywords: Sequence[str]) 
     if tokens:
         return list(tokens)
     return ["~" + token for token in accept_keywords if token[:1] not in ("~", "-")]
-
-
-def _comment_suffix(raw: str) -> str:
-    """The trailing-comment portion of a record line, comment and all — pure.
-
-    ``"cat/pkg ~amd64 # testing"`` yields ``" # testing"``; rewriting or
-    moving the line keeps the operator's note verbatim — the preservation
-    promise covers the comments on the lines the call edits, not only the
-    untouched ones.
-    """
-    fields = raw.split()
-    for index, part in enumerate(fields):
-        if part.startswith("#"):
-            return " " + " ".join(fields[index:])
-    return ""
-
-
-def _record_line(atom: str, tokens: Sequence[str], comment: str = "") -> str:
-    """Render one canonical record line — pure."""
-    if not tokens:
-        return f"{atom}{comment}"
-    return f"{atom} {' '.join(tokens)}{comment}"
-
-
-def _plan(context: _WriteContext, path: str) -> _FilePlan:
-    """The edit plan for *path*, created from its scanned content on first touch."""
-    plan = context.plans.get(path)
-    if plan is None:
-        plan = context.plans[path] = _FilePlan(original=_read_text(path))
-    return plan
-
-
-@dataclass
-class _FilePlan:
-    """The pending edits of one file: per-line replacements, deletions, appends.
-
-    ``original`` is the file text as scanned (``""`` for a file that does not
-    exist yet); ``actions`` maps 1-based line numbers to replacement text or
-    ``None`` for deletion; ``appended`` are lines to add at the end. The plan
-    renders once, at execution, so every file is written atomically from a
-    consistent snapshot — comments, blank lines, and other atoms' lines pass
-    through byte-for-byte.
-    """
-
-    original: str
-    actions: dict[int, str | None] = field(default_factory=dict)
-    appended: list[str] = field(default_factory=list)
-
-
-def _render_file(original: str, actions: dict[int, str | None], appended: list[str]) -> str:
-    """Apply a file plan to its original text — pure."""
-    out: list[str] = []
-    for number, line in enumerate(original.splitlines(keepends=True), start=1):
-        if number in actions:
-            replacement = actions[number]
-            if replacement is not None:
-                out.append(replacement if replacement.endswith("\n") else replacement + "\n")
-            # ``None`` deletes the line.
-        else:
-            out.append(line)
-    body = "".join(out)
-    if appended:
-        if body and not body.endswith("\n"):
-            body += "\n"
-        body += "".join(line if line.endswith("\n") else line + "\n" for line in appended)
-    return body
-
-
-def _write_atomic(path: str, text: str) -> None:
-    """Write *text* to *path* atomically (tempfile + ``os.replace``).
-
-    An existing file keeps its mode; a new one is created ``0644`` — the
-    convention the host's ``/etc/portage`` configuration carries. The parent
-    directory is created when absent; a failure removes the tempfile (the
-    ``repos_conf.py`` path, ADR 0009).
-    """
-    directory = os.path.dirname(path) or "."
-    os.makedirs(directory, exist_ok=True)
-    handle_fd, tmp = tempfile.mkstemp(dir=directory, prefix=".mcp-gentoo-", suffix=".tmp")
-    try:
-        try:
-            mode = stat.S_IMODE(os.stat(path).st_mode)
-        except FileNotFoundError:
-            mode = 0o644
-        os.fchmod(handle_fd, mode)
-        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
 
 
 @dataclass(frozen=True, slots=True)
@@ -633,6 +345,11 @@ class _WriteContext:
 
     plans: dict[str, _FilePlan] = field(default_factory=dict)
     """The per-file edit plans accumulated across the batch."""
+
+
+def _plan(context: _WriteContext, path: str) -> _FilePlan:
+    """The edit plan for *path*, created from its scanned content on first touch."""
+    return plan_for(context.plans, path)
 
 
 def _plan_add(
@@ -883,185 +600,33 @@ def _refusal_detail(pkg: str, verdict: Rejection) -> str:
     )
 
 
-# --- The migration: single file to directory, crash-safe (design decision 5) -----
-
-
-class MigrationError(RuntimeError):
-    """The file-to-directory conversion failed midway; the original is restored.
-
-    The exception carries the failure out of ``_ensure_directory_form`` after
-    the best-effort rollback ran; a rollback that cannot complete leaves the
-    hidden orphan in place for the next call's recovery.
-    """
-
-
-def _orphan_path(path: str) -> str:
-    """The hidden temporary backup beside *path* during a migration.
-
-    ``.package.accept_keywords.mcp-gentoo-migrating`` — hidden, so Portage's
-    loader and our scanner both skip it (trap 30), and on the same
-    filesystem, so the rename that starts the conversion is atomic.
-    """
-    parent = os.path.dirname(path) or "."
-    return os.path.join(parent, "." + os.path.basename(path) + _MIGRATION_ORPHAN_SUFFIX)
-
-
-@dataclass(frozen=True, slots=True)
-class _MigrationPlan:
-    """Where every line of the original file goes — the pure product of the split."""
-
-    files: dict[str, list[str]]
-    """Target file name → its raw lines, in original order, verbatim."""
-
-    wildcards: list[tuple[int, str]]
-    """The loader-valid wildcard records found: (line number, raw line)."""
-
-
-def _split_migration(text: str, validate: Callable[[str], bool]) -> _MigrationPlan:
-    """Split a single-file configuration into per-category file contents — pure.
-
-    Comments attach to the category of the atom line that follows; a comment
-    block with no following valid atom, and lines whose atom fails the
-    loader grammar, move to ``_unclassified_``; blank lines drop — they carry
-    no content. Every atom and comment line lands verbatim: the split loses
-    nothing, which is what the post-write verification checks.
-    """
-    files: dict[str, list[str]] = {}
-    wildcards: list[tuple[int, str]] = []
-    pending: list[str] = []
-
-    def add(name: str, line: str) -> None:
-        files.setdefault(name, []).append(line)
-
-    def flush_pending(target: str) -> None:
-        for line in pending:
-            add(target, line)
-        pending.clear()
-
-    for number, raw in enumerate(text.splitlines(), start=1):
-        record = _parse_line("<migration>", 0, raw)
-        if record is None:
-            if raw.strip():
-                pending.append(raw)  # a comment line, awaiting its atom
-            continue  # blank lines drop
-        if validate(record.atom) and is_config_wildcard(record.atom):
-            wildcards.append((number, raw))
-            flush_pending(_UNCLASSIFIED_NAME)
-            continue
-        if not validate(record.atom):
-            flush_pending(_UNCLASSIFIED_NAME)
-            add(_UNCLASSIFIED_NAME, raw)
-            continue
-        category = _category_of(record.atom)
-        flush_pending(category)
-        add(category, raw)
-    flush_pending(_UNCLASSIFIED_NAME)
-    return _MigrationPlan(files=files, wildcards=wildcards)
-
-
-def _render_migration_file(lines: Sequence[str]) -> str:
-    """Render one planned migration file — every line verbatim, newline-terminated."""
-    return "".join(line + "\n" for line in lines)
-
-
-def _verify_preservation(path: str, plan: _MigrationPlan) -> None:
-    """Read every planned file back; its lines must be there, verbatim and in order.
-
-    The durability gate between "written" and "backup deleted": a mismatch
-    raises :class:`MigrationError` and the caller restores the original.
-    """
-    for name, lines in plan.files.items():
-        written = _read_text(os.path.join(path, name)).splitlines()
-        if written != list(lines):
-            raise MigrationError(f"migration verification failed for {name!r}")
-
-
-def _fsync_dir(path: str) -> None:
-    """Make the directory's entries durable before the backup goes away."""
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def _write_migration(path: str, plan: _MigrationPlan) -> None:
-    """Write the planned files, verify them, and fsync the directory."""
-    os.makedirs(path, exist_ok=True)
-    for name, lines in plan.files.items():
-        _write_atomic(os.path.join(path, name), _render_migration_file(lines))
-    _verify_preservation(path, plan)
-    _fsync_dir(path)
-
-
-def _restore_original(path: str, orphan: str, plan: _MigrationPlan) -> None:
-    """Best-effort rollback: remove the partial directory, rename the backup back.
-
-    Only the files the migration itself planned are removed — the directory
-    did not exist before the conversion, so everything inside it is the
-    conversion's own. A restore that cannot complete leaves the orphan in
-    place; the next write operation recovers it.
-    """
-    if os.path.isdir(path):
-        for name in plan.files:
-            with contextlib.suppress(OSError):
-                os.unlink(os.path.join(path, name))
-        with contextlib.suppress(OSError):
-            os.rmdir(path)
-    if os.path.exists(orphan) and not os.path.lexists(path):
-        os.rename(orphan, path)
-
-
-def _recover_orphan(path: str, orphan: str, validate: Callable[[str], bool]) -> None:
-    """Complete a migration a crashed run left half-done, from the orphan's content.
-
-    The wildcard gate ran before the crashed run's rename, so the same
-    content cannot newly block; the split is re-run and the files rewritten —
-    idempotent over a partial or complete directory alike.
-    """
-    plan = _split_migration(_read_text(orphan), validate)
-    _write_migration(path, plan)
-    os.unlink(orphan)
-    logger.debug("completed an interrupted keyword-config migration at %s", path)
+# --- The migration entry: the shared machinery under the keyword voice --------------
 
 
 def _ensure_directory_form(path: str, validate: Callable[[str], bool]) -> WriteResult | None:
-    """Make *path* a directory before a write, migrating the single-file form.
+    """Make the keyword configuration a directory before a write (design decision 5).
 
-    Returns the blocking result when wildcard records prevent the migration —
-    nothing is touched in that case — or ``None`` when the write may proceed
-    (directory, absent, or freshly migrated). An orphan backup from a crashed
-    run is recovered first (design decision 5); reads never call this.
+    The shared machinery (:func:`mcp_gentoo.config_files.ensure_directory_form`)
+    runs the crash-safe conversion — orphan recovery, the wildcard gate, the
+    verified split — with this module's ``_write_atomic``, resolved from the
+    module namespace at call time so the tests can fail the write deliberately.
+    The blocking instruction is formatted here in the keyword voice; reads
+    never call this.
     """
-    orphan = _orphan_path(path)
-    if os.path.exists(orphan):
-        _recover_orphan(path, orphan, validate)
+    block = ensure_directory_form(path, validate, write_atomic=_write_atomic)
+    if block is None:
         return None
-    if not os.path.isfile(path):
-        return None  # directory or absent — nothing to migrate
-    text = _read_text(path)
-    plan = _split_migration(text, validate)
-    if plan.wildcards:
-        listing = "; ".join(f"line {number}: {raw!r}" for number, raw in plan.wildcards)
-        return WriteResult(
-            WriteStatus.MIGRATION_BLOCKED_BY_WILDCARDS,
-            reason=(
-                f"The keyword configuration at {path} is a single file carrying "
-                f"wildcard record(s) the tools do not support — {listing}. "
-                "Whole-category and global acceptance are not supported; ask the "
-                "operator to replace the wildcard records with per-package ones. "
-                "The file was not modified."
-            ),
-        )
-    os.rename(path, orphan)
-    try:
-        _write_migration(path, plan)
-    except BaseException:
-        _restore_original(path, orphan, plan)
-        raise
-    os.unlink(orphan)
-    logger.debug("migrated keyword configuration %s from file to directory", path)
-    return None
+    listing = "; ".join(f"line {number}: {raw!r}" for number, raw in block.offending)
+    return WriteResult(
+        WriteStatus.MIGRATION_BLOCKED_BY_WILDCARDS,
+        reason=(
+            f"The keyword configuration at {block.path} is a single file carrying "
+            f"wildcard record(s) the tools do not support — {listing}. "
+            "Whole-category and global acceptance are not supported; ask the "
+            "operator to replace the wildcard records with per-package ones. "
+            "The file was not modified."
+        ),
+    )
 
 
 # --- The matching core: pure resolution, no Portage -------------------------------
@@ -1096,7 +661,7 @@ def resolve_effective_tokens(
     sorted order, are the answer; the legacy ``*`` / ``~*`` live-ebuild
     conventions keep their acceptance branches. An empty tuple means no
     accepted token covers the version — a fact, never a masking
-    interpretation (spec: masking stays out of scope).
+    interpretation.
     """
     accepted = set(accept_keywords) | set(config_tokens)
     if "**" in accepted:

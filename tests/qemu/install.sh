@@ -179,6 +179,16 @@ REMOTE
     # vgcreate/vgchange/lvcreate. Pin the flag for this VM.
     vm "mkdir -p ${MNT}/etc/portage/package.use"
     vm "printf 'sys-fs/lvm2 lvm\n' > ${MNT}/etc/portage/package.use/qemu-test"
+    # The masking test surface (add-package-masking): the guest carries both
+    # configuration families in directory form, so the image resembles a host
+    # the masking tools manage. The integration suite stays isolated from
+    # these fixtures — every mutation scenario runs against a per-test
+    # isolated root, and the profile-override scenario builds its own scratch
+    # repository — so they are realism for manual runs, not test state, and
+    # nothing in the suite depends on or mutates them.
+    vm "mkdir -p ${MNT}/etc/portage/package.mask ${MNT}/etc/portage/package.unmask"
+    vm "printf 'mcp-gentoo-test-a/pkg\n' > ${MNT}/etc/portage/package.mask/qemu-fixture"
+    vm "printf 'mcp-gentoo-test-b/pkg\n' > ${MNT}/etc/portage/package.unmask/qemu-fixture"
 }
 
 do_tree_sync() {

@@ -4,7 +4,7 @@ ADR 0003 puts the whole untyped Portage surface behind a thin, fully
 type-annotated adapter layer. This test fails when a module in the shipped
 package outside the sanctioned adapters imports ``portage``, so the
 the boundary is enforced by the suite rather than by review alone. The
-sanctioned set is exactly seven files: ``portage_read.py`` (the read
+sanctioned set is exactly eight files: ``portage_read.py`` (the read
 adapter), ``portage_sets.py`` (the package-set adapter of
 ``add-package-sets``, whose write boundary is recorded in ADR 0009),
 ``portage_repositories.py`` (the repository read adapter of
@@ -16,9 +16,14 @@ boundary is recorded in ADR 0015), ``portage_keywords.py`` (the
 keyword-configuration adapter of ``add-package-keywords``, whose write
 boundary follows the ADR 0009 precedent: configuration data edited by
 direct atomic file writes, the loader's own atom grammar for validation),
-and ``portage_masks.py`` (the mask-configuration adapter of
+``portage_masks.py`` (the mask-configuration adapter of
 ``add-package-masking``, whose write boundary follows the same ADR 0009
-precedent for the ``package.mask`` and ``package.unmask`` families).
+precedent for the ``package.mask`` and ``package.unmask`` families), and
+``portage_use_flags.py`` (the USE-flag-configuration adapter of
+``add-use-flag-write-tools``, whose per-package writes follow the ADR 0009
+precedent for the ``package.use`` family with the loader's own atom grammar
+for validation — trap 36 — and whose global ``make.conf`` target is bounded
+by ADR 0017 of the same change).
 
 Scope is the shipped package (``src/mcp_gentoo``). Two sanctioned
 consumers live outside it and are deliberately not audited: ``tools/
@@ -45,9 +50,94 @@ ADAPTER_FILES = frozenset(
         "portage_news.py",
         "portage_keywords.py",
         "portage_masks.py",
+        "portage_use_flags.py",
     }
 )
 UNIT_TEST_DIR = Path(__file__).parent
+
+MAKE_CONF_WRITER = "portage_make_conf.py"
+"""The one sanctioned make.conf writer (ADR 0017 of add-use-flag-write-tools)."""
+
+
+def _imports_portage(source: str) -> bool:
+    """Whether the source contains an ``import portage...`` anywhere."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "portage" or alias.name.startswith("portage."):
+                    return True
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "portage" or (node.module or "").startswith("portage."):
+                return True
+    return False
+
+
+def _docstring_constants(tree: ast.AST) -> set[int]:
+    """The ids of every docstring string node — prose, never a path reference."""
+    docstrings: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            body = node.body
+            if (
+                body
+                and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)
+            ):
+                docstrings.add(id(body[0].value))
+    return docstrings
+
+
+def _references_make_conf_path(source: str) -> bool:
+    """Whether the code (docstrings excluded) constructs or names a make.conf path.
+
+    The boundary heuristic of ADR 0017, deliberately stricter than the write
+    rule: a string constant that looks like a path and contains ``make.conf``
+    (a ``/`` in the value), or an ``os.path.join`` call with a ``make.conf``
+    argument. Docstrings are prose — tool descriptions and module docs
+    legitimately name the file. A separator-less label (the read adapter's
+    ``EnvironmentSource.MAKE_CONF``) is a report label, not a path.
+    """
+    tree = ast.parse(source)
+    docstrings = _docstring_constants(tree)
+    for node in ast.walk(tree):
+        if id(node) in docstrings:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if "/" in node.value and "make.conf" in node.value:
+                return True
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr == "join":
+                for arg in node.args:
+                    if isinstance(arg, ast.Constant) and arg.value == "make.conf":
+                        return True
+    return False
+
+
+def test_only_the_writer_module_references_a_make_conf_path() -> None:
+    """The make.conf write boundary is enforced by the suite (ADR 0017).
+
+    Any code-level make.conf path reference outside the sanctioned writer
+    module fails: every such reference is either a write — the boundary's
+    subject — or a raw read that would bypass the settings snapshot the
+    read tools report. The permitted-tool list (initially exactly
+    ``flag_on``, ``flag_off``, ``flag_rm`` in global mode) lives in the
+    ADR; a future tool that needs make.conf joins the list through its own
+    change.
+    """
+    offenders = sorted(
+        path.name
+        for path in PACKAGE_DIR.rglob("*.py")
+        if path.name != MAKE_CONF_WRITER
+        and _references_make_conf_path(path.read_text(encoding="utf-8"))
+    )
+    assert offenders == [], (
+        f"modules other than {MAKE_CONF_WRITER} reference make.conf paths "
+        f"in code: {offenders}; route every make.conf edit through the "
+        "sanctioned writer (ADR 0017)"
+    )
 
 
 def _imports_portage(source: str) -> bool:

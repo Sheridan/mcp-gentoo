@@ -38,6 +38,7 @@ from mcp_gentoo import (
     package_masks,
     package_search,
     package_sets,
+    package_use_flags,
     portage_environment,
     repositories,
     toolchains,
@@ -140,6 +141,7 @@ def test_build_server_registers_every_tool() -> None:
     add-use-flags task 2.2, add-package-search task 2.3,
     add-package-files-tool task 4.2, add-package-sets task 3.2,
     add-package-keywords task 3.1, add-package-masking task 3.1,
+    add-use-flag-write-tools task 4.2,
     add-portage-environment task 2.2, add-repositories task 7.6,
     add-filesystem-tools task 7.1, add-host-information task 7.1,
     add-news-tools task 3.2, add-toolchain-management task 4.2)."""
@@ -154,6 +156,7 @@ def test_build_server_registers_every_tool() -> None:
         *package_sets.TOOL_NAMES,
         *package_keywords.TOOL_NAMES,
         *package_masks.TOOL_NAMES,
+        *package_use_flags.TOOL_NAMES,
         portage_environment.TOOL_NAME,
         *repositories.TOOL_NAMES,
         *file_tools.TOOL_NAMES,

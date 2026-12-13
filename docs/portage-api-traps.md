@@ -10,9 +10,10 @@ verified while building the dependency core, one more surfaced under
 concurrent load, five more while building the USE-flag core, four more while
 building the package-set adapter, two more while building the environment
 read, three more while extending the package inspection (installation
-records and set resolution), and six more while building the
-keyword-configuration adapter; they are recorded here so implementation and
-future maintenance do not rediscover them. Each is also marked at its call
+records and set resolution), six more while building the keyword-configuration
+adapter, and four more while pinning the `package.use` loader, the USE_EXPAND
+write mechanics, and the incremental USE resolution; they are recorded here so
+implementation and future maintenance do not rediscover them. Each is also marked at its call
 site inside the adapter.
 
 Portage 3.x reorganized the Python API: `portage.repo` and `portage.portdb`
@@ -656,6 +657,118 @@ records with the reason as a trailing comment (`cat/pkg # reason`), treats
 trailing-text lines as invisible (never a record, never removed, never
 listed), and its integration suite reads back through `MaskManager`'s merged
 view so a format regression fails the tests rather than production.
+
+## 36. The `package.use` loader accepts exact versions only — version globs, bare CPVs, and USE-bracket atoms are silently dropped
+
+The user-config read of `package.use` (`UseManager._parse_user_files_to_
+extatomdict` → `grabdict_package(recursive=1, newlines=1,
+allow_wildcard=True, allow_repo=True, verify_eapi=False, allow_build_id=True,
+allow_use=False)`) validates each line's first field with `Atom(...)`.
+Pinned empirically against Portage 3.0.83 (spike output:
+`trash/spike_use_flags_output.txt`): accepted forms are the plain CP
+(`cat/pkg`), the exact pin (`=cat/pkg-1.2.3`), operators (`>=`, `<=`, `~`)
+with exact versions, optional slot (`:3`), optional repository (`::gentoo`),
+and build-id suffixes (`-<int>`, leading zeros rejected); `cat/*` and `*/*`
+are first-class. Silently dropped — stderr warning, no record — are version
+globs (`=cat/pkg-1.2.*`, **stricter than the query-conventions atom grammar,
+which allows a glob after `=`**), bare CPVs (`cat/pkg-1.2.3`), bare
+categories, the bare `*`, the `=*cat/pkg` star form, and USE-bracket atoms
+(`cat/pkg[ssl]` — its own "not allowed to have USE flag(s)" warning from
+`allow_use=False`). A tokenless record (`cat/pkg` alone) is accepted with an
+empty token list — a no-op for USE, unlike the keyword family's "~arch"
+materialisation (trap 32). `newlines=1` appends a `\n` sentinel token to
+every line's token list, and duplicate-atom lines merge with tokens
+accumulating in file order (`incremental=True`): `cat/pkg ssl` +
+`cat/pkg -ssl` yields `('ssl', '\n', '-ssl', '\n')`.
+
+**Resolution:** the `package-use-flags` write validator binds to **this**
+grammar — not the read-side query-conventions one — so no write can produce
+configuration Portage would drop: version-glob and bracket atoms are
+`invalid_atom` in `packages`, and the integration suite reads back through
+the loader so a format regression fails the tests, not production.
+
+## 37. The USE_EXPAND colon prefix in `package.use` is a standalone `VAR:` token — a combined `VAR:value` passes through verbatim
+
+The parser (`_parse_user_files_to_extatomdict`) applies a parse-time flag
+prefix only to tokens **ending in `:`** (`PYTHON_TARGETS:` → prefix
+`python_targets_`), to the following tokens of the same line until the `\n`
+sentinel resets it. The intuitive combined single token
+`PYTHON_TARGETS:python3_11` is **not** syntax: it passes through verbatim
+into the package's USE token list. Verified empirically (spike part C): the
+standalone colon form `cat/pkg PYTHON_TARGETS: python3_11 python3_12` and
+the bare form `cat/pkg python_targets_python3_11 python_targets_python3_12`
+yield **identical** final tokens, and the negated forms likewise
+(`PYTHON_TARGETS: -python3_11` → `-python_targets_python3_11`). Reading the
+source alone suggested the combined form was equivalent — the spike
+disproved it. The method body touches no instance state, so probes can call
+it unbound with `self=None`.
+
+**Resolution:** the write tools emit bare flag-form tokens
+(`python_targets_python3_12`) into `package.use` records — no prefix state
+needed, identical parser outcome; a combined `VAR:value` input fails the
+flag grammar and is refused (`invalid_flag`) rather than written as garbage.
+
+## 38. The read facade's USE_EXPAND membership is documented-value-precise — the write side needs prefix matching on the dash-stripped name
+
+`portage_read._expand_of` attributes a flag to a USE_EXPAND variable only on
+an exact `f"{stem}_{value}"` match against values **documented** in the
+repositories' `profiles/desc/<stem>.desc` files. Pinned empirically:
+`python_targets_pypy3_12` (documented) → `PYTHON_TARGETS`, but
+`python_targets_zzundoc999` (undocumented) → `None`, and the negated
+`-python_targets_pypy3_12` → `None`. The write-side policy must catch
+undocumented values too, so classification is prefix-based on the flag
+**name**: strip a leading `-` first (the negation is not part of the name),
+match case-insensitively (`PYTHON_TARGETS_python3_12` is caught instead of
+being treated as a plain flag), and check variable names by exact membership
+in the `USE_EXPAND` setting — 52 variables on the reference host, with no
+stem-prefix ambiguity among them, and ~200 stem-prefix flags in the host's
+effective USE. A bare stem (`python_targets`) matches nothing and stays a
+plain flag.
+
+**Resolution:** the write adapter classifies with the dash-stripped,
+case-insensitive prefix rule and exact variable membership — never
+`_expand_of` — and refuses variable names in both modes and value flags in
+global mode with `use_expand_unsupported`.
+
+## 39. USE is incremental — a make.conf `USE=` assignment is additive to the profile's, never a replacement
+
+`USE` (with `USE_EXPAND`, `FEATURES`, and friends) is in
+`portage.const.INCREMENTALS`. The settings resolver (`config.py`, the
+incremental-variables block) collects every layer's USE strings in precedence
+order and resolves them as one sequence of set operations: `flag` adds,
+`-flag` discards the positive token, `-*` clears everything seen so far, and
+`+flag` is refused with a warning ("Not legal. People assume too much."). The
+resolved sorted set is written back as the layer's USE. A bare `USE="flags"`
+in `make.conf` therefore **adds to** the profile USE — it does not replace
+it. Verified empirically against Portage 3.0.83 in the QEMU VM (spike output:
+`trash/spike_use_flags_vm_output.txt`): a fixture `make.conf` whose only line
+was `USE="spikeflag_bbb"` yielded a settings snapshot containing all 222
+profile flags plus the new token. The source-reading claim "the conf layer
+wins over defaults for USE" is false — it holds for non-incremental variables
+only.
+
+Three consequences the write tools lean on, all pinned by the same spike:
+
+- the `${USE}`-prefixed append (`USE="${USE} flag"`) keeps the profile flags
+  and gains the token — parse-time expansion and incremental resolution
+  agree — and chained appends accumulate;
+- consolidation equivalence holds: a host-shaped multi-assignment fixture
+  (external reference + `${USE}` accumulation lines + a negated token) and
+  its consolidated single-assignment form yield identical snapshot USE
+  (226 == 226 tokens, empty diff);
+- the resolved snapshot drops masked tokens and resolves negated counterparts
+  (`-gzip` removed `gzip`; the first run's `alpha` fixture token vanished
+  into `profiles/arch/base/use.mask`) — test-fixture tokens must avoid
+  masked and architecture names; and a naive consolidation of a fixture whose
+  referenced variable is assigned between the `USE` assignments loses the
+  value (the spike's S3 counterexample) — the refusal rule for
+  position-dependent references is empirical, not theoretical.
+
+**Resolution:** the `package-use-flags` writer appends the `USE="${USE} ..."`
+idiom when no assignment exists (the verified form, and the operator-expected
+one — a bare append turned out equally additive); its consolidation engine
+follows the change's design decision 4, and its refusals are pinned by the S3
+counterexample.
 
 ## When the traps resurface
 

@@ -107,7 +107,8 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
     (add-package-files-tool task 4.2), the package-set tools
     (add-package-sets task 3.2), the keyword-configuration tools
     (add-package-keywords task 3.1), the masking tools
-    (add-package-masking task 3.1), the environment tool
+    (add-package-masking task 3.1), the USE-flag configuration tools
+    (add-use-flag-write-tools task 4.2), the environment tool
     (add-portage-environment task 2.2), the repository tools
     (add-repositories task 7.6), the filesystem tools plus the
     background-search tools (add-filesystem-tools task 7.1), the host
@@ -154,6 +155,9 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "mask_package",
         "unmask_package",
         "list_configured_masks",
+        "flag_on",
+        "flag_off",
+        "flag_rm",
         "get_portage_environment",
         "list_repositories",
         "list_available_repositories",

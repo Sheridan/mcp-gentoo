@@ -41,6 +41,7 @@ from mcp_gentoo import (
     package_masks,
     package_search,
     package_sets,
+    package_use_flags,
     portage_environment,
     repositories,
     toolchains,
@@ -65,6 +66,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     package_sets: "package-sets.md",
     package_keywords: "package-keywords.md",
     package_masks: "package-masking.md",
+    package_use_flags: "package-use-flags.md",
     repositories: "repositories.md",
     file_tools: "filesystem-tools.md",
     file_search: "file-search.md",
@@ -90,6 +92,13 @@ WRITE_TOOLS = frozenset(
         # list_configured_masks is a read and is not here.
         "mask_package",
         "unmask_package",
+        # The USE-flag mutators (ADR 0017: the make.conf write boundary —
+        # add-use-flag-write-tools): flag_on/flag_off/flag_rm write
+        # package.use per package and make.conf globally; the capability
+        # has no listing tool.
+        "flag_on",
+        "flag_off",
+        "flag_rm",
         # The repository mutators (ADR 0010: the repositories write
         # boundary) — sync_status is a read and is not here.
         "add_repository",
@@ -114,15 +123,17 @@ WRITE_TOOLS = frozenset(
         "chmod_path",
     }
 )
-"""The 22 write tools, hardcoded by design decision 4.
+"""The 25 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),
 repositories (ADR 0010), news (ADR 0015), toolchains (ADR 0016), the
 keyword configuration (the ADR 0009 precedent applied in
-``add-package-keywords``), and the masking configuration (the same
-precedent in ``add-package-masking``). A new write tool breaks C5 until it
-is classified here — an explicit, visible decision, which is the point.
+``add-package-keywords``), the masking configuration (the same precedent in
+``add-package-masking``), and the USE-flag configuration (the make.conf
+write boundary of ADR 0017 in ``add-use-flag-write-tools``). A new write
+tool breaks C5 until it is classified here — an explicit, visible decision,
+which is the point.
 """
 
 _COVERS_HEADING = "## Covers"

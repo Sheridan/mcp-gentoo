@@ -71,6 +71,18 @@ page.
 
 ::: mcp_gentoo.package_masks
 
+## mcp_gentoo.portage_use_flags
+
+::: mcp_gentoo.portage_use_flags
+
+## mcp_gentoo.portage_make_conf
+
+::: mcp_gentoo.portage_make_conf
+
+## mcp_gentoo.package_use_flags
+
+::: mcp_gentoo.package_use_flags
+
 ## mcp_gentoo.host_info
 
 ::: mcp_gentoo.host_info

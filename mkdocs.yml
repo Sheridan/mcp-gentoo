@@ -19,6 +19,7 @@ nav:
   - Package sets: package-sets.md
   - Package keywords: package-keywords.md
   - Package masking: package-masking.md
+  - USE flag configuration: package-use-flags.md
   - Repositories: repositories.md
   - News: news.md
   - Host information: host-information.md
@@ -46,6 +47,7 @@ nav:
       - "0014 — QEMU test environment": adr/0014-qemu-test-environment.md
       - "0015 — the news write boundary": adr/0015-news-write-boundary.md
       - "0016 — the toolchain orchestration subprocess boundary": adr/0016-toolchain-orchestration-subprocess.md
+      - "0017 — the make.conf write boundary": adr/0017-make-conf-write-boundary.md
 
 markdown_extensions:
   - toc:

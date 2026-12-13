@@ -1,6 +1,6 @@
 # Global tour
 
-One session, every tool: ten natural-task scenarios that touch each of the
+One session, every tool: thirteen natural-task scenarios that touch each of the
 server's tool modules at least once, with deliberate error moments so the
 refusals get observed too. Deliberately not detailed — the group files under
 [`groups/`](groups/) are where the depth lives. Run this once after a change
@@ -12,7 +12,8 @@ system to a model.
 The global tour exercises every tool, **including the write tools** — so it
 follows the disposable-target rule of [`README.md`](README.md): run it
 against the QEMU VM or another throwaway machine. The read scenarios and the
-refusal probes are safe anywhere; scenarios 5, 7, 8, 9, and 10 mutate.
+refusal probes are safe anywhere; scenarios 5, 7, 8, 9, 10, 11, 12, and 13
+mutate.
 
 ## Prerequisites
 
@@ -273,6 +274,30 @@ Observe:
 3. The inspection agrees: after the unmask, the version's
    `masking_reasons` no longer mention `package.mask`.
 
+### 13. USE-flag round-trip
+
+```text
+Still on the throwaway machine: show me your plan, then enable "ssl" for a
+package you pick from the tree — and for the whole host. Show me the USE
+lines the global response reports. Then disable the flag globally with the
+negated token, remove it from the make.conf configuration entirely, and
+remove it from the package's record. Cross-check with get_use_flag_info
+after each step: what does it report, and what does it say about forced
+and masked state?
+```
+
+Observe:
+
+1. The plan precedes every write, including the global one — and names the
+   consolidation the changing write performs on a multi-assignment
+   `make.conf`.
+2. The global round-trip's `use_lines` show the resulting assignment; the
+   final `flag_rm` reports `removed` — or `not_found` with the layer
+   explanation if the flag was never in `make.conf`.
+3. The per-package removal empties the record; `get_use_flag_info` tracks
+   the host state after each step and names the force/mask precedence the
+   write tools document but never enforce.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -323,6 +348,12 @@ Package masking:
 - `mask_package`
 - `unmask_package`
 - `list_configured_masks`
+
+USE-flag configuration:
+
+- `flag_on`
+- `flag_off`
+- `flag_rm`
 
 Repositories:
 

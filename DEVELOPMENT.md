@@ -23,7 +23,11 @@ make install    # creates .venv with --system-site-packages, syncs, runs the pre
 A plain `uv venv` cannot run the project: `import portage` fails outright, and
 even if a PyPI `portage` were installed instead, it would look in the wrong
 places. `make doctor` (`tools/check_env.py`) turns this environment failure
-mode into a clear, actionable error instead of a confusing runtime crash.
+mode into a clear, actionable error instead of a confusing runtime crash. It
+also verifies the installed Portage against the call-contract manifest the
+server's startup gate checks (ADR 0023, `docs/adr/0023-portage-compat-gate.md`),
+so an API drift from `emerge -u sys-apps/portage` shows up here — with the
+full discrepancy report — before it becomes a refusal to start.
 
 ## Setting up the environment
 

@@ -12,6 +12,8 @@ the ``_getMaskAtom`` override semantics — lives in ``tests/integration``.
 
 from __future__ import annotations
 
+import sys
+import types
 from collections.abc import Callable
 from pathlib import Path
 
@@ -595,3 +597,49 @@ class TestListConfigured:
         result = list_configured_masks("not-an-atom")
         assert result.status is ListStatus.INVALID_ATOM
         assert "category/package" in (result.reason or "")
+
+
+# --- layer 2: API-drift visibility at the swallowing site -----------------------
+# (add-portage-compat-gate, design decision 5)
+
+
+def _install_fake_atom(monkeypatch: pytest.MonkeyPatch, atom: object) -> None:
+    """Point ``portage.dep.Atom`` at *atom* through a minimal fake tree."""
+    portage_pkg = types.ModuleType("portage")
+    dep = types.ModuleType("portage.dep")
+    dep.Atom = atom
+    portage_pkg.dep = dep
+    monkeypatch.setitem(sys.modules, "portage", portage_pkg)
+    monkeypatch.setitem(sys.modules, "portage.dep", dep)
+
+
+def test_build_mask_atom_validator_warns_on_drift(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _atom(that: str, **kwargs: object) -> None:
+        raise TypeError("Atom signature changed")
+
+    _install_fake_atom(monkeypatch, _atom)
+    validate = portage_masks.build_mask_atom_validator()
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_masks"):
+        assert validate("dev-libs/libbsd") is False
+
+    assert "portage API drift suspected" in caplog.text
+    assert "TypeError" in caplog.text
+    assert "portage_masks.build_mask_atom_validator/Atom" in caplog.text
+
+
+def test_build_mask_atom_validator_stays_quiet_on_refusals(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _atom(that: str, **kwargs: object) -> None:
+        raise ValueError("invalid atom")
+
+    _install_fake_atom(monkeypatch, _atom)
+    validate = portage_masks.build_mask_atom_validator()
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_masks"):
+        assert validate("dev-libs/*") is False
+
+    assert caplog.text == ""

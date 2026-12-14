@@ -261,7 +261,10 @@ mcp-gentoo is Gentoo-only: it imports the system `portage` library through
 its Python API and never a PyPI copy, so the development venv is created
 with `--system-site-packages` — `make install` owns that flag, and
 `make doctor` turns an environment that cannot support the project into a
-clear, actionable error instead of a confusing runtime crash. The full
+clear, actionable error instead of a confusing runtime crash; it also
+verifies the installed Portage against the call contracts the service
+requires, the same check the server's startup gate runs, so Portage API
+drift surfaces as an actionable report (ADR 0023). The full
 guide — environment setup, running the server in the foreground, the
 Makefile commands, unit tests on the host, the QEMU VM integration tier,
 manual prompt testing, and the docs build — is [DEVELOPMENT.md](DEVELOPMENT.md).

@@ -2938,3 +2938,91 @@ def test_read_package_metadata_unparseable_yields_empty_facts(tmp_path) -> None:
     assert metadata.remote_ids == ()
     assert metadata.has_longdescription is False
     assert metadata.maintainers == ()
+
+
+# --- layer 2: API-drift visibility at the swallowing sites ----------------------
+# (add-portage-compat-gate, design decision 5)
+
+
+class _DriftingPortDb:
+    """A ``portdb`` whose ``findname2`` raises the exception under test."""
+
+    def __init__(self, exc: BaseException) -> None:
+        self._exc = exc
+
+    def findname2(self, cpv: str) -> Any:
+        raise self._exc
+
+    def getRepositoryName(self, path: str) -> str:
+        return "main"
+
+
+def _install_fake_portage_dep(monkeypatch: pytest.MonkeyPatch, atom: Any) -> None:
+    """Point ``portage.dep.Atom`` at *atom* through a minimal fake tree."""
+    portage_pkg = types.ModuleType("portage")
+    dep = types.ModuleType("portage.dep")
+    dep.Atom = atom
+    portage_pkg.dep = dep
+    monkeypatch.setitem(sys.modules, "portage", portage_pkg)
+    monkeypatch.setitem(sys.modules, "portage.dep", dep)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [NameError("x"), AttributeError("x"), TypeError("x"), ImportError("x")],
+)
+def test_repo_of_warns_on_drift_and_degrades(
+    exc: BaseException, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo_of = portage_read._build_repo_of(_DriftingPortDb(exc))
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_read"):
+        assert repo_of("dev-libs/libbsd-0.11") is None
+
+    assert "portage API drift suspected" in caplog.text
+    assert type(exc).__name__ in caplog.text
+    assert "portage_read._build_repo_of/findname2" in caplog.text
+
+
+def test_repo_of_stays_quiet_on_data_errors(caplog: pytest.LogCaptureFixture) -> None:
+    # A broken ebuild's data error degrades exactly as before — no warning.
+    repo_of = portage_read._build_repo_of(_DriftingPortDb(KeyError("broken ebuild")))
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_read"):
+        assert repo_of("dev-libs/libbsd-0.11") is None
+
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize("exc", [AttributeError("Atom moved"), TypeError("Atom signature changed")])
+def test_atom_validator_warns_on_drift_and_still_invalid(
+    exc: BaseException, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _atom(that: str) -> Any:
+        raise exc
+
+    _install_fake_portage_dep(monkeypatch, _atom)
+    validate = portage_read._build_atom_validator()
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_read"):
+        assert validate("dev-libs/libbsd") is False
+
+    assert "portage API drift suspected" in caplog.text
+    assert type(exc).__name__ in caplog.text
+    assert "portage_read._build_atom_validator/Atom" in caplog.text
+
+
+def test_atom_validator_stays_quiet_on_invalid_atoms(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The atom grammar's own refusals are data verdicts, not drift.
+    def _atom(that: str) -> Any:
+        raise ValueError("invalid atom")
+
+    _install_fake_portage_dep(monkeypatch, _atom)
+    validate = portage_read._build_atom_validator()
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_read"):
+        assert validate("dev-libs/*") is False
+
+    assert caplog.text == ""

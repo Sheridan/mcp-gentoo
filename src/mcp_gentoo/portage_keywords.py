@@ -94,6 +94,7 @@ from mcp_gentoo.config_files import (
 from mcp_gentoo.config_files import (
     _split_migration as _split_migration,
 )
+from mcp_gentoo.portage_compat import warn_if_drift
 from mcp_gentoo.portage_read import _PORTAGE_LOCK
 
 logger = logging.getLogger(__name__)
@@ -294,7 +295,8 @@ def build_config_atom_validator() -> Callable[[str], bool]:
     def validate(atom: str) -> bool:
         try:
             Atom(atom, allow_wildcard=True, allow_repo=True, allow_build_id=True)
-        except Exception:
+        except Exception as exc:
+            warn_if_drift(exc, "portage_keywords.build_config_atom_validator/Atom")
             return False
         return True
 

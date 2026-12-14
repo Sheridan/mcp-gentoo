@@ -31,6 +31,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
+from mcp_gentoo.portage_compat import warn_if_drift
+
 logger = logging.getLogger(__name__)
 
 _PORTAGE_LOCK = threading.Lock()
@@ -1763,7 +1765,8 @@ def locate_ebuilds(cpvs: Sequence[str]) -> tuple[EbuildLocation, ...]:
         for cpv in cpvs:
             try:
                 ebuild, repo_path = portdb.findname2(cpv)
-            except Exception:  # an unresolvable CPV must not fail the whole map
+            except Exception as exc:  # an unresolvable CPV must not fail the whole map
+                warn_if_drift(exc, "portage_read.locate_ebuilds/findname2")
                 ebuild, repo_path = None, None
             locations.append(
                 EbuildLocation(
@@ -1857,13 +1860,15 @@ def _build_repo_of(portdb: Any) -> Callable[[str], str | None]:
     def repo_of(cpv: str) -> str | None:
         try:
             _ebuild, repo_path = portdb.findname2(cpv)
-        except Exception:  # an unresolvable CPV must not fail the whole scan
+        except Exception as exc:  # an unresolvable CPV must not fail the whole scan
+            warn_if_drift(exc, "portage_read._build_repo_of/findname2")
             return None
         if not repo_path:
             return None
         try:
             return str(portdb.getRepositoryName(repo_path))
-        except Exception:
+        except Exception as exc:
+            warn_if_drift(exc, "portage_read._build_repo_of/getRepositoryName")
             return None
 
     return repo_of
@@ -1926,7 +1931,10 @@ def _build_atom_validator() -> Callable[[str], bool]:
     def validate(atom: str) -> bool:
         try:
             Atom(atom)
-        except Exception:
+        except Exception as exc:
+            # Any failure counts as invalid — but a drift exception leaves
+            # a trace in the journal instead of vanishing into "invalid".
+            warn_if_drift(exc, "portage_read._build_atom_validator/Atom")
             return False
         return True
 

@@ -86,6 +86,7 @@ from mcp_gentoo.config_files import (
 from mcp_gentoo.config_files import (
     MigrationError as MigrationError,
 )
+from mcp_gentoo.portage_compat import warn_if_drift
 from mcp_gentoo.portage_read import _PORTAGE_LOCK, _build_settings
 
 logger = logging.getLogger(__name__)
@@ -425,7 +426,8 @@ def build_package_use_validator() -> Callable[[str], bool]:
     def validate(atom: str) -> bool:
         try:
             parsed = Atom(atom, allow_wildcard=True, allow_repo=True, allow_build_id=True)
-        except Exception:
+        except Exception as exc:
+            warn_if_drift(exc, "portage_use_flags.build_package_use_validator/Atom")
             return False
         return not parsed.use
 

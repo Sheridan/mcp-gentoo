@@ -8,6 +8,10 @@ Verifies that the current interpreter can support the project:
 2. ``PORTAGE_BASE_PATH`` and ``PORTAGE_BIN_PATH`` resolve to real directories
    that live outside the virtual environment.
 3. ``GLOBAL_CONFIG_PATH`` exists.
+4. The installed Portage satisfies the call-contract manifest the server's
+   startup gate checks (``mcp_gentoo.portage_compat``, ADR 0023) — the same
+   symbols, contracts, and report, so an administrator sees signature drift
+   in the development environment before it becomes a refusal to start.
 
 Exits non-zero with an actionable message when the environment cannot support
 the project. Run it via ``make doctor``.
@@ -103,6 +107,49 @@ def check_paths(const_module: ModuleType) -> list[CheckResult]:
     ]
 
 
+def check_api_contracts() -> tuple[CheckResult, str]:
+    """Verify the installed Portage against the shared call-contract manifest.
+
+    The gate is the server's startup gate — the same module, the same
+    report (``add-portage-compat-gate``, ADR 0023); doctor is where the
+    drift becomes visible before deployment. The import is lazy so the
+    module stays loadable — and testable with stubbed ``portage`` — without
+    the shipped package.
+
+    Returns:
+        ``(result, report)`` — the ``CheckResult`` for the summary line,
+        and the discrepancy report (empty on pass, ready for stdout on
+        failure).
+    """
+    from mcp_gentoo import portage_compat
+
+    discrepancies = portage_compat.check()
+    if not discrepancies:
+        enforced = sum(
+            1
+            for entry in portage_compat.MANIFEST
+            if entry.kind is not portage_compat.EntryKind.INSTANCE_MEMBER
+        )
+        return (
+            CheckResult(
+                "PORTAGE_API_CONTRACTS",
+                True,
+                f"{enforced} manifest entries verified against the installed Portage",
+            ),
+            "",
+        )
+    report = portage_compat.render_report(discrepancies, portage_compat.host_portage_version())
+    return (
+        CheckResult(
+            "PORTAGE_API_CONTRACTS",
+            False,
+            f"{len(discrepancies)} discrepancy(ies) between the call-contract "
+            "manifest and the installed Portage — report below",
+        ),
+        report,
+    )
+
+
 def main() -> int:
     """Run every check, print the report, and return the process exit code."""
     const_module, import_error = import_portage_const()
@@ -125,8 +172,23 @@ def main() -> int:
         print("See README.md ('Gentoo only') and docs/adr/0001-portage-system-site-packages.md.")
         return 1
 
+    # The paths resolve — now the API surface. The compatibility report only
+    # makes sense on a sound environment, so it runs last and on its own.
+    contracts, contract_report = check_api_contracts()
+    print(f"{'PASS' if contracts.passed else 'FAIL'} {contracts.name}  {contracts.message}")
+    if not contracts.passed:
+        print()
+        print(contract_report)
+        print()
+        print("1 check(s) failed: this environment cannot support mcp-gentoo.")
+        print("See docs/adr/0023-portage-compat-gate.md and docs/portage-api-traps.md.")
+        return 1
+
     print()
-    print("Environment OK: system Portage is importable and every path resolves.")
+    print(
+        "Environment OK: system Portage is importable, every path resolves, "
+        "and the installed Portage satisfies the call-contract manifest."
+    )
     return 0
 
 

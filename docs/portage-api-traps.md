@@ -849,3 +849,16 @@ confines the damage to one module, the integration suite exercises real
 Portage so breakage surfaces on a test run rather than in use, and this page
 is where the diagnosis starts: check the traps first, then the Portage
 version the adapter was verified against.
+
+Since `add-portage-compat-gate` (ADR 0023) the first line of defence is the
+compatibility gate: `src/mcp_gentoo/portage_compat.py` records the
+call-contract manifest of the surface this page describes, and the server
+verifies it against the installed Portage at startup — `make doctor` runs
+the same check. Shape drift (renames, moves, signature changes) is caught
+before the service serves, and the failure report names the manifest entry
+and the trap recorded here. Semantic drift — the same shape with different
+behaviour, the trap-21/trap-26 class — passes the gate and surfaces as a
+drift warning at the facade's swallowing sites instead of an empty answer.
+Either way this page remains where the diagnosis starts, and when a Portage
+update forces an adaptation, code, manifest, and this page are updated
+together in one change.

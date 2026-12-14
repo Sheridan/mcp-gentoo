@@ -7,7 +7,11 @@ committed example explicitly (``make run``).
 
 Startup fails loudly when the configuration file or its credential is
 missing or empty: the process exits non-zero and never opens a socket.
-There is no default credential.
+There is no default credential. Startup also refuses when the host's
+Portage fails the call-contract compatibility gate
+(:mod:`mcp_gentoo.portage_compat`, ADR 0023): the full discrepancy report
+goes to stderr, the process exits non-zero, and no host state is touched
+— the gate runs before the journal, the protection rules, and the server.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from mcp_gentoo import (
     file_tools,
     package_source_extraction,
     path_protection,
+    portage_compat,
     repos_conf,
     session_journal,
     url_fetch,
@@ -63,7 +68,9 @@ def main(argv: list[str] | None = None) -> int:
         ``0`` on a clean shutdown or interruption, ``1`` when startup failed
         because the configuration is missing, malformed, or unsafe to serve
         from (an empty credential, a non-loopback host, an invalid log
-        level). A bind failure exits with uvicorn's own non-zero code (``3``).
+        level), or because the host's Portage failed the compatibility gate
+        (the report names every discrepancy). A bind failure exits with
+        uvicorn's own non-zero code (``3``).
     """
     args = _parse_args(argv)
 
@@ -77,6 +84,15 @@ def main(argv: list[str] | None = None) -> int:
         # Reconfigure at the configured level now that the file is read, before
         # the steps below run, so their records obey it.
         setup_logging(config.log_level)
+        # The compatibility gate (add-portage-compat-gate, ADR 0023): verify
+        # the host's Portage against the call-contract manifest before any
+        # host state is touched — the journal directory, the protection
+        # rules, the server itself — and before a socket could open. A
+        # mismatch is the fatal tier: the full report on stderr, exit 1.
+        compatible, report = portage_compat.run_gate()
+        if not compatible:
+            logger.fatal("%s", report)
+            return 1
         # Bridge the configured new-repository base directory into the
         # environment so the repository tools read it — and any child process
         # inherits it — the same way they read their other settings. The config

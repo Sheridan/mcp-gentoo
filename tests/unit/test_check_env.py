@@ -13,6 +13,7 @@ import types
 from pathlib import Path
 
 import pytest
+from test_portage_compat import build_fake_portage
 
 CHECK_ENV_PATH = Path(__file__).resolve().parents[2] / "tools" / "check_env.py"
 
@@ -142,24 +143,68 @@ def test_unimportable_portage_reports_hint(
     assert "--system-site-packages" in out
 
 
-def test_main_passes_with_stubbed_portage(
+def _point_fake_const_at(tmp_path: Path) -> None:
+    """Give the fake ``portage.const`` the path constants doctor checks.
+
+    The directories are real and outside the venv, so the path checks pass
+    and the API-contract section is what the test exercises.
+    """
+    base = tmp_path / "usr" / "lib" / "portage"
+    bin_path = base / "python3.14"
+    global_config = tmp_path / "usr" / "share" / "portage" / "config"
+    make_dirs(base, bin_path, global_config)
+    const = sys.modules["portage.const"]
+    const.PORTAGE_BASE_PATH = str(base)
+    const.PORTAGE_BIN_PATH = str(bin_path)
+    const.GLOBAL_CONFIG_PATH = str(global_config)
+
+
+def test_api_contracts_pass_on_conforming_portage(
+    check_env: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build_fake_portage(monkeypatch)
+
+    result, report = check_env.check_api_contracts()
+
+    assert result.passed
+    assert result.name == "PORTAGE_API_CONTRACTS"
+    assert "manifest entries verified" in result.message
+    assert report == ""
+
+
+def test_main_passes_with_conforming_portage(
     check_env: types.ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    base = tmp_path / "base"
-    bin_path = tmp_path / "bin"
-    global_config = tmp_path / "config"
-    make_dirs(base, bin_path, global_config)
-
-    portage_pkg = types.ModuleType("portage")
-    const = make_stub_const(base, bin_path, global_config)
-    portage_pkg.const = const
-    monkeypatch.setitem(sys.modules, "portage", portage_pkg)
-    monkeypatch.setitem(sys.modules, "portage.const", const)
+    build_fake_portage(monkeypatch)
+    _point_fake_const_at(tmp_path)
 
     assert check_env.main() == 0
 
     out = capsys.readouterr().out
+    assert "PASS PORTAGE_API_CONTRACTS" in out
+    assert "manifest entries verified" in out
     assert "Environment OK" in out
+
+
+def test_main_fails_on_drifted_portage(
+    check_env: types.ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    build_fake_portage(monkeypatch)
+    _point_fake_const_at(tmp_path)
+    # A drifted shape: the installed database class is no longer a callable
+    # contract — doctor must report it in the server's own gate format.
+    sys.modules["portage.dbapi.vartree"].vardbapi = object()
+
+    assert check_env.main() == 1
+
+    out = capsys.readouterr().out
+    assert "FAIL PORTAGE_API_CONTRACTS" in out
+    assert "Portage compatibility check FAILED" in out
+    assert "vardbapi" in out
+    assert "0023-portage-compat-gate" in out

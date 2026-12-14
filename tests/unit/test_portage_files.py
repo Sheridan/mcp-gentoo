@@ -22,6 +22,8 @@ import os
 import pwd
 import stat
 import subprocess
+import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -754,3 +756,86 @@ def test_runtime_entries_carry_facts_and_are_listed_per_cpv(tmp_path: Path) -> N
     assert by_path[str(state)].type == "dir"
     # The runtime directories walked are echoed for the client.
     assert str(state) in result.runtime_directories
+
+
+# --- layer 2: API-drift visibility at the swallowing sites ----------------------
+# (add-portage-compat-gate, design decision 5)
+
+
+def _install_fake_atom(monkeypatch: pytest.MonkeyPatch, atom: object) -> None:
+    """Point ``portage.dep.Atom`` at *atom* through a minimal fake tree."""
+    portage_pkg = types.ModuleType("portage")
+    dep = types.ModuleType("portage.dep")
+    dep.Atom = atom
+    portage_pkg.dep = dep
+    monkeypatch.setitem(sys.modules, "portage", portage_pkg)
+    monkeypatch.setitem(sys.modules, "portage.dep", dep)
+
+
+@pytest.mark.parametrize(
+    "exc", [NameError("x"), AttributeError("x"), TypeError("x"), ImportError("x")]
+)
+def test_atom_validator_warns_on_drift_and_stays_invalid(
+    exc: BaseException, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _atom(that: str) -> None:
+        raise exc
+
+    _install_fake_atom(monkeypatch, _atom)
+    validate = portage_files._build_atom_validator()
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_files"):
+        assert validate("dev-libs/libbsd") is False
+
+    assert "portage API drift suspected" in caplog.text
+    assert type(exc).__name__ in caplog.text
+    assert "portage_files._build_atom_validator/Atom" in caplog.text
+
+
+def test_atom_validator_stays_quiet_on_invalid_atoms(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _atom(that: str) -> None:
+        raise ValueError("invalid atom")
+
+    _install_fake_atom(monkeypatch, _atom)
+    validate = portage_files._build_atom_validator()
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_files"):
+        assert validate("dev-libs/*") is False
+
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize(
+    "exc", [NameError("x"), AttributeError("x"), TypeError("x"), ImportError("x")]
+)
+def test_dep_cp_warns_on_drift_and_degrades(
+    exc: BaseException, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _atom(that: str) -> None:
+        raise exc
+
+    _install_fake_atom(monkeypatch, _atom)
+    dep_cp = portage_files._build_dep_cp()
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_files"):
+        assert dep_cp("acct-user/foo") is None
+
+    assert "portage API drift suspected" in caplog.text
+    assert "portage_files._build_dep_cp/Atom" in caplog.text
+
+
+def test_dep_cp_stays_quiet_on_unparseable_tokens(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _atom(that: str) -> None:
+        raise ValueError("not a token")
+
+    _install_fake_atom(monkeypatch, _atom)
+    dep_cp = portage_files._build_dep_cp()
+
+    with caplog.at_level("WARNING", logger="mcp_gentoo.portage_files"):
+        assert dep_cp("garbage") is None
+
+    assert caplog.text == ""

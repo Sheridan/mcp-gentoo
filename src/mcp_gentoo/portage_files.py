@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from mcp_gentoo.portage_compat import warn_if_drift
 from mcp_gentoo.portage_read import _PORTAGE_LOCK
 
 logger = logging.getLogger(__name__)
@@ -885,7 +886,8 @@ def _build_atom_validator() -> Callable[[str], bool]:
     def validate(atom: str) -> bool:
         try:
             Atom(atom)
-        except Exception:
+        except Exception as exc:
+            warn_if_drift(exc, "portage_files._build_atom_validator/Atom")
             return False
         return True
 
@@ -903,7 +905,8 @@ def _build_dep_cp() -> Callable[[str], str | None]:
         try:
             cp: str = Atom(token).cp
             return cp or None
-        except Exception:
+        except Exception as exc:
+            warn_if_drift(exc, "portage_files._build_dep_cp/Atom")
             return None
 
     return dep_cp

@@ -842,6 +842,119 @@ resolved it, the custom directory included; the layer is named in the
 capability docs so a report showing a non-tree leaf is not mistaken for
 breakage.
 
+## 44. The `package.license` loader accepts the keyword loader's atom grammar
+
+`LicenseManager._read_user_config` loads the family with
+`grabdict_package(os.path.join(abs_user_config, "package.license"),
+recursive=1, allow_wildcard=True, allow_repo=True, verify_eapi=False)` —
+the same loader shape and flags as the keyword family (trap 29). Verified on
+Portage 3.0.83: the accepted entry atoms are the plain `cat/pkg`, the
+version-pinned `=cat/pkg-1.0`, the operator forms (`>=cat/pkg-1.0`), the
+category and global wildcards (`cat/*`, `*/*`), and the `::repo` suffixes
+(`cat/pkg::gentoo`, `*/*::gentoo`); a bare `category/package-version` CPV
+with no slash is refused with an "Invalid atom" notice on stderr and dropped,
+exactly as the keyword loader refuses it. The recursive read consumes the
+same file set as trap 30 (hidden and `~`-suffixed names and VCS directories
+skipped).
+
+**Resolution:** the license tools validate their `atom` parameter with the
+loader's own `Atom(k, allow_wildcard=True, allow_repo=True, allow_build_id=
+True)` grammar (the `portage_keywords` validator pattern), so whatever the
+loader refuses the tools refuse; `*/*` is a first-class *target* here — it is
+the global lever, never an input refusal as in the keyword family.
+
+## 45. `*/*` `package.license` entries fold into the global `ACCEPT_LICENSE`; `_accept_license` is the folded, group-expanded accept tuple
+
+`config.py` folds the `*/*` records into the global accept list during
+construction: `configdict["conf"]["ACCEPT_LICENSE"] =
+_license_manager.extract_global_changes(configdict["conf"].get(
+"ACCEPT_LICENSE", ""))` — `extract_global_changes` **pops** the `*/*` map out
+of `_plicensedict` and appends its tokens to the base string. A `*/*
+<license>` record is therefore exactly "add `<license>` to the global accept
+list"; per-package records stay in `_plicensedict` and are matched per cpv by
+`_getPkgAcceptLicense` through `ordered_by_atom_specificity`. The fold is
+idempotent (the pop empties the map), so recomputing it over an already-folded
+value is a no-op.
+
+`LicenseManager.set_accept_license_str` (called from `config.py` with the
+folded value, defaulting to `"* -@EULA"` when nothing is set) expands license
+groups and stores the result in the private `_accept_license` tuple — the
+expanded, folded accept list Portage itself evaluates. `expandLicenseTokens`
+expands `@GROUP` to its member licenses and keeps a negation as `-TOKEN`
+(`-@GROUP` → `-` + each member). The evaluation algebra
+(`get_pruned_accept_license` / `getMissingLicenses`) is: `*` accepts every
+license, `-*` clears the accepted set, `-X` discards one, a bare `X` is
+accepted when the package carries it.
+
+Two traps hide in the status question. First, `getMissingLicenses` does
+**not** intersect the accept algebra with a real license inventory: under
+`ACCEPT_LICENSE="*"` it returns `[]` even for a name no repository carries,
+because `*` accepts whatever string the `LICENSE` field holds. A host-level
+"is this real license accepted" answer must apply the algebra over the known
+inventory (the `licenses/` directories), materialising `*` as the inventory.
+Second, the `* -@EULA` default is applied only when the computed value is
+empty: under an isolated config root with a `*/*` record and no `make.conf`,
+the folded `*/*` tokens *are* the whole effective value, so the profile
+default does not reappear around them.
+
+**Resolution:** the license adapter reads the effective accept list from
+`settings._license_manager._accept_license` (folded + expanded by Portage
+itself), applies the algebra over the discovered inventory to compute each
+license's accepted/declined status, and never routes status through
+`getMissingLicenses`. The algebra lives in a pure function (unit-tested with
+fakes); only the `_accept_license` read touches Portage.
+
+## 46. License groups are merged across repositories by the `LicenseManager`; `expandLicenseTokens` resolves the nesting
+
+`LicenseManager._read_license_groups` reads `license_groups` from every
+profile location **plus** the user config (`abs_user_config`, i.e.
+`/etc/portage`) and merges same-named groups with
+`setdefault(k, []).extend(v)` — the same group defined in several
+repositories unions its members. The merged view is the private
+`_license_groups` dict (`{name: frozenset(members)}`); members may reference
+other groups (`@GPL-COMPATIBLE`). `expandLicenseTokens(["@GROUP"])` resolves
+the references recursively with a circular-reference guard (a cycle is kept
+as a bare `@NAME` and warned), an undefined group is kept as a bare `@NAME`
+with an "Undefined license group" warning, and a negated group negates every
+expanded member. Verified on the target host: `@FREE` (3 raw members, two of
+them groups) expands to 389 concrete licenses; `-@GPL-COMPATIBLE` expands to
+79 `-`-prefixed tokens.
+
+**Resolution:** the license adapter reads the merged groups from
+`settings._license_manager._license_groups` (the raw members) and expands
+through `settings._license_manager.expandLicenseTokens` (the concrete list),
+so the displayed composition matches what Portage would accept; it never
+re-implements the merge or the recursion. Both are private attributes — the
+same tier as `settings._keywords_manager` (trap 31) — recorded in the
+compatibility manifest.
+
+## 47. The license inventory and group sources are per-repository; an isolated config root exposes only the main repository
+
+The license names live in each repository's `licenses/` directory (one file
+per license, the file's content the license text); the group definitions live
+in each repository's `profiles/license_groups`. The configured repositories
+come from `settings.repositories` (a `RepoConfigLoader`: iterable, `mainRepo()`
+names the main repository — gentoo, which removal guards protect), each
+`RepoConfig` carrying `name`, `location` (absolute), and `priority`. The base
+repository for `show_license` precedence is `mainRepo()`; the overlays are
+the rest. Verified on the target host: 10 repositories, the gentoo tree
+carrying 661 license files, several overlays defining overlapping groups.
+
+The isolated-config-root seam (`MCP_GENTOO_PORTAGE_CONFIG_ROOT`, the
+integration suite's) redirects the **user config** only: with no `repos.conf`
+under the isolated root, Portage falls back to the main repository alone —
+the overlays are invisible — and the effective `ACCEPT_LICENSE` becomes the
+profile default (`* -@EULA`) rather than the host's `make.conf` value. The
+license inventory and group list under an isolated root are therefore the
+main repository's, which is exactly what the integration tests assert against.
+
+**Resolution:** the adapter enumerates `settings.repositories`, scans each
+`location/licenses/` directory (plain file I/O — a missing directory is an
+empty contribution, never an error), and merges; `show_license` reads the
+base repository first, then the overlays in configuration order. The
+integration suite's isolated-root assertions are written against the main
+repository's inventory, never an overlay's.
+
 ## When the traps resurface
 
 A routine `emerge -u sys-apps/portage` can move this API. The typed adapter

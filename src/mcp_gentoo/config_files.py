@@ -470,7 +470,9 @@ class _MigrationPlan:
     """The loader-valid wildcard records found: (line number, raw line)."""
 
 
-def _split_migration(text: str, validate: Callable[[str], bool]) -> _MigrationPlan:
+def _split_migration(
+    text: str, validate: Callable[[str], bool], *, allow_wildcards: bool = False
+) -> _MigrationPlan:
     """Split a single-file configuration into per-category file contents — pure.
 
     Comments attach to the category of the atom line that follows; a comment
@@ -478,6 +480,13 @@ def _split_migration(text: str, validate: Callable[[str], bool]) -> _MigrationPl
     loader grammar, move to ``_unclassified_``; blank lines drop — they carry
     no content. Every atom and comment line lands verbatim: the split loses
     nothing, which is what the post-write verification checks.
+
+    ``allow_wildcards`` is the license family's seam (trap 44): where the
+    keyword and masking families refuse wildcards as input and collect them
+    into :attr:`_MigrationPlan.wildcards` to gate the migration, the license
+    family treats ``cat/*`` and ``*/*`` as first-class targets, so their
+    records split into their category file like any other and the gate never
+    fires.
     """
     files: dict[str, list[str]] = {}
     wildcards: list[tuple[int, str]] = []
@@ -497,7 +506,7 @@ def _split_migration(text: str, validate: Callable[[str], bool]) -> _MigrationPl
             if raw.strip():
                 pending.append(raw)  # a comment line, awaiting its atom
             continue  # blank lines drop
-        if validate(record.atom) and is_config_wildcard(record.atom):
+        if not allow_wildcards and validate(record.atom) and is_config_wildcard(record.atom):
             wildcards.append((number, raw))
             flush_pending(_UNCLASSIFIED_NAME)
             continue
@@ -572,14 +581,17 @@ def _recover_orphan(
     orphan: str,
     validate: Callable[[str], bool],
     write_atomic: Callable[[str, str], None],
+    *,
+    allow_wildcards: bool = False,
 ) -> None:
     """Complete a migration a crashed run left half-done, from the orphan's content.
 
     The wildcard gate ran before the crashed run's rename, so the same
     content cannot newly block; the split is re-run and the files rewritten —
-    idempotent over a partial or complete directory alike.
+    idempotent over a partial or complete directory alike. ``allow_wildcards``
+    matches the run that created the orphan (the license family's seam).
     """
-    plan = _split_migration(_read_text(orphan), validate)
+    plan = _split_migration(_read_text(orphan), validate, allow_wildcards=allow_wildcards)
     _write_migration(path, plan, write_atomic)
     os.unlink(orphan)
     logger.debug("completed an interrupted configuration migration at %s", path)
@@ -589,6 +601,8 @@ def ensure_directory_form(
     path: str,
     validate: Callable[[str], bool],
     write_atomic: Callable[[str, str], None],
+    *,
+    allow_wildcards: bool = False,
 ) -> MigrationBlock | None:
     """Make *path* a directory before a write, migrating the single-file form.
 
@@ -598,14 +612,19 @@ def ensure_directory_form(
     from a crashed run is recovered first; reads never call this. The atom
     validator and the atomic writer are injected so the family adapters keep
     their own Portage binding and their tests can fail the write deliberately.
+
+    ``allow_wildcards`` is the license family's seam: where the keyword and
+    masking families gate the migration on wildcard records, the license
+    family treats them as first-class targets and migrates them into their
+    category file, so the gate never fires and the block is always ``None``.
     """
     orphan = _orphan_path(path)
     if os.path.exists(orphan):
-        _recover_orphan(path, orphan, validate, write_atomic)
+        _recover_orphan(path, orphan, validate, write_atomic, allow_wildcards=allow_wildcards)
         return None
     if not os.path.isfile(path):
         return None  # directory or absent — nothing to migrate
-    plan = _split_migration(_read_text(path), validate)
+    plan = _split_migration(_read_text(path), validate, allow_wildcards=allow_wildcards)
     if plan.wildcards:
         return MigrationBlock(path=path, offending=tuple(plan.wildcards))
     os.rename(path, orphan)

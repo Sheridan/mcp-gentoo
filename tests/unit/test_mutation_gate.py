@@ -5,7 +5,7 @@ mutation tool refuses ``no_active_session`` before any side effect when no
 session is active, and the mutations that succeed inside a session record
 their full payload — parameters and result as returned.
 
-The sweep calls all 24 gated tools. The refusal direction is safe without
+The sweep calls all 28 gated tools. The refusal direction is safe without
 fakes only because the gate is the first statement of every handler — so
 every facade the tools call sits behind a tripwire here: a gate-ordering
 regression fails the sweep loudly instead of writing configuration. The
@@ -29,10 +29,12 @@ import pytest
 from mcp_gentoo import (
     file_tools,
     package_keywords,
+    package_licenses,
     package_masks,
     package_sets,
     package_use_flags,
     portage_keywords,
+    portage_licenses,
     portage_masks,
     portage_repositories,
     portage_sets,
@@ -44,7 +46,7 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.session_journal import NO_ACTIVE_SESSION
 
-#: The 24 gated mutation tools, in the order the tasks list them.
+#: The 28 gated mutation tools, in the order the tasks list them.
 GATED_TOOLS: tuple[str, ...] = (
     "create_path",
     "edit_file",
@@ -64,6 +66,10 @@ GATED_TOOLS: tuple[str, ...] = (
     "remove_keywords",
     "mask_package",
     "unmask_package",
+    "accept_license",
+    "decline_license",
+    "accept_license_group",
+    "decline_license_group",
     "set_profile",
     "set_toolchain_version",
     "add_repository",
@@ -122,6 +128,10 @@ def _cases(tmp_path: Path) -> dict[str, Callable[[], dict[str, Any]]]:
         ),
         "mask_package": lambda: package_masks.handle_mask_package(["dev-libs/openssl"], "sweep"),
         "unmask_package": lambda: package_masks.handle_unmask_package(["dev-libs/openssl"]),
+        "accept_license": lambda: package_licenses.handle_accept_license("GPL-2"),
+        "decline_license": lambda: package_licenses.handle_decline_license("GPL-2"),
+        "accept_license_group": lambda: package_licenses.handle_accept_license_group("FREE"),
+        "decline_license_group": lambda: package_licenses.handle_decline_license_group("FREE"),
         "set_profile": lambda: profiles.handle_set_profile("sweep-profile"),
         "set_toolchain_version": lambda: toolchains.handle_set_toolchain_version("gcc", "15"),
         "add_repository": lambda: repositories.handle_add_repository("sweep-repo"),
@@ -156,6 +166,13 @@ def tripwires(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(portage_keywords, fn, trip(f"portage_keywords.{fn}"))
     for fn in ("mask_package", "unmask_package"):
         monkeypatch.setattr(portage_masks, fn, trip(f"portage_masks.{fn}"))
+    for fn in (
+        "accept_license",
+        "decline_license",
+        "accept_license_group",
+        "decline_license_group",
+    ):
+        monkeypatch.setattr(portage_licenses, fn, trip(f"portage_licenses.{fn}"))
     monkeypatch.setattr(profiles, "_switch", trip("profiles._switch"))
     monkeypatch.setattr(toolchains, "set_toolchain_version", trip("set_toolchain_version"))
     monkeypatch.setattr(
@@ -206,9 +223,9 @@ def test_gate_refuses_without_a_session(tool: str, tmp_path: Path, tripwires: No
 
 
 def test_the_sweep_covers_all_gated_tools() -> None:
-    """The case table and the gated-tool list are the same 24 names."""
+    """The case table and the gated-tool list are the same 28 names."""
     assert set(_cases(Path("/tmp"))) == set(GATED_TOOLS)
-    assert len(GATED_TOOLS) == 24
+    assert len(GATED_TOOLS) == 28
 
 
 def test_refused_fs_mutations_touch_nothing(tmp_path: Path, tripwires: None) -> None:

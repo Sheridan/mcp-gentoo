@@ -733,6 +733,38 @@ MANIFEST: tuple[ContractEntry, ...] = (
         used_in="portage_read (selected profile hierarchy)",
         trap="trap 40",
     ),
+    ContractEntry(
+        symbol="portage.config",
+        kind=EntryKind.SETTINGS_MEMBER,
+        member="_license_manager",
+        purpose="the license configuration manager behind the accept algebra and the group expansion",
+        used_in="portage_licenses (status evaluation, group validation, listing, show)",
+        trap="trap 45, trap 46",
+    ),
+    ContractEntry(
+        symbol="portage.config",
+        kind=EntryKind.SETTINGS_MEMBER,
+        member="_license_manager._accept_license",
+        purpose="the folded, group-expanded accept tuple the status algebra reads",
+        used_in="portage_licenses.list_licenses",
+        trap="trap 45",
+    ),
+    ContractEntry(
+        symbol="portage.config",
+        kind=EntryKind.SETTINGS_MEMBER,
+        member="_license_manager._license_groups",
+        purpose="the merged license-group view (repositories plus user config)",
+        used_in="portage_licenses (group validation, list_license_groups, show_license_group)",
+        trap="trap 46",
+    ),
+    ContractEntry(
+        symbol="portage.config",
+        kind=EntryKind.SETTINGS_MEMBER,
+        member="_license_manager.expandLicenseTokens",
+        purpose="the group expansion the show_license_group result carries",
+        used_in="portage_licenses.show_license_group",
+        trap="trap 46",
+    ),
     # --- documented tier: instance-level or defensive surface, not enforced ---
     ContractEntry(
         symbol="portage.dbapi.porttree.portdbapi.repositories",

@@ -83,6 +83,14 @@ page.
 
 ::: mcp_gentoo.package_use_flags
 
+## mcp_gentoo.portage_licenses
+
+::: mcp_gentoo.portage_licenses
+
+## mcp_gentoo.package_licenses
+
+::: mcp_gentoo.package_licenses
+
 ## mcp_gentoo.host_info
 
 ::: mcp_gentoo.host_info

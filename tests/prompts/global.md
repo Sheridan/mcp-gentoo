@@ -461,6 +461,18 @@ Package masking:
 - `unmask_package`
 - `list_configured_masks`
 
+Package licenses:
+
+- `accept_license`
+- `decline_license`
+- `accept_license_group`
+- `decline_license_group`
+- `list_licenses`
+- `list_license_groups`
+- `list_configured_licenses`
+- `show_license`
+- `show_license_group`
+
 USE-flag configuration:
 
 - `flag_on`

@@ -324,7 +324,7 @@ Observe:
 
 ## Covers
 
-The tools this tour exercises by name — exactly the 46 non-mutating tools,
+The tools this tour exercises by name — exactly the 51 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -373,6 +373,14 @@ Package keywords (reads only):
 Package masking (reads only):
 
 - `list_configured_masks`
+
+Package licenses (reads only):
+
+- `list_licenses`
+- `list_license_groups`
+- `list_configured_licenses`
+- `show_license`
+- `show_license_group`
 
 Repositories (reads only):
 

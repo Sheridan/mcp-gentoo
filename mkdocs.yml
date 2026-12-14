@@ -20,6 +20,7 @@ nav:
   - Package sets: package-sets.md
   - Package keywords: package-keywords.md
   - Package masking: package-masking.md
+  - Package licenses: package-license.md
   - USE flag configuration: package-use-flags.md
   - Portage environment: portage-environment.md
   - Profiles: profiles.md

@@ -4,7 +4,7 @@ ADR 0003 puts the whole untyped Portage surface behind a thin, fully
 type-annotated adapter layer. This test fails when a module in the shipped
 package outside the sanctioned adapters imports ``portage``, so the
 the boundary is enforced by the suite rather than by review alone. The
-sanctioned set is exactly nine files: ``portage_read.py`` (the read
+sanctioned set is exactly ten files: ``portage_read.py`` (the read
 adapter), ``portage_sets.py`` (the package-set adapter of
 ``add-package-sets``, whose write boundary is recorded in ADR 0009),
 ``portage_repositories.py`` (the repository read adapter of
@@ -23,7 +23,12 @@ precedent for the ``package.mask`` and ``package.unmask`` families), and
 ``add-use-flag-write-tools``, whose per-package writes follow the ADR 0009
 precedent for the ``package.use`` family with the loader's own atom grammar
 for validation — trap 36 — and whose global ``make.conf`` target is bounded
-by ADR 0017 of the same change). The ninth sanctioned file is
+by ADR 0017 of the same change), and ``portage_licenses.py`` (the
+license-configuration adapter of ``add-package-license``, whose write
+boundary follows the same ADR 0009 precedent for the ``package.license``
+family with the loader's own atom grammar for validation — trap 44 — and
+whose reads reuse ``LicenseManager``'s accept algebra and group expansion,
+traps 45–47). The tenth sanctioned file is
 ``portage_compat.py`` — the startup compatibility gate of
 ``add-portage-compat-gate`` (ADR 0023): it imports ``portage`` lazily for
 exactly two purposes, the one settings probe behind its ``SETTINGS_MEMBER``
@@ -57,6 +62,7 @@ ADAPTER_FILES = frozenset(
         "portage_keywords.py",
         "portage_masks.py",
         "portage_use_flags.py",
+        "portage_licenses.py",
         "portage_compat.py",
     }
 )

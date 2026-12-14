@@ -34,6 +34,7 @@ Regeneration map — domain → registry module → block → docs page:
 | Host configuration | `package_sets` | Package sets | `docs/package-sets.md` |
 | Host configuration | `package_keywords` | Package keywords | `docs/package-keywords.md` |
 | Host configuration | `package_masks` | Package masking | `docs/package-masking.md` |
+| Host configuration | `package_licenses` | Package licenses | `docs/package-license.md` |
 | Host configuration | `portage_environment` | Portage environment | `docs/portage-environment.md` |
 | Host configuration | `profiles` | Profiles | `docs/profiles.md` |
 | Repositories | `repositories` | Repositories | `docs/repositories.md` |
@@ -129,6 +130,20 @@ regeneration never moves or removes it.
 | `mask_package` | Mask packages so Portage refuses to build them on this host. |
 | `unmask_package` | Unmask packages so Portage builds them again on this host. |
 | `list_configured_masks` | List the mask and unmask records the host's configuration carries. |
+
+**Package licenses** — full contract: [package-license](docs/package-license.md)
+
+| Tool | What it does |
+|---|---|
+| `accept_license` | Accept a license so Portage installs packages under it on this host. |
+| `decline_license` | Decline a license so Portage refuses packages under it on this host. |
+| `accept_license_group` | Accept a license group so Portage installs every license in it on this host. |
+| `decline_license_group` | Decline a license group so Portage refuses every license in it on this host. |
+| `list_licenses` | List every license the host's repositories carry, with its acceptance status. |
+| `list_license_groups` | List every license group the host's repositories define, with its members. |
+| `list_configured_licenses` | List the license records the host's ``package.license`` configuration carries. |
+| `show_license` | Show the text of one license. |
+| `show_license_group` | Show one license group's membership and its expanded concrete licenses. |
 
 **Portage environment** — full contract: [portage-environment](docs/portage-environment.md)
 

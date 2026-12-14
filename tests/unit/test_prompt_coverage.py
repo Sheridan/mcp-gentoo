@@ -39,6 +39,7 @@ from mcp_gentoo import (
     package_files,
     package_info,
     package_keywords,
+    package_licenses,
     package_masks,
     package_search,
     package_sets,
@@ -72,6 +73,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     package_sets: "package-sets.md",
     package_keywords: "package-keywords.md",
     package_masks: "package-masking.md",
+    package_licenses: "package-license.md",
     package_use_flags: "package-use-flags.md",
     repositories: "repositories.md",
     file_tools: "filesystem-tools.md",
@@ -102,6 +104,15 @@ WRITE_TOOLS = frozenset(
         # list_configured_masks is a read and is not here.
         "mask_package",
         "unmask_package",
+        # The license mutators (the same ADR 0009 precedent applied to
+        # package.license — add-package-license): the four accept/decline
+        # tools write the license configuration; list_licenses,
+        # list_license_groups, list_configured_licenses, show_license, and
+        # show_license_group are reads and are not here.
+        "accept_license",
+        "decline_license",
+        "accept_license_group",
+        "decline_license_group",
         # The USE-flag mutators (ADR 0017: the make.conf write boundary —
         # add-use-flag-write-tools): flag_on/flag_off/flag_rm write
         # package.use per package and make.conf globally; the capability
@@ -150,14 +161,15 @@ WRITE_TOOLS = frozenset(
         "add_session_comment",
     }
 )
-"""The 30 write tools, hardcoded by design decision 4.
+"""The 34 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),
 repositories (ADR 0010), news (ADR 0015), toolchains (ADR 0016), the
 keyword configuration (the ADR 0009 precedent applied in
 ``add-package-keywords``), the masking configuration (the same precedent in
-``add-package-masking``), the USE-flag configuration (the make.conf
+``add-package-masking``), the license configuration (the same precedent in
+``add-package-license``), the USE-flag configuration (the make.conf
 write boundary of ADR 0017 in ``add-use-flag-write-tools``), the
 profile switch (ADR 0020 in ``add-profile-management``), and the session
 journal (ADR 0021 in ``add-session-history``). A new write tool breaks C5

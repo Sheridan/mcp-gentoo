@@ -4,11 +4,14 @@ The project ships deployment artifacts; it does not deploy. Nothing in the
 repository or the `Makefile` mutates a host or decides how software is
 installed. What ships lives under `deployment/`:
 
-- `deployment/gentoo/` — the Gentoo packaging. `mcp-gentoo-9999.ebuild` tracks
-  the repository as a live ebuild; `mcp-gentoo-<version>.ebuild` is produced
-  for each release. Supporting files the ebuild installs — the systemd unit,
-  the example configuration — live in that directory's `files/` subdirectory,
-  the conventional location for an ebuild's file installs.
+- `deployment/gentoo/` — the Gentoo packaging, **planned, not yet in the
+  repository**: the directory will hold `mcp-gentoo-9999.ebuild`, tracking
+  the repository as a live ebuild, with `mcp-gentoo-<version>.ebuild`
+  produced for each release. The supporting file the ebuild will install —
+  the systemd unit, which is already there — lives in that directory's
+  `files/` subdirectory, the conventional location for an ebuild's file
+  installs. Until the ebuild lands, the interim installation path is
+  documented in `INSTALL.md` at the repository root.
 - `deployment/<tool>/` — configuration for any other deployment tool an
   administrator chooses, one subdirectory per tool.
 
@@ -122,8 +125,9 @@ reads itself and refuses to start without. The log level, when non-default,
 is set through a systemd drop-in (`systemctl edit mcp-gentoo`) — see
 [Logging](logging.md).
 
-**Installing and enabling the unit is the administrator's action, performed
-through the ebuild.** `emerge` installs the package and its unit; whether and
+**Installing and enabling the unit is the administrator's action.** Once the
+ebuild lands, `emerge` installs the package and its unit; until then,
+`INSTALL.md` at the repository root documents the interim path. Whether and
 when to enable it (`systemctl enable mcp-gentoo`) is the administrator's
 decision. No target in this repository installs, enables, or writes anything
 to `/etc/systemd/system/` — the project ships artifacts, it does not deploy.

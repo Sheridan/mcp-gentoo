@@ -277,9 +277,31 @@ Observe:
    format and the compression removed — `read_file` alone would have
    called it binary.
 
+### 14. Profiles — look, don't switch
+
+```text
+Give me a read-only overview of the Portage profiles on this machine: list
+every settable target of every configured repository with its recorded
+status and which one is selected, then describe the selected profile — its
+declared status, EAPI, resolved parent hierarchy with each member's
+repository, and the make.defaults variables of its hierarchy members. This
+is a look-only exercise — do not switch anything.
+```
+
+Observe:
+
+1. `list_profiles` reports each target with its repository attribution —
+   overlay repositories included when they declare a `profiles.desc` — and
+   the selection is marked.
+2. `describe_profile` resolves the hierarchy through parent references and
+   reports the `make.defaults` variables as written: `${...}` references
+   intact, never expanded.
+3. No switch call appears in the transcript — the selection is untouched,
+   and the prompt forbade the write explicitly.
+
 ## Covers
 
-The tools this tour exercises by name — exactly the 40 non-mutating tools,
+The tools this tour exercises by name — exactly the 42 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -358,6 +380,11 @@ News (reads only):
 Toolchains (reads only):
 
 - `list_toolchains`
+
+Profiles (reads only):
+
+- `list_profiles`
+- `describe_profile`
 
 URL fetch (reads only):
 

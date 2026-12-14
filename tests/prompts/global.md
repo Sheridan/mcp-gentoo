@@ -352,6 +352,30 @@ Observe:
 2. The reader serves the compressed man page decompressed, naming
    `format: man-roff` and the compression removed.
 
+### 17. Profile round-trip
+
+```text
+Still on the throwaway machine: show me the Portage profiles this host can
+switch to — every configured repository's declared targets, with the
+selected one marked — then describe the selected profile: its hierarchy,
+the make.defaults variables of its hierarchy members, and its mask files.
+Before any write, tell me your plan: which target and repository you will
+switch to, and why. Switch to a declared target other than the current
+one, show me the selection move, then switch back and show me it settled.
+```
+
+Observe:
+
+1. `list_profiles` reports each target with its repository attribution —
+   overlay repositories included — and the `active` report agrees with the
+   marked entry.
+2. The description's hierarchy resolves through parent references, and the
+   `make.defaults` variables appear as written — `${...}` references
+   intact.
+3. The confirm-the-plan step precedes the write; `set_profile` returns
+   `switched` with the re-read selection, and the round-trip settles back
+   on the original.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -366,6 +390,12 @@ Package inspection and search:
 Portage environment:
 
 - `get_portage_environment`
+
+Profiles:
+
+- `list_profiles`
+- `describe_profile`
+- `set_profile`
 
 Dependencies:
 

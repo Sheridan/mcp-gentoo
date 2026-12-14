@@ -50,6 +50,7 @@ from mcp_gentoo import (
     package_source_extraction,
     package_use_flags,
     portage_environment,
+    profiles,
     repositories,
     toolchains,
     url_fetch,
@@ -134,7 +135,8 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     background-search tools (``add-filesystem-tools``), the five host
     information tools (``add-host-information``), the six news tools
     (``add-news-tools``), the two toolchain tools
-    (``add-toolchain-management``), the URL fetch tool
+    (``add-toolchain-management``), the three profile tools
+    (``add-profile-management``), the URL fetch tool
     (``add-url-fetch``), the source extraction tool
     (``add-source-extraction``), and the two package documentation
     tools (``add-package-documentation``) are registered
@@ -174,6 +176,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_masks.register(server)
     package_use_flags.register(server)
     portage_environment.register(server)
+    profiles.register(server)
     repositories.register(server)
     file_tools.register(server)
     file_search.register(server)

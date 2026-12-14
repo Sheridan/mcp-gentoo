@@ -35,6 +35,7 @@ Regeneration map — domain → registry module → block → docs page:
 | Host configuration | `package_keywords` | Package keywords | `docs/package-keywords.md` |
 | Host configuration | `package_masks` | Package masking | `docs/package-masking.md` |
 | Host configuration | `portage_environment` | Portage environment | `docs/portage-environment.md` |
+| Host configuration | `profiles` | Profiles | `docs/profiles.md` |
 | Repositories | `repositories` | Repositories | `docs/repositories.md` |
 | Filesystem | `file_tools` + `file_search` | Filesystem tools | `docs/filesystem-tools.md` |
 | Host | `host_info` | Host information | `docs/host-information.md` |
@@ -133,6 +134,15 @@ regeneration never moves or removes it.
 | Tool | What it does |
 |---|---|
 | `get_portage_environment` | Report the host's effective Portage configuration. |
+
+**Profiles** — full contract: [profiles](docs/profiles.md)
+
+| Tool | What it does |
+|---|---|
+| `list_profiles` | List the settable Portage profile targets of every configured repository. |
+| `describe_profile` | Describe one Portage profile — by default the host's selected one. |
+| `set_profile` | Switch the host's selected Portage profile to a declared target. |
+
 ### Repositories
 
 **Repositories** — full contract: [repositories](docs/repositories.md)

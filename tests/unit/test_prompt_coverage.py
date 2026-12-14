@@ -45,6 +45,7 @@ from mcp_gentoo import (
     package_source_extraction,
     package_use_flags,
     portage_environment,
+    profiles,
     repositories,
     toolchains,
     url_fetch,
@@ -63,6 +64,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     package_search: "package-search.md",
     package_files: "package-files.md",
     portage_environment: "portage-environment.md",
+    profiles: "profiles.md",
     package_dependencies: "package-dependencies.md",
     use_flags: "use-flags.md",
     host_info: "host-information.md",
@@ -118,6 +120,10 @@ WRITE_TOOLS = frozenset(
         # The toolchain mutator (ADR 0016: the toolchain orchestration
         # subprocess boundary) — list_toolchains is a read and is not here.
         "set_toolchain_version",
+        # The profile mutator (ADR 0020: the profile-management boundary —
+        # the eselect subprocess switch) — list_profiles and describe_profile
+        # are reads and are not here.
+        "set_profile",
         # The filesystem mutators — the destructive_hint annotations in the
         # file_tools registration are the authoritative source for these.
         "create_path",
@@ -134,15 +140,16 @@ WRITE_TOOLS = frozenset(
         "extract_package_source",
     }
 )
-"""The 26 write tools, hardcoded by design decision 4.
+"""The 27 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),
 repositories (ADR 0010), news (ADR 0015), toolchains (ADR 0016), the
 keyword configuration (the ADR 0009 precedent applied in
 ``add-package-keywords``), the masking configuration (the same precedent in
-``add-package-masking``), and the USE-flag configuration (the make.conf
-write boundary of ADR 0017 in ``add-use-flag-write-tools``). A new write
+``add-package-masking``), the USE-flag configuration (the make.conf
+write boundary of ADR 0017 in ``add-use-flag-write-tools``), and the
+profile switch (ADR 0020 in ``add-profile-management``). A new write
 tool breaks C5 until it is classified here — an explicit, visible decision,
 which is the point.
 """

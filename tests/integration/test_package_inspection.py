@@ -113,8 +113,12 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
     (add-repositories task 7.6), the filesystem tools plus the
     background-search tools (add-filesystem-tools task 7.1), the host
     information tools (add-host-information task 7.1), the news tools
-    (add-news-tools task 3.2), and the toolchain tools
-    (add-toolchain-management task 4.2) ride on the
+    (add-news-tools task 3.2), the toolchain tools
+    (add-toolchain-management task 4.2), the URL fetch tool
+    (add-url-fetch task 5.2), the source extraction tool
+    (add-source-extraction task 4.2), the package documentation tools
+    (add-package-documentation tasks 3.2/4.3), and the three profile tools
+    (add-profile-management task 5.1) ride on the
     same server; the list is pinned so a tool that silently disappears —
     or appears — is caught here.
     """
@@ -159,6 +163,9 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "flag_off",
         "flag_rm",
         "get_portage_environment",
+        "list_profiles",
+        "describe_profile",
+        "set_profile",
         "list_repositories",
         "list_available_repositories",
         "get_repository_info",
@@ -193,6 +200,10 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "count_read_news",
         "list_toolchains",
         "set_toolchain_version",
+        "fetch_url",
+        "extract_package_source",
+        "get_package_documentation",
+        "read_package_documentation",
     }
     schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"

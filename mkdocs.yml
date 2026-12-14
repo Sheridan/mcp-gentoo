@@ -22,6 +22,7 @@ nav:
   - Package masking: package-masking.md
   - USE flag configuration: package-use-flags.md
   - Portage environment: portage-environment.md
+  - Profiles: profiles.md
   - Repositories: repositories.md
   - News: news.md
   - Host information: host-information.md
@@ -55,6 +56,7 @@ nav:
       - "0017 — the make.conf write boundary": adr/0017-make-conf-write-boundary.md
       - "0018 — service logging": adr/0018-service-logging.md
       - "0019 — subprocess output is explicitly captured": adr/0019-subprocess-output-capture.md
+      - "0020 — profile management boundaries": adr/0020-profile-management-boundaries.md
 
 markdown_extensions:
   - toc:

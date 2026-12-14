@@ -39,8 +39,14 @@ from typing import Any
 
 # The lock is portage_read's: every Portage call in the process serializes on
 # it (trap 7), repository reads included. It is private to the read adapter and
-# reused across modules by design (the portage_sets precedent).
-from mcp_gentoo.portage_read import _PORTAGE_LOCK
+# reused across modules by design (the portage_sets precedent). The config-root
+# constants travel with it: the seam the integration suite sets, and the root
+# that applies when it is unset.
+from mcp_gentoo.portage_read import (
+    _PORTAGE_LOCK,
+    CONFIG_ROOT_ENV_VAR,
+    DEFAULT_CONFIG_ROOT,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -87,13 +93,19 @@ class RepositoryEntry:
 def _build_settings() -> Any:
     """Construct the Portage settings snapshot the repository list is read from.
 
-    The shape the spike verified: ``config_root="/"`` with the process
-    environment, the same construction the read adapter uses. Returns an untyped
+    The shape the spike verified: the config root with the process environment,
+    the same construction the read adapter uses — including its
+    :data:`~mcp_gentoo.portage_read.CONFIG_ROOT_ENV_VAR` seam, so an
+    isolated-root integration run redirects the repository enumeration the way
+    it redirects every other Portage read (the profile tools scan the
+    repositories' trees and must see the isolated world). Unset — production —
+    the daemon's real ``/`` config root applies. Returns an untyped
     ``portage.config``; the caller holds :data:`_PORTAGE_LOCK`.
     """
     import portage
 
-    return portage.config(config_root="/", env=dict(os.environ))
+    config_root = os.environ.get(CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT)
+    return portage.config(config_root=config_root, env=dict(os.environ))
 
 
 def _aliases(value: Any) -> tuple[str, ...]:

@@ -51,7 +51,8 @@ CONFIG_ROOT_ENV_VAR = "MCP_GENTOO_PORTAGE_CONFIG_ROOT"
 """The config-root override the integration suite sets to isolate the host.
 
 Shared with the keyword-configuration, package-set, and repos.conf adapters
-so one variable redirects all of them; unset, the daemon's real ``/`` config
+so one variable redirects all of them, and with the repository read adapter
+whose enumeration the profile tools scan; unset, the daemon's real ``/`` config
 root applies (design decision 9 of ``add-package-keywords`` — the keyword
 fields of the inspection must see the same configuration the write tools
 edit).
@@ -3195,3 +3196,227 @@ def get_selected_profile() -> str:
         if profiles:
             return str(profiles[-1])
         return os.path.realpath(str(settings.profile_path))
+
+
+# --- Portage profiles: architecture, hierarchy resolution, make.defaults ---------------
+
+
+class ProfileResolutionError(ValueError):
+    """A profile hierarchy could not be resolved.
+
+    ``LocationsManager.load_profiles`` swallows the ``ParseError`` a broken
+    parent chain raises (a dangling ``parent`` reference, an empty parent
+    file) into an **empty** hierarchy plus ``writemsg`` noise — trap 40 in
+    ``docs/portage-api-traps.md``. The facade turns that swallowed failure
+    into this error so callers report a section failure with a reason instead
+    of a hierarchy that silently looks absent.
+    """
+
+
+class MakeDefaultsParseError(ValueError):
+    """Portage's own parser rejected one ``make.defaults`` file.
+
+    Portage's ``ParseError`` and ``PermissionDenied`` are ``PortageException``
+    subclasses no registry module may import (the boundary audit), so the
+    facade translates them and the caller reports the per-file failure.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileNode:
+    """One member of a resolved profile hierarchy — a plain copy of the facts
+    Portage's ``_profile_node`` carries.
+
+    Attributes:
+        location: The profile directory's resolved path.
+        eapi: The EAPI the profile's ``eapi`` file declares, or ``None`` when
+            the profile declares none.
+        portage1_directories: Whether Portage reads this profile's
+            ``make.defaults`` in portage-1 directory mode — callers pass it
+            as ``getconfig``'s ``recursive`` flag, exactly as
+            ``package/ebuild/config.py`` does (design decision 4 of
+            ``add-profile-management``).
+    """
+
+    location: str
+    eapi: str | None
+    portage1_directories: bool
+
+
+def _copy_profile_node(node: Any) -> ProfileNode:
+    """Copy one Portage ``_profile_node`` into a :class:`ProfileNode` — pure
+    over duck-typed attributes, so the unit suite feeds it fakes."""
+    eapi = getattr(node, "eapi", None)
+    return ProfileNode(
+        location=str(getattr(node, "location", "")),
+        eapi=str(eapi) if eapi is not None else None,
+        portage1_directories=bool(getattr(node, "portage1_directories", False)),
+    )
+
+
+def _nodes_of(manager: Any, profile_path: str) -> tuple[ProfileNode, ...]:
+    """The resolved nodes of a loaded ``LocationsManager``, telling the two
+    empty results apart.
+
+    An empty hierarchy with *profile_path* set is a **broken chain** —
+    ``load_profiles`` clears the nodes on a swallowed ``ParseError`` (trap 40)
+    — and means "no profile selected" only when the path was never set.
+    """
+    nodes = tuple(
+        _copy_profile_node(node) for node in getattr(manager, "profiles_complex", ()) or ()
+    )
+    if not nodes and profile_path:
+        raise ProfileResolutionError(
+            f"the profile hierarchy at {profile_path!r} could not be resolved — "
+            "Portage rejected its parent chain (a broken 'parent' reference); "
+            "the server log carries Portage's own report"
+        )
+    return nodes
+
+
+def get_architecture() -> str:
+    """The host's Portage architecture — ``ARCH``, for example ``amd64``.
+
+    The value ``eselect profile`` filters ``profiles.desc`` entries by: its
+    ``arch`` helper is ``portageq envvar ARCH``, and portageq reads the same
+    settings snapshot. Settings are read through ``keys()`` membership and
+    ``.get()`` only — indexing for a possibly-absent key raises ``NameError``
+    inside Portage's own warning path (trap 17).
+
+    Returns:
+        The host's architecture, never empty.
+
+    Raises:
+        ValueError: The configuration defines no usable ``ARCH`` — the caller
+            reports the failure with a reason rather than guessing the
+            machine's architecture from elsewhere.
+        Exception: A failure inside Portage itself propagates unchanged.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        if "ARCH" not in {str(key) for key in settings.keys()}:
+            raise ValueError("the host's Portage configuration defines no ARCH")
+        value = settings.get("ARCH")
+        arch = str(value) if value is not None else ""
+        if not arch:
+            raise ValueError("the host's Portage configuration defines an empty ARCH")
+        return arch
+
+
+def get_selected_profile_hierarchy() -> tuple[ProfileNode, ...]:
+    """The selected profile's hierarchy, exactly as Portage resolved it.
+
+    The nodes come off the settings snapshot's own ``_locations_manager`` —
+    no second resolution (design decision 3 of ``add-profile-management``,
+    ADR 0020) — and include the user custom profile directory when
+    ``etc/portage/profile`` exists. An empty result means no profile is
+    selected (the ``make.profile`` link is unset); a broken parent chain
+    raises :class:`ProfileResolutionError` (trap 40).
+
+    Raises:
+        ProfileResolutionError: The selected chain is broken, or the settings
+            expose no resolved hierarchy at all.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        manager = getattr(settings, "_locations_manager", None)
+        if manager is None:
+            raise ProfileResolutionError(
+                "the Portage settings expose no resolved profile hierarchy — "
+                "the Portage surface this read was verified against changed"
+            )
+        return _nodes_of(manager, str(getattr(settings, "profile_path", "") or ""))
+
+
+def resolve_profile_hierarchy(profile_dir: str) -> tuple[ProfileNode, ...]:
+    """Resolve the hierarchy of an arbitrary — not necessarily selected — profile directory.
+
+    The resolver Portage itself runs for the active configuration,
+    ``LocationsManager``, with *profile_dir* as its ``config_profile_path`` —
+    the entry point repoman uses for arbitrary profiles (ADR 0020). Parent
+    references resolve exactly as Portage resolves them: relative, absolute,
+    and ``repo:profile`` colon form gated by the repository's ``layout.conf``
+    ``profile-formats``, realpath for outside-repo pointers, cycle-checked
+    (trap 42).
+
+    Args:
+        profile_dir: The profile directory to resolve. It must exist — the
+            facade resolves, it does not validate; callers check existence
+            first (an absent directory would resolve to a bogus one-node
+            hierarchy).
+
+    Raises:
+        ProfileResolutionError: The chain is broken (an empty result with a
+            set path, trap 40) or the settings expose no repository
+            configuration to resolve against.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        repositories = getattr(settings, "repositories", None)
+        if repositories is None:
+            raise ProfileResolutionError(
+                "the Portage settings expose no repository configuration — "
+                "the hierarchy cannot be resolved against any repository"
+            )
+        from portage.package.ebuild._config.LocationsManager import LocationsManager
+
+        config_root = os.environ.get(CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT)
+        manager = LocationsManager(config_root=config_root, config_profile_path=profile_dir)
+        known = {str(repo.location) for repo in repositories if getattr(repo, "location", None)}
+        manager.load_profiles(repositories, known)
+        return _nodes_of(manager, profile_dir)
+
+
+def parse_make_defaults(path: str, *, recursive: bool) -> dict[str, str]:
+    """Parse one ``make.defaults`` file with Portage's own ``getconfig``.
+
+    ``expand=False`` is the fidelity decision (design decision 4 of
+    ``add-profile-management``, ADR 0020): ``varexpand`` silently drops
+    ``${VAR}`` references missing from its map (trap 41), so values come back
+    exactly as written — quotes removed by shlex, ``${...}`` references
+    intact. *recursive* mirrors what ``package/ebuild/config.py`` passes for
+    the same files: the profile node's ``portage1_directories`` flag.
+
+    Args:
+        path: The ``make.defaults`` file — or, under *recursive*, the
+            portage-1 directory listing to read.
+        recursive: Whether to read the target as a portage-1 directory tree.
+
+    Returns:
+        The file's assignments in file order; empty when the file carries
+        none. ``getconfig`` answers a missing file with ``None`` — callers
+        check existence before parsing.
+
+    Raises:
+        MakeDefaultsParseError: Portage's parser rejected the file
+            (``ParseError``) or could not read it (``PermissionDenied``) —
+            both ``PortageException`` subclasses the registry module may not
+            import.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        from portage.exception import ParseError, PermissionDenied
+        from portage.util import getconfig
+
+        try:
+            parsed = getconfig(
+                path,
+                tolerant=False,
+                allow_sourcing=False,
+                expand=False,
+                recursive=recursive,
+            )
+        except (ParseError, PermissionDenied) as exc:
+            raise MakeDefaultsParseError(f"Portage cannot parse {path!r}: {exc}") from exc
+        return {str(key): str(value) for key, value in (parsed or {}).items()}

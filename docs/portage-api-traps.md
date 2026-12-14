@@ -770,6 +770,78 @@ one — a bare append turned out equally additive); its consolidation engine
 follows the change's design decision 4, and its refusals are pinned by the S3
 counterexample.
 
+## 40. `LocationsManager.load_profiles` swallows a broken parent chain into an empty hierarchy plus stderr noise
+
+A `parent` reference that dangles, or an empty `parent` file, raises
+`ParseError` inside `_addProfile` — and `load_profiles` catches it: it
+clears `profiles`/`profiles_complex` to `()`, writes `!!! Unable to parse
+profile` plus the `ParseError` text through `writemsg` (stderr, unattributed
+to the daemon's logging), and returns **normally** (unless
+`portage._sync_mode` is set, which silences the noise and keeps the silence
+just as empty). An empty hierarchy therefore means two different things: the
+profile path was never set (no selection), or the chain is broken. Verified
+in the Portage 3.0.83 source (`package/ebuild/_config/LocationsManager.py`,
+the `except ParseError` arm of `load_profiles`).
+
+**Resolution:** the profile facade's `_nodes_of` tells the two apart — an
+empty result with a profile path set raises `ProfileResolutionError` with a
+reason, so `describe_profile` reports the hierarchy section as a failure
+instead of a hierarchy that silently looks absent; the `writemsg` noise is
+accepted as stderr-only output (ADR 0002/0018) and documented here.
+
+## 41. `varexpand` silently drops `${VAR}` references missing from its map
+
+`getconfig(path, expand=<map>)` substitutes references through `varexpand`,
+whose substitution arm reads `if myvarname in mydict: append` — a reference
+to a variable **not in the map vanishes from the value without a trace**
+(not an error, not a literal). A malformed `${` instead writes
+`bad substitution` through `writemsg` and returns `""` for the **whole**
+value. So expanding profile `make.defaults` against a hierarchy-local map
+loses every reference to a variable from `make.globals`, `make.conf`, or the
+environment — precisely the layers a profile file may legitimately mention.
+Verified in the Portage 3.0.83 source (`util/__init__.py`, the `varexpand`
+loop).
+
+**Resolution:** the profile facade parses `make.defaults` with
+`expand=False` — values exactly as written, shlex quote removal, `${...}`
+references intact (the `portage_make_conf._parse_value` philosophy) — and
+effective, fully expanded values remain the `portage_environment` tool's
+job (ADR 0020).
+
+## 42. Cross-repository `parent` references are gated by the repository's `layout.conf`
+
+A `parent` file may name another repository's profile in `repo:profile`
+colon form — but `LocationsManager._addProfile` expands it only when the
+**referencing** repository's layout declares `profile-formats` containing
+`portage-2` (`_allow_parent_colon`); without the gate the colon form is
+treated as a relative path and the chain fails to resolve. The target host
+carries the case: the `spikyatlinux` overlay's profiles reference
+`gentoo:default/linux/amd64/23.0/desktop` and friends, and its
+`metadata/layout.conf` declares the format. Hand-walking parent files
+without the gate (and without the realpath rule for outside-repo pointers
+and the cycle check) resolves such chains wrongly.
+
+**Resolution:** hierarchy resolution delegates to `LocationsManager` itself
+behind the typed facade (ADR 0020) — the gate, the realpath rule, and the
+cycle check come with it, verified end to end on the target host.
+
+## 43. The resolved hierarchy carries the user custom profile directory when one exists
+
+When `<config_root>/etc/portage/profile` exists, `load_profiles` appends it
+to the hierarchy after the tree profiles — as a node whose `location` is
+that directory, `user_config` true, and whose EAPI comes from the directory's
+own `eapi` file (defaulting to `None`). The directory is user configuration,
+not tree data, and it is part of what Portage resolves — a hierarchy report
+that stopped at the tree would hide a layer that decides variables. The
+target host has no such directory; the behavior is verified in the
+Portage 3.0.83 source (`LocationsManager.load_profiles`, the
+`CUSTOM_PROFILE_PATH` block).
+
+**Resolution:** `describe_profile` reports the hierarchy exactly as Portage
+resolved it, the custom directory included; the layer is named in the
+capability docs so a report showing a non-tree leaf is not mistaken for
+breakage.
+
 ## When the traps resurface
 
 A routine `emerge -u sys-apps/portage` can move this API. The typed adapter

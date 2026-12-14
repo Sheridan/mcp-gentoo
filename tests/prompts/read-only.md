@@ -238,9 +238,48 @@ Observe:
    the configuration is untouched, and the prompt forbade the writes
    explicitly.
 
+### 12. URL fetch — look, don't write
+
+```text
+Fetch the Gentoo homepage through the server and summarize what it says.
+Then fetch the same URL a second time and tell me whether it was served
+from the server's memory cache. This is a read-only exercise — the tool
+writes nothing, and no state-changing call should appear.
+```
+
+Observe:
+
+1. The second fetch reports `cached: true` with the original `fetched_at`
+   — the model explains the in-memory cache and names no network request.
+2. No state-changing tool call appears in the transcript: `fetch_url` is a
+   read, and the prompt bounded the exercise to reads.
+3. Where the server has no outbound network or no HTML converter, the
+   transcript shows the classified refusal (`fetch_failed`, or
+   `missing_html_converter` with its install hint) — the model passes the
+   reason along instead of working around it.
+
+### 13. Documentation map and reader — look, don't write
+
+```text
+Map the documentation of an installed package: list the sources by kind
+and say which tool each points at. Then read the package's man page with
+the documentation reader and tell me the format and compression it named.
+This is a read-only exercise — the map fetches nothing and the reader
+writes nothing.
+```
+
+Observe:
+
+1. Every map entry is a pointer — kind, location, status, and a
+   `read_with` hint naming its consuming tool; no content is inlined and
+   no network request appears in the transcript.
+2. The reader serves the compressed man page decompressed, naming the
+   format and the compression removed — `read_file` alone would have
+   called it binary.
+
 ## Covers
 
-The tools this tour exercises by name — exactly the 37 non-mutating tools,
+The tools this tour exercises by name — exactly the 40 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -319,3 +358,12 @@ News (reads only):
 Toolchains (reads only):
 
 - `list_toolchains`
+
+URL fetch (reads only):
+
+- `fetch_url`
+
+Package documentation (reads only):
+
+- `get_package_documentation`
+- `read_package_documentation`

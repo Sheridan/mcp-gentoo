@@ -65,3 +65,61 @@ token = "dev-placeholder-not-a-real-token"
 #
 # [read_limits]
 # range_scan_max_bytes = 67108864
+
+# Optional. Bounds for the `fetch_url` tool. Every key is a positive integer
+# count; a wrong type or a non-positive value fails startup naming the key.
+# The defaults are conservative for LLM context size and are usually left
+# alone:
+#
+# - `max_bytes` — the transfer cap, counted on decoded bytes as they are
+#   read and before any conversion: a response past it aborts with
+#   `too_large` rather than growing memory or context. Default 4194304 (4 MiB).
+# - `timeout_seconds` — the per-operation socket timeout (connect and each
+#   read wait). Default 15.
+# - `max_redirects` — the redirect hop cap; every hop re-checks the
+#   http/https/ftp scheme allowlist. Default 10.
+# - `cache_ttl_seconds` — freshness bound of the in-memory cache of
+#   converted text: an older entry is refetched, never served stale.
+#   Default 300.
+# - `cache_max_bytes` — total size bound of that cache; over it the least
+#   recently used entries are evicted. The cache lives in process memory
+#   only — nothing is written to disk. Default 33554432 (32 MiB).
+#
+# The daemon makes outbound http/https/ftp requests from this host; which
+# targets are reachable is an administration concern — see docs/deployment.md.
+#
+# [fetch]
+# max_bytes = 4194304
+# timeout_seconds = 15
+# max_redirects = 10
+# cache_ttl_seconds = 300
+# cache_max_bytes = 33554432
+
+# Optional. Bounds for the `extract_package_source` tool — the tool that
+# unpacks a package's source archives under a scratch root so the code
+# itself can be read. Every numeric key is a positive integer count; a
+# wrong type, a non-positive value, or a non-absolute `root` fails startup
+# naming the key:
+#
+# - `root` — the scratch root extractions land under:
+#   `<root>/<category>-<package>-<version>/<archive>/`. The default
+#   /tmp/mcp-gentoo is cleared on reboot, so the cleanup obligation the
+#   tool reports needs no sweeper; on a tmpfs host where extraction RAM
+#   matters, point it at disk. The protection model still applies: a
+#   protected root refuses the call with `protected_path`.
+# - `max_total_bytes` — the per-call extracted-bytes cap, enforced member
+#   by member during unpacking. Default 536870912 (512 MiB).
+# - `max_files` — the per-call extracted-file-count cap. Default 20000.
+# - `download_timeout_seconds` — the timeout of the `emerge --fetchonly`
+#   download for distfiles missing from DISTDIR. Default 300.
+#
+# Missing distfiles are downloaded by asking Portage (`emerge --fetchonly`),
+# which brings mirror selection and Manifest verification with it. The
+# tool never deletes anything itself: every extraction reports a cleanup
+# hint — ask the user, then `delete_path(recursive=true)`.
+#
+# [extraction]
+# root = "/tmp/mcp-gentoo"
+# max_total_bytes = 536870912
+# max_files = 20000
+# download_timeout_seconds = 300

@@ -82,6 +82,26 @@ available. The value is an integer count of bytes, at least 1; a wrong type
 or a non-positive value fails startup naming the key. The default is
 67108864 (64 MiB), generous because counting newlines is C-speed.
 
+### Fetch
+
+The optional `[fetch]` section tunes the `fetch_url` tool: `max_bytes` (the
+transfer cap, 4 MiB by default), `timeout_seconds`, `max_redirects`,
+`cache_ttl_seconds`, and `cache_max_bytes` (the in-memory cache of
+converted text). Every key is a positive integer count; a wrong type or a
+non-positive value fails startup naming the key. See
+[URL fetch](url-fetch.md) for what each bound does.
+
+### Egress
+
+**The `fetch_url` tool makes the daemon issue outbound http, https, and ftp
+requests.** The project enforces one bound — the scheme allowlist, re-checked
+at every redirect hop — and deliberately enforces no target policy: which
+hosts may be fetched, and whether loopback, private-range, or cloud-metadata
+addresses are reachable from them, is an administration decision, not a
+project one. An administrator who needs that boundary enforces it where the
+daemon sits: firewall egress rules, a network namespace, or a proxy that
+filters. The `[fetch]` section tunes volume and freshness, not reach.
+
 ## Systemd service
 
 The unit ships at `deployment/gentoo/files/mcp-gentoo.service`. It runs as

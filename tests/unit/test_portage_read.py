@@ -2867,3 +2867,74 @@ def test_get_environment_cuts_keys_the_process_environment_carries(
     entries = portage_read.get_environment()
 
     assert [entry.name for entry in entries] == ["MAKEOPTS"]
+
+
+# --- add-source-extraction 1.1 / add-package-documentation 2.1 ---------------
+
+
+def test_get_distdir_returns_the_settings_value(tmp_path, monkeypatch) -> None:
+    """DISTDIR comes from the Portage configuration, never a hardcoded
+    path — the development host itself runs a non-default DISTDIR."""
+    monkeypatch.setattr(
+        portage_read,
+        "_build_settings",
+        lambda: types.SimpleNamespace(get=lambda key: "/srv/distfiles"),
+    )
+    assert portage_read.get_distdir() == "/srv/distfiles"
+
+
+def test_get_distdir_without_a_usable_value_raises(monkeypatch) -> None:
+    monkeypatch.setattr(
+        portage_read, "_build_settings", lambda: types.SimpleNamespace(get=lambda key: "")
+    )
+    with pytest.raises(RuntimeError, match="DISTDIR"):
+        portage_read.get_distdir()
+
+
+def test_read_package_metadata_absent_is_none(tmp_path) -> None:
+    assert portage_read.read_package_metadata(str(tmp_path / "metadata.xml")) is None
+
+
+def test_read_package_metadata_extracts_the_documentation_facts(tmp_path) -> None:
+    path = tmp_path / "metadata.xml"
+    path.write_text(
+        """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+  <maintainer type="person">
+    <email>dev@example.org</email>
+    <name>Example Dev</name>
+  </maintainer>
+  <maintainer type="project">
+    <email>proxy-maint@gentoo.org</email>
+  </maintainer>
+  <longdescription>
+    A package with a long description worth pointing at.
+  </longdescription>
+  <upstream>
+    <remote-id type="github">example/repo</remote-id>
+    <remote-id type="cpe">/a:example:repo</remote-id>
+  </upstream>
+</pkgmetadata>
+""",
+        encoding="utf-8",
+    )
+    metadata = portage_read.read_package_metadata(str(path))
+    assert metadata is not None
+    assert metadata.path == str(path)
+    assert [(rid.type, rid.value) for rid in metadata.remote_ids] == [
+        ("github", "example/repo"),
+        ("cpe", "/a:example:repo"),
+    ]
+    assert metadata.has_longdescription is True
+    assert metadata.maintainers == ("dev@example.org", "proxy-maint@gentoo.org")
+
+
+def test_read_package_metadata_unparseable_yields_empty_facts(tmp_path) -> None:
+    path = tmp_path / "metadata.xml"
+    path.write_text("<pkgmetadata><broken>", encoding="utf-8")
+    metadata = portage_read.read_package_metadata(str(path))
+    assert metadata is not None
+    assert metadata.remote_ids == ()
+    assert metadata.has_longdescription is False
+    assert metadata.maintainers == ()

@@ -2,9 +2,91 @@
 
 MCP server for Gentoo package management.
 
-**Status:** foundation only — packaging, toolchain, and conventions are in
-place. The server itself lands with the `mcp-server-base` change; `make run`
-says so until then.
+**Status:** the server is in place — Streamable HTTP transport, bearer-token
+gate, loopback-only deployment — with the package, filesystem, host, news,
+toolchain, and fetch capabilities landed; see the tools table below.
+
+## Tools
+
+<!-- tools:start -->
+
+Every tool the server registers, in registration order. The table is
+generated from the registry itself (`build_server(...).list_tools()`): when
+a change adds, renames, or removes a tool, regenerate the rows between the
+markers so the README and the registry stay equal. Each summary is the
+first sentence of the tool's client-facing description; the per-capability
+docs pages linked from the nav carry the full contracts.
+
+| Tool | What it does |
+|---|---|
+| `inspect_package` | Report what the package tree and the installed database know about a package. |
+| `get_build_dependencies` | Report a package's BDEPEND dependencies — the tools it needs on the build host (CBUILD). |
+| `get_target_build_dependencies` | Report a package's DEPEND dependencies — what it needs to build for the target (CHOST). |
+| `get_runtime_dependencies` | Report a package's RDEPEND dependencies — what it needs at runtime. |
+| `get_post_dependencies` | Report a package's PDEPEND dependencies — runtime deps not required immediately at install. |
+| `get_install_phase_dependencies` | Report a package's IDEPEND dependencies — what its ``pkg_*`` phase functions need. |
+| `get_use_flag_info` | Report one USE flag's metadata: what it means and the host's state for it. |
+| `find_packages_using_use_flag` | Find the packages that declare a USE flag or reference it in their dependencies. |
+| `list_use_flags` | List every USE-flag name known to the system — names only. |
+| `list_use_expand_flags` | List every USE_EXPAND variable with its documented values. |
+| `search_packages` | Search packages for a regular expression, in the tree, the installed database, the orphans, or a package set. |
+| `list_package_files` | List the files a package owns — what it installed and what appeared while it was running. |
+| `list_sets` | List every package set on the host with its kind. |
+| `get_set` | Show the members of a package set. |
+| `create_set` | Create an empty user package set. |
+| `delete_set` | Delete a user package set. |
+| `add_to_set` | Add a list of package atoms to a user package set. |
+| `remove_from_set` | Remove a list of package atoms from a user package set. |
+| `add_keywords` | Accept keyword tokens for packages so Portage builds them with those keywords. |
+| `remove_keywords` | Withdraw keyword tokens from packages so Portage builds them with what is left. |
+| `list_configured_keywords` | List the keyword tokens the host's configuration accepts for its packages. |
+| `mask_package` | Mask packages so Portage refuses to build them on this host. |
+| `unmask_package` | Unmask packages so Portage builds them again on this host. |
+| `list_configured_masks` | List the mask and unmask records the host's configuration carries. |
+| `flag_on` | Enable USE flags for packages — or for the whole host — so Portage builds them with the flag on. |
+| `flag_off` | Disable USE flags for packages — or for the whole host — so Portage builds them with the flag off. |
+| `flag_rm` | Remove USE flags — in either form — from the host's USE configuration. |
+| `get_portage_environment` | Report the host's effective Portage configuration. |
+| `list_repositories` | List every repository configured on the host. |
+| `list_available_repositories` | List the repositories available to add, from the remote catalog. |
+| `get_repository_info` | Report one installed repository's meta as a card. |
+| `add_repository` | Add a repository from the available catalog by name. |
+| `add_repository_from_url` | Add a repository from a sync URI supplied by the caller. |
+| `remove_repository` | Remove a repository: its configuration section and its tree. |
+| `sync_repository` | Start a repository synchronization in the background and return at once. |
+| `sync_status` | Report the current or most recent synchronization. |
+| `stat_path` | Report one path's metadata: type, size, mode, owner, group, modification time. |
+| `list_directory` | List a directory's immediate children: name, type, and size for files. |
+| `read_file` | Read a file's content: the whole file, its first or last N lines, or a middle range. |
+| `list_mounts` | List the host's mount points: mount point, source, filesystem type, read-only flag. |
+| `create_path` | Create a file or a directory with explicit, umask-independent defaults. |
+| `edit_file` | Replace a file's content and return the unified diff of the change. |
+| `delete_path` | Delete a path and return the list of everything removed. |
+| `rename_path` | Move a path to a new name or location. |
+| `copy_path` | Duplicate a file or a whole directory tree. |
+| `chown_path` | Set a path's owner and group, by name or numeric id, optionally recursively. |
+| `chmod_path` | Set a path's mode from an octal value, optionally recursively. |
+| `search_files` | Launch a background file search and return its id immediately. |
+| `search_status` | Report a background search's phase, progress, and a page of results. |
+| `get_os_info` | Report the host's identity, kernel, and liveness state. |
+| `get_hardware_info` | Report the host's CPU, memory, and device inventory. |
+| `get_storage_info` | Report the host's block devices and mount points. |
+| `get_storage_smart_info` | Report SMART health for block devices. |
+| `get_network_info` | Report the host's resolver configuration and network interfaces. |
+| `list_news` | List the GLEP 42 news items of the host's repositories. |
+| `read_news` | Read one news item's header and body. |
+| `mark_news_read` | Mark news items as read. |
+| `mark_news_unread` | Mark news items as unread again. |
+| `count_unread_news` | Count the unread news items per repository and in total. |
+| `count_read_news` | Count the read news items per repository and in total. |
+| `list_toolchains` | List the host's compiler, interpreter, runtime, and build-tool toolchains. |
+| `set_toolchain_version` | Activate one installed version of a toolchain. |
+| `fetch_url` | Fetch a documentation URL and return its text, in chunks when asked. |
+| `extract_package_source` | Unpack a package's source archives so you can read the code itself. |
+| `get_package_documentation` | Map where a package's documentation lives — every source, as typed pointers. |
+| `read_package_documentation` | Read a documentation file: decompressed, format-named, in chunks. |
+
+<!-- tools:end -->
 
 ## Gentoo only — and why
 

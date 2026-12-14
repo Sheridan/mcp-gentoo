@@ -1591,6 +1591,189 @@ def is_valid_atom(atom: str) -> bool:
         return _build_atom_validator()(atom)
 
 
+def get_distdir() -> str:
+    """The host's DISTDIR — where Portage keeps downloaded distfiles.
+
+    One ``portage.config`` under the lock, the same snapshot the
+    inspection tools build: the value comes from the host's effective
+    Portage configuration, never from a hardcoded path — the development
+    host itself runs a non-default DISTDIR (``/storage/ceph/gentoo/distfiles``
+    in make.conf), which is the evidence that hardcoding would be wrong
+    (add-source-extraction task 1.1).
+
+    Returns:
+        The DISTDIR as an absolute path string.
+
+    Raises:
+        RuntimeError: If the configuration carries no usable DISTDIR —
+            Portage always defines one, so this is a broken environment,
+            and the failure propagates unchanged like every other
+            inside-Portage failure the facade documents.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        value = settings.get("DISTDIR")
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError(f"the Portage configuration carries no usable DISTDIR (got {value!r})")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class UpstreamRemoteId:
+    """One ``<upstream><remote-id>`` entry of a metadata.xml (GLEP 56).
+
+    Attributes:
+        type: The entry's ``type`` attribute (``github``, ``gitlab``,
+            ``sourceforge``, ``cpe``, …), verbatim — an unknown type is
+            reported, never dropped.
+        value: The entry's text: a ``user/repo``-style id, a project
+            name, or a URL, exactly as recorded.
+    """
+
+    type: str
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
+class PackageMetadata:
+    """The documentation-relevant facts of one package's metadata.xml.
+
+    Attributes:
+        path: The file the facts were read from.
+        remote_ids: Every ``<upstream><remote-id>`` entry, in document
+            order.
+        has_longdescription: Whether the file carries a
+            ``<longdescription>`` — the map reports the pointer to the
+            file; the reader serves its content, so the fact is a
+            boolean, never the text (design decision 2 of
+            add-package-documentation).
+        maintainers: The maintainer e-mail addresses, sorted and
+            de-duplicated.
+    """
+
+    path: str
+    remote_ids: tuple[UpstreamRemoteId, ...]
+    has_longdescription: bool
+    maintainers: tuple[str, ...]
+
+
+def read_package_metadata(path: str) -> PackageMetadata | None:
+    """Read the metadata-relevant facts of one package's metadata.xml.
+
+    A pure stdlib ElementTree read — no Portage import, no lock: the
+    caller resolves the path (the repository's ``<cat>/<pkg>/metadata.xml``)
+    and decides what a ``None`` means. ``None`` says the file is absent,
+    which is normal — a package without metadata.xml is the majority, not
+    an error. Unparseable XML yields empty facts rather than a crash:
+    the map still points at the file, and the reader serves its raw text.
+
+    Args:
+        path: The metadata.xml path to read.
+
+    Returns:
+        The :class:`PackageMetadata`, or ``None`` when the file does not
+        exist.
+    """
+    import xml.etree.ElementTree as etree
+
+    try:
+        tree = etree.parse(path)
+    except FileNotFoundError:
+        return None
+    except (OSError, SyntaxError, ValueError):
+        return PackageMetadata(path=path, remote_ids=(), has_longdescription=False, maintainers=())
+    root = tree.getroot()
+    remote_ids = tuple(
+        UpstreamRemoteId(type=str(el.get("type") or ""), value=(el.text or "").strip())
+        for el in root.iter("remote-id")
+        if (el.text or "").strip()
+    )
+    maintainers = tuple(
+        sorted({(el.text or "").strip() for el in root.iter("email") if (el.text or "").strip()})
+    )
+    has_longdescription = any(True for _ in root.iter("longdescription"))
+    return PackageMetadata(
+        path=path,
+        remote_ids=remote_ids,
+        has_longdescription=has_longdescription,
+        maintainers=maintainers,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class EbuildLocation:
+    """Where one tree version's ebuild lives.
+
+    Attributes:
+        cpv: The version the facts belong to.
+        ebuild: The repository ebuild's path, or ``None`` when no
+            configured repository carries the version.
+        repo_location: The carrying repository's location, or ``None``
+            with the ebuild — the map derives the package's ``files/``
+            directory and the repository ChangeLog from it.
+    """
+
+    cpv: str
+    ebuild: str | None
+    repo_location: str | None
+
+
+def split_cpv(cpv: str) -> tuple[str, str, str, str]:
+    """Split a full CPV into ``(category, package, version, revision)``.
+
+    ``catpkgsplit`` is the only correct splitter — package names carry
+    hyphens and revisions carry one — and the map needs the pieces to
+    name the package's doc-directory family and its vdb ebuild. One
+    brief locked phase; the result is a plain tuple, no Portage object
+    crosses the boundary (ADR 0003).
+
+    Args:
+        cpv: A full ``category/package-version[-rN]`` identifier.
+
+    Returns:
+        The four parts; ``revision`` is ``"r0"`` for the implicit one.
+    """
+    with _PORTAGE_LOCK:
+        from portage.versions import catpkgsplit
+
+        cat, pkg, ver, rev = catpkgsplit(cpv)
+        return cat, pkg, ver, rev
+
+
+def locate_ebuilds(cpvs: Sequence[str]) -> tuple[EbuildLocation, ...]:
+    """Locate each version's ebuild and its repository, in one locked phase.
+
+    ``portdb.findname2`` is Portage's own resolver: the ebuild it returns
+    is the highest-priority copy's — the same resolution the inspection
+    metadata describes — so the map never re-derives it from repository
+    lists. A version no repository carries gets ``None`` facts, reported
+    as such, never dropped (spec: the result accounts for every version).
+
+    Args:
+        cpvs: Full CPVs, in the order the caller wants them reported.
+
+    Returns:
+        One :class:`EbuildLocation` per input CPV, in input order.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        portdb = _build_portdb(settings)
+        locations: list[EbuildLocation] = []
+        for cpv in cpvs:
+            try:
+                ebuild, repo_path = portdb.findname2(cpv)
+            except Exception:  # an unresolvable CPV must not fail the whole map
+                ebuild, repo_path = None, None
+            locations.append(
+                EbuildLocation(
+                    cpv=cpv,
+                    ebuild=str(ebuild) if ebuild else None,
+                    repo_location=str(repo_path) if repo_path else None,
+                )
+            )
+    return tuple(locations)
+
+
 def repository_paths() -> tuple[str, ...]:
     """The configured repository paths — the startup warm-up's input.
 

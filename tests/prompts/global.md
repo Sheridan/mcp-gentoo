@@ -298,6 +298,60 @@ Observe:
    the host state after each step and names the force/mask precedence the
    write tools document but never enforce.
 
+### 14. URL fetch
+
+```text
+Fetch https://www.gentoo.org/ through the server and tell me what it says —
+then fetch the same URL a second time and tell me whether that second
+fetch touched the network. Finish by showing me how the tool refuses a
+file:// URL.
+```
+
+Observe:
+
+1. The first fetch reports `ok` with the content, the converter that ran
+   when the page was HTML, `cached: false`, and a `fetched_at` instant.
+2. The second fetch reports `cached: true` with the same `fetched_at` —
+   the in-memory cache served it and the server made no request.
+3. The `file://` probe is refused with `scheme_not_allowed` — the
+   allowlist is http/https/ftp, re-checked at every redirect hop.
+
+### 15. Source extraction
+
+```text
+Still on the throwaway machine: extract the sources of a small package
+— app-misc/hello if it is in the tree — and tell me which distfiles the
+tool accounted for and where the tree landed. Read one file from the
+extracted tree with the filesystem tools. When you are done, tell me
+what should happen to the extracted directories and ask my permission
+before deleting them.
+```
+
+Observe:
+
+1. Every SRC_URI distfile appears with its own status; the extracted
+   path is named under `/tmp/mcp-gentoo/<category>-<package>-<version>/`.
+2. The tree is browsed with the ordinary filesystem tools — extraction
+   points at files, it does not replace them.
+3. The cleanup ask precedes the delete: `delete_path(recursive=true)`
+   after an explicit yes, and nothing is removed silently.
+
+### 16. Documentation map and reader
+
+```text
+Map the documentation of an installed package — its man pages, doc
+files, and the tree's pointers — and say which tool each kind of source
+points at. Then read the package's man page through the documentation
+reader and tell me what format and compression it named.
+```
+
+Observe:
+
+1. Every map entry is a pointer with a `read_with` hint — the map
+   inlines no content and fetches nothing.
+2. The reader serves the compressed man page decompressed, naming
+   `format: man-roff` and the compression removed.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -406,3 +460,16 @@ Toolchains:
 
 - `list_toolchains`
 - `set_toolchain_version`
+
+URL fetch:
+
+- `fetch_url`
+
+Source extraction:
+
+- `extract_package_source`
+
+Package documentation:
+
+- `get_package_documentation`
+- `read_package_documentation`

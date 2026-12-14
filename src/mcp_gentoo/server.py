@@ -41,16 +41,19 @@ from mcp_gentoo import (
     host_info,
     news,
     package_dependencies,
+    package_documentation,
     package_files,
     package_info,
     package_keywords,
     package_masks,
     package_search,
     package_sets,
+    package_source_extraction,
     package_use_flags,
     portage_environment,
     repositories,
     toolchains,
+    url_fetch,
     use_flags,
 )
 from mcp_gentoo.auth import AuthRejectionLogger, StaticTokenVerifier, build_auth_settings
@@ -134,8 +137,11 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     (``add-repositories``), the eleven filesystem tools, the two
     background-search tools (``add-filesystem-tools``), the five host
     information tools (``add-host-information``), the six news tools
-    (``add-news-tools``), and the two toolchain tools
-    (``add-toolchain-management``) are registered
+    (``add-news-tools``), the two toolchain tools
+    (``add-toolchain-management``), the URL fetch tool
+    (``add-url-fetch``), the source extraction tool
+    (``add-source-extraction``), and the two package documentation
+    tools (``add-package-documentation``) are registered
     here, on the same server that carries the gate: registration touches
     no Portage state and no filesystem state, so a server that exists is a
     server that serves the tools — reads happen only when a call arrives.
@@ -177,6 +183,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     host_info.register(server)
     news.register(server)
     toolchains.register(server)
+    url_fetch.register(server)
+    package_source_extraction.register(server)
+    package_documentation.register(server)
     logger.info(
         "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",
         SERVER_NAME,

@@ -24,6 +24,9 @@ nav:
   - News: news.md
   - Host information: host-information.md
   - Toolchains: toolchains.md
+  - URL fetch: url-fetch.md
+  - Source extraction: package-source-extraction.md
+  - Package documentation: package-documentation.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
   - Logging: logging.md

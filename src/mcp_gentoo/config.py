@@ -12,10 +12,17 @@ new repositories are placed under, defaulting to the Portage standard
 ``/var/db/repos`` — plus the optional ``[protected_paths]`` — ``patterns``, an
 array of case-sensitive regular expressions added to the always-active built-in
 protection minimum — plus the optional ``[read_limits]`` — ``range_scan_max_bytes``,
-the byte cap of ``read_file``'s range-mode scan, defaulting to 64 MiB. Nothing
-else is supported: transport security is deliberately not configurable (design
-decision 3 in the ``mcp-server-base`` change), and unknown sections and keys are
-rejected so a typo cannot silently disable a setting.
+the byte cap of ``read_file``'s range-mode scan, defaulting to 64 MiB — plus the
+optional ``[fetch]`` (``add-url-fetch``) — the bounds of the ``fetch_url`` tool:
+``max_bytes``, ``timeout_seconds``, ``max_redirects``, ``cache_ttl_seconds``,
+and ``cache_max_bytes``, every one a positive integer count with a documented
+default — plus the optional ``[extraction]`` (``add-source-extraction``) — the
+bounds of the ``extract_package_source`` tool: ``root``, the absolute scratch
+root extractions land under, plus ``max_total_bytes``, ``max_files``, and
+``download_timeout_seconds``. Nothing else is supported: transport security is
+deliberately not configurable (design decision 3 in the ``mcp-server-base``
+change), and unknown sections and keys are rejected so a typo cannot silently
+disable a setting.
 
 Startup fails loudly when the file or its credential is missing or empty.
 There is no default credential and no environment-variable channel.
@@ -44,11 +51,27 @@ _PROTECTED_PATHS_SECTION = "protected_paths"
 _SUPPORTED_PROTECTED_PATHS_KEYS = frozenset({"patterns"})
 _READ_LIMITS_SECTION = "read_limits"
 _SUPPORTED_READ_LIMITS_KEYS = frozenset({"range_scan_max_bytes"})
+_FETCH_SECTION = "fetch"
+_SUPPORTED_FETCH_KEYS = frozenset(
+    {
+        "max_bytes",
+        "timeout_seconds",
+        "max_redirects",
+        "cache_ttl_seconds",
+        "cache_max_bytes",
+    }
+)
+_EXTRACTION_SECTION = "extraction"
+_SUPPORTED_EXTRACTION_KEYS = frozenset(
+    {"root", "max_total_bytes", "max_files", "download_timeout_seconds"}
+)
 _SUPPORTED_SECTIONS = (
     _SUPPORTED_SECTION,
     _REPOS_SECTION,
     _PROTECTED_PATHS_SECTION,
     _READ_LIMITS_SECTION,
+    _FETCH_SECTION,
+    _EXTRACTION_SECTION,
 )
 _MIN_PORT = 1
 _MAX_PORT = 65535
@@ -68,6 +91,47 @@ The cap bounds how far ``read_file``'s range mode scans forward to locate
 newlines is C-speed, so the default is generous next to the full-read limit
 (design decision 14 of ``add-filesystem-tools``).
 """
+
+DEFAULT_FETCH_MAX_BYTES = 4 * 1024 * 1024
+"""The ``fetch_url`` transfer cap when ``[fetch]`` is absent or partial.
+
+Counted on decoded bytes as they are read, before any conversion: a response
+past the cap aborts with ``too_large`` rather than growing memory or context
+(design decision 6 of ``add-url-fetch``).
+"""
+
+DEFAULT_FETCH_TIMEOUT_SECONDS = 15
+"""The per-operation socket timeout of ``fetch_url`` when ``[fetch]`` is absent."""
+
+DEFAULT_FETCH_MAX_REDIRECTS = 10
+"""The redirect hop cap of ``fetch_url`` when ``[fetch]`` is absent.
+
+Every hop re-checks the scheme allowlist; a chain past the cap refuses
+``too_many_redirects`` (design decision 1 of ``add-url-fetch``).
+"""
+
+DEFAULT_FETCH_CACHE_TTL_SECONDS = 300
+"""The freshness bound of the ``fetch_url`` in-memory cache when ``[fetch]``
+is absent. An entry older than this is refetched, never served stale."""
+
+DEFAULT_FETCH_CACHE_MAX_BYTES = 32 * 1024 * 1024
+"""The total-size bound of the ``fetch_url`` in-memory cache when ``[fetch]``
+is absent; over it the least recently used entries are evicted."""
+
+DEFAULT_EXTRACTION_ROOT = "/tmp/mcp-gentoo"
+"""The scratch root ``extract_package_source`` unpacks under when ``[extraction]``
+is absent. ``/tmp`` is cleared on reboot, so the cleanup policy is free —
+the tool reports the obligation instead of tracking state (design decision 4
+of ``add-source-extraction``)."""
+
+DEFAULT_EXTRACTION_MAX_TOTAL_BYTES = 512 * 1024 * 1024
+"""The per-call extracted-bytes cap default: 512 MiB."""
+
+DEFAULT_EXTRACTION_MAX_FILES = 20000
+"""The per-call extracted-file-count cap default."""
+
+DEFAULT_EXTRACTION_DOWNLOAD_TIMEOUT_SECONDS = 300
+"""The per-version ``emerge --fetchonly`` timeout default: 300 s."""
 
 BUILTIN_PROTECTED_PATHS: tuple[str, ...] = (
     "/boot",
@@ -105,6 +169,47 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class FetchConfig:
+    """The bounds of the ``fetch_url`` tool — the validated ``[fetch]`` table.
+
+    Every field is a positive integer count with the documented default; the
+    entry point bridges the whole object into :mod:`mcp_gentoo.url_fetch` at
+    startup, the way ``range_scan_max_bytes`` is bridged into the file tools.
+    """
+
+    max_bytes: int = DEFAULT_FETCH_MAX_BYTES
+    timeout_seconds: int = DEFAULT_FETCH_TIMEOUT_SECONDS
+    max_redirects: int = DEFAULT_FETCH_MAX_REDIRECTS
+    cache_ttl_seconds: int = DEFAULT_FETCH_CACHE_TTL_SECONDS
+    cache_max_bytes: int = DEFAULT_FETCH_CACHE_MAX_BYTES
+
+
+DEFAULT_FETCH_CONFIG = FetchConfig()
+"""The configuration a server runs with when ``[fetch]`` is absent or partial."""
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionConfig:
+    """The bounds of the ``extract_package_source`` tool — the validated
+    ``[extraction]`` table.
+
+    ``root`` is the absolute scratch root extractions land under; the
+    three numeric bounds are positive integer counts. The entry point
+    bridges the object into the tool at startup, the way ``FetchConfig``
+    is bridged into the fetch tool.
+    """
+
+    root: str = DEFAULT_EXTRACTION_ROOT
+    max_total_bytes: int = DEFAULT_EXTRACTION_MAX_TOTAL_BYTES
+    max_files: int = DEFAULT_EXTRACTION_MAX_FILES
+    download_timeout_seconds: int = DEFAULT_EXTRACTION_DOWNLOAD_TIMEOUT_SECONDS
+
+
+DEFAULT_EXTRACTION_CONFIG = ExtractionConfig()
+"""The configuration a server runs with when ``[extraction]`` is absent or partial."""
+
+
+@dataclass(frozen=True, slots=True)
 class ServerConfig:
     """The fully validated contents of a configuration file.
 
@@ -117,7 +222,10 @@ class ServerConfig:
     ``[protected_paths]`` entries, in that order. ``range_scan_max_bytes`` is
     the byte cap of ``read_file``'s range-mode scan — the ``[read_limits]``
     value or :data:`DEFAULT_RANGE_SCAN_MAX_BYTES`; the entry point bridges it
-    into the file tools at startup.
+    into the file tools at startup. ``fetch`` carries the ``fetch_url``
+    bounds — the ``[fetch]`` table or :data:`DEFAULT_FETCH_CONFIG`, and
+    ``extraction`` carries the ``extract_package_source`` bounds — the
+    ``[extraction]`` table or :data:`DEFAULT_EXTRACTION_CONFIG`.
     """
 
     host: str
@@ -126,6 +234,8 @@ class ServerConfig:
     repos_base: str = DEFAULT_REPOS_BASE
     protected_patterns: tuple[re.Pattern[str], ...] = _BUILTIN_PROTECTED_PATTERNS
     range_scan_max_bytes: int = DEFAULT_RANGE_SCAN_MAX_BYTES
+    fetch: FetchConfig = DEFAULT_FETCH_CONFIG
+    extraction: ExtractionConfig = DEFAULT_EXTRACTION_CONFIG
 
 
 def load_config(path: Path) -> ServerConfig:
@@ -166,6 +276,8 @@ def load_config(path: Path) -> ServerConfig:
     repos_base = _validate_repos_base(path, data.get(_REPOS_SECTION))
     protected_patterns = _validate_protected_patterns(path, data.get(_PROTECTED_PATHS_SECTION))
     range_scan_max_bytes = _validate_read_limits(path, data.get(_READ_LIMITS_SECTION))
+    fetch = _validate_fetch(path, data.get(_FETCH_SECTION))
+    extraction = _validate_extraction(path, data.get(_EXTRACTION_SECTION))
     return ServerConfig(
         host=host,
         port=port,
@@ -173,6 +285,8 @@ def load_config(path: Path) -> ServerConfig:
         repos_base=repos_base,
         protected_patterns=protected_patterns,
         range_scan_max_bytes=range_scan_max_bytes,
+        fetch=fetch,
+        extraction=extraction,
     )
 
 
@@ -185,7 +299,8 @@ def _extract_section(path: Path, data: Any) -> dict[str, Any]:
         raise ConfigError(
             f"configuration file {path} has unknown section(s): {', '.join(unknown_sections)}; "
             f"the supported sections are [{_SUPPORTED_SECTION}], [{_REPOS_SECTION}], "
-            f"[{_PROTECTED_PATHS_SECTION}] and [{_READ_LIMITS_SECTION}]"
+            f"[{_PROTECTED_PATHS_SECTION}], [{_READ_LIMITS_SECTION}], [{_FETCH_SECTION}] "
+            f"and [{_EXTRACTION_SECTION}]"
         )
     section = data.get(_SUPPORTED_SECTION)
     if section is None:
@@ -389,3 +504,98 @@ def _validate_read_limits(path: Path, section: Any) -> int:
             f"{value} is out of range — at least 1 byte"
         )
     return value
+
+
+def _validate_fetch(path: Path, section: Any) -> FetchConfig:
+    """Validate the optional ``[fetch]`` table and return the tool bounds.
+
+    An absent section yields :data:`DEFAULT_FETCH_CONFIG`. A present section
+    may carry only the five documented keys — each an integer count of bytes,
+    seconds, or hops, at least 1 — and an unknown key, a wrong type, or a
+    non-positive value is a startup failure, in the loader's strict style: a
+    mistyped bound must never silently change how far a fetch reaches or how
+    much the cache holds.
+    """
+    if section is None:
+        return DEFAULT_FETCH_CONFIG
+    if not isinstance(section, dict):
+        raise ConfigError(f"configuration file {path}: [{_FETCH_SECTION}] must be a table")
+    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_FETCH_KEYS)
+    if unknown_keys:
+        raise ConfigError(
+            f"configuration file {path} has unknown [{_FETCH_SECTION}] key(s): "
+            f"{', '.join(unknown_keys)}; the supported keys are "
+            f"{sorted(_SUPPORTED_FETCH_KEYS)}"
+        )
+    defaults = DEFAULT_FETCH_CONFIG
+    values = {
+        "max_bytes": section.get("max_bytes", defaults.max_bytes),
+        "timeout_seconds": section.get("timeout_seconds", defaults.timeout_seconds),
+        "max_redirects": section.get("max_redirects", defaults.max_redirects),
+        "cache_ttl_seconds": section.get("cache_ttl_seconds", defaults.cache_ttl_seconds),
+        "cache_max_bytes": section.get("cache_max_bytes", defaults.cache_max_bytes),
+    }
+    for key, value in values.items():
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ConfigError(
+                f"configuration file {path}: [{_FETCH_SECTION}].{key} must be an integer count"
+            )
+        if value < 1:
+            raise ConfigError(
+                f"configuration file {path}: [{_FETCH_SECTION}].{key} {value} is out of range "
+                "— at least 1"
+            )
+    return FetchConfig(**values)
+
+
+def _validate_extraction(path: Path, section: Any) -> ExtractionConfig:
+    """Validate the optional ``[extraction]`` table and return the tool bounds.
+
+    An absent section yields :data:`DEFAULT_EXTRACTION_CONFIG`. A present
+    section may carry only the four documented keys — ``root``, an
+    absolute non-empty path, and three positive integer counts — and an
+    unknown key, a wrong type, or an out-of-range value is a startup
+    failure, in the loader's strict style: a mistyped bound must never
+    silently change where extractions land or how far they reach.
+    """
+    if section is None:
+        return DEFAULT_EXTRACTION_CONFIG
+    if not isinstance(section, dict):
+        raise ConfigError(f"configuration file {path}: [{_EXTRACTION_SECTION}] must be a table")
+    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_EXTRACTION_KEYS)
+    if unknown_keys:
+        raise ConfigError(
+            f"configuration file {path} has unknown [{_EXTRACTION_SECTION}] key(s): "
+            f"{', '.join(unknown_keys)}; the supported keys are "
+            f"{sorted(_SUPPORTED_EXTRACTION_KEYS)}"
+        )
+    defaults = DEFAULT_EXTRACTION_CONFIG
+    root = section.get("root", defaults.root)
+    if not isinstance(root, str) or not root.strip():
+        raise ConfigError(
+            f"configuration file {path}: [{_EXTRACTION_SECTION}].root must be a non-empty string"
+        )
+    if not root.startswith("/"):
+        raise ConfigError(
+            f"configuration file {path}: [{_EXTRACTION_SECTION}].root {root!r} must be an "
+            "absolute path — extractions are confined to one root, and a relative one "
+            "depends on the daemon's working directory"
+        )
+    values = {
+        "max_total_bytes": section.get("max_total_bytes", defaults.max_total_bytes),
+        "max_files": section.get("max_files", defaults.max_files),
+        "download_timeout_seconds": section.get(
+            "download_timeout_seconds", defaults.download_timeout_seconds
+        ),
+    }
+    for key, value in values.items():
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ConfigError(
+                f"configuration file {path}: [{_EXTRACTION_SECTION}].{key} must be an integer count"
+            )
+        if value < 1:
+            raise ConfigError(
+                f"configuration file {path}: [{_EXTRACTION_SECTION}].{key} {value} is out of "
+                "range — at least 1"
+            )
+    return ExtractionConfig(root=root, **values)

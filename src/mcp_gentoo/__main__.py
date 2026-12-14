@@ -19,7 +19,14 @@ import os
 import sys
 from pathlib import Path
 
-from mcp_gentoo import file_tools, path_protection, repos_conf, warmup
+from mcp_gentoo import (
+    file_tools,
+    package_source_extraction,
+    path_protection,
+    repos_conf,
+    url_fetch,
+    warmup,
+)
 from mcp_gentoo.config import PRODUCTION_CONFIG_PATH, ConfigError, load_config
 from mcp_gentoo.logging_setup import setup_logging
 from mcp_gentoo.server import build_server, serve
@@ -82,6 +89,12 @@ def main(argv: list[str] | None = None) -> int:
         # scan cap, validated at load time. The tools serve the config default
         # until this runs, so a caller that never builds a server stays sane.
         file_tools.configure_read_limits(config.range_scan_max_bytes)
+        # Bridge the loader's fetch bounds into the fetch tool the same way
+        # (add-url-fetch): transfer cap, timeouts, redirect cap, cache bounds.
+        url_fetch.configure_fetch(config.fetch)
+        # Bridge the loader's extraction bounds into the source-extraction
+        # tool (add-source-extraction): scratch root, budgets, download timeout.
+        package_source_extraction.configure_extraction(config.extraction)
         server = build_server(config)
     except (ConfigError, ValueError) as exc:
         # Loud failure, no listening: the server refuses to serve an

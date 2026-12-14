@@ -35,16 +35,19 @@ from mcp_gentoo import (
     host_info,
     news,
     package_dependencies,
+    package_documentation,
     package_files,
     package_info,
     package_keywords,
     package_masks,
     package_search,
     package_sets,
+    package_source_extraction,
     package_use_flags,
     portage_environment,
     repositories,
     toolchains,
+    url_fetch,
     use_flags,
 )
 
@@ -72,6 +75,9 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     file_search: "file-search.md",
     news: "news.md",
     toolchains: "toolchains.md",
+    url_fetch: "url-fetch.md",
+    package_source_extraction: "package-source-extraction.md",
+    package_documentation: "package-documentation.md",
 }
 """Each tool module and the group file that must cover it (design decision 4)."""
 
@@ -121,9 +127,14 @@ WRITE_TOOLS = frozenset(
         "copy_path",
         "chown_path",
         "chmod_path",
+        # The source extractor (add-source-extraction): it writes under the
+        # scratch root and downloads through emerge — a write tool by any
+        # reading, though the destructive_hint annotation is False (it
+        # never overwrites or deletes existing data).
+        "extract_package_source",
     }
 )
-"""The 25 write tools, hardcoded by design decision 4.
+"""The 26 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),

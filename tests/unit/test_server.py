@@ -32,16 +32,19 @@ from mcp_gentoo import (
     logging_setup,
     news,
     package_dependencies,
+    package_documentation,
     package_files,
     package_info,
     package_keywords,
     package_masks,
     package_search,
     package_sets,
+    package_source_extraction,
     package_use_flags,
     portage_environment,
     repositories,
     toolchains,
+    url_fetch,
     use_flags,
 )
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
@@ -144,7 +147,9 @@ def test_build_server_registers_every_tool() -> None:
     add-use-flag-write-tools task 4.2,
     add-portage-environment task 2.2, add-repositories task 7.6,
     add-filesystem-tools task 7.1, add-host-information task 7.1,
-    add-news-tools task 3.2, add-toolchain-management task 4.2)."""
+    add-news-tools task 3.2, add-toolchain-management task 4.2,
+    add-url-fetch task 5.2, add-source-extraction task 4.2,
+    add-package-documentation tasks 3.2/4.3)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -164,7 +169,47 @@ def test_build_server_registers_every_tool() -> None:
         *host_info.TOOL_NAMES,
         *news.TOOL_NAMES,
         *toolchains.TOOL_NAMES,
+        url_fetch.TOOL_NAME,
+        package_source_extraction.TOOL_NAME,
+        *package_documentation.TOOL_NAMES,
     ]
+
+
+def test_fetch_url_carries_the_read_only_annotation() -> None:
+    """``fetch_url`` writes nothing — not even to disk: its cache is
+    memory-only (add-url-fetch task 5.2, spec: the tool never writes)."""
+    server = build_server(CONFIG)
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+    annotations = tools[url_fetch.TOOL_NAME].annotations
+    assert annotations is not None
+    assert annotations.read_only_hint is True
+
+
+def test_documentation_tools_carry_the_read_only_annotations() -> None:
+    """Both documentation tools are reads: the map fetches nothing and
+    writes nothing; the reader decompresses in memory (add-package-documentation
+    task 4.3, spec: the reader never writes)."""
+    server = build_server(CONFIG)
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+    for name in package_documentation.TOOL_NAMES:
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.read_only_hint is True, name
+
+
+def test_source_extraction_carries_its_annotations() -> None:
+    """``extract_package_source`` is the documentation set's first disk
+    writer: not read-only, but never destructive — re-running reports the
+    existing extraction — and its download step reaches out to mirrors
+    (add-source-extraction task 4.2, design decision 7)."""
+    server = build_server(CONFIG)
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+    annotations = tools[package_source_extraction.TOOL_NAME].annotations
+    assert annotations is not None
+    assert annotations.read_only_hint is False
+    assert annotations.destructive_hint is False
+    assert annotations.idempotent_hint is True
+    assert annotations.open_world_hint is True
 
 
 def test_filesystem_tools_carry_their_mcp_annotations() -> None:

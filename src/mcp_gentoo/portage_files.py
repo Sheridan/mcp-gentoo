@@ -976,6 +976,75 @@ def _build_vardb(settings: Any) -> Any:
     return vardbapi(settings=settings)
 
 
+# --- The installed-records call (package-documentation) ----------------------
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledRecord:
+    """One installed version's documentation-relevant records.
+
+    Attributes:
+        cpv: The full ``category/package-version`` identifier.
+        entries: The parsed ``CONTENTS`` records — every kind the grammar
+            carries; the caller classifies what is documentation.
+        vdb_ebuild: The path of the installed database's copy of the
+            version's ebuild (``<vdb>/<cat>/<pf>/<pf>.ebuild``).
+    """
+
+    cpv: str
+    entries: tuple[ContentsEntry, ...]
+    vdb_ebuild: str
+
+
+def installed_records(atom: str) -> tuple[InstalledRecord, ...] | None:
+    """The installed database's records for the atom's matched versions.
+
+    The package-documentation map needs exactly this slice of the vdb:
+    per installed CPV, the parsed CONTENTS and the ebuild copy's path —
+    no runtime walk, no systemd queries (``list_package_files`` is the
+    tool for the full inventory). One locked phase, one settings
+    snapshot, deterministic CPV order.
+
+    Args:
+        atom: A validated package atom in the query-conventions grammar.
+
+    Returns:
+        One :class:`InstalledRecord` per matched installed version, or
+        ``None`` when no installed version matches — the definitive
+        not-installed outcome, never an empty tuple that could be
+        mistaken for "installed with no records".
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        vardb = _build_vardb(settings)
+        cpvs = tuple(sorted(vardb.match(atom)))
+        if not cpvs:
+            return None
+        return tuple(
+            InstalledRecord(
+                cpv=cpv,
+                entries=parse_contents(vardb.aux_get(cpv, ("CONTENTS",))[0]),
+                vdb_ebuild=_vdb_ebuild_path(vardb, cpv),
+            )
+            for cpv in cpvs
+        )
+
+
+def _vdb_ebuild_path(vardb: Any, cpv: str) -> str:
+    """The vdb's ebuild copy for one CPV, via Portage's own path API.
+
+    The filename is the package's ``pf`` (package-version with its
+    revision when there is one) — ``catpkgsplit`` is the only correct
+    splitter (package names carry hyphens). The path is reported whether
+    or not the file exists; the caller's stat decides.
+    """
+    from portage.versions import catpkgsplit
+
+    _cat, pkg, ver, rev = catpkgsplit(cpv)
+    pf = f"{pkg}-{ver}" if rev == "r0" else f"{pkg}-{ver}-{rev}"
+    return str(vardb.getpath(cpv, f"{pf}.ebuild"))
+
+
 # --- The public call --------------------------------------------------------
 
 

@@ -16,12 +16,25 @@ import pytest
 
 from mcp_gentoo.config import (
     BUILTIN_PROTECTED_PATHS,
+    DEFAULT_EXTRACTION_CONFIG,
+    DEFAULT_EXTRACTION_DOWNLOAD_TIMEOUT_SECONDS,
+    DEFAULT_EXTRACTION_MAX_FILES,
+    DEFAULT_EXTRACTION_MAX_TOTAL_BYTES,
+    DEFAULT_EXTRACTION_ROOT,
+    DEFAULT_FETCH_CACHE_MAX_BYTES,
+    DEFAULT_FETCH_CACHE_TTL_SECONDS,
+    DEFAULT_FETCH_CONFIG,
+    DEFAULT_FETCH_MAX_BYTES,
+    DEFAULT_FETCH_MAX_REDIRECTS,
+    DEFAULT_FETCH_TIMEOUT_SECONDS,
     DEFAULT_RANGE_SCAN_MAX_BYTES,
     DEFAULT_REPOS_BASE,
     DEVELOPMENT_CONFIG_PATH,
     PATTERN_MAX_LENGTH,
     PRODUCTION_CONFIG_PATH,
     ConfigError,
+    ExtractionConfig,
+    FetchConfig,
     ServerConfig,
     load_config,
 )
@@ -340,5 +353,182 @@ def test_protected_patterns_unknown_key_rejected(tmp_path: Path) -> None:
 def test_protected_paths_section_must_be_a_table(tmp_path: Path) -> None:
     # A top-level scalar named "protected_paths" (before any table) is not a table.
     path = write_config(tmp_path, "protected_paths = 5\n\n" + SERVER_ONLY)
+    with pytest.raises(ConfigError, match="must be a table"):
+        load_config(path)
+
+
+# --- add-url-fetch 1.1 [fetch] -------------------------------------------------
+
+
+def test_fetch_absent_section_yields_the_defaults(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path, SERVER_ONLY))
+    assert config.fetch == DEFAULT_FETCH_CONFIG
+    assert config.fetch.max_bytes == DEFAULT_FETCH_MAX_BYTES
+    assert config.fetch.timeout_seconds == DEFAULT_FETCH_TIMEOUT_SECONDS
+    assert config.fetch.max_redirects == DEFAULT_FETCH_MAX_REDIRECTS
+    assert config.fetch.cache_ttl_seconds == DEFAULT_FETCH_CACHE_TTL_SECONDS
+    assert config.fetch.cache_max_bytes == DEFAULT_FETCH_CACHE_MAX_BYTES
+
+
+def test_fetch_empty_section_yields_the_defaults(tmp_path: Path) -> None:
+    # An empty [fetch] table (no keys) still yields the defaults.
+    path = write_config(tmp_path, SERVER_ONLY + "\n[fetch]\n")
+    assert load_config(path).fetch == DEFAULT_FETCH_CONFIG
+
+
+def test_fetch_full_override(tmp_path: Path) -> None:
+    path = write_config(
+        tmp_path,
+        SERVER_ONLY
+        + "\n[fetch]\n"
+        + "max_bytes = 1048576\n"
+        + "timeout_seconds = 5\n"
+        + "max_redirects = 3\n"
+        + "cache_ttl_seconds = 60\n"
+        + "cache_max_bytes = 8388608\n",
+    )
+    assert load_config(path).fetch == FetchConfig(
+        max_bytes=1048576,
+        timeout_seconds=5,
+        max_redirects=3,
+        cache_ttl_seconds=60,
+        cache_max_bytes=8388608,
+    )
+
+
+def test_fetch_partial_override_keeps_other_defaults(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + "\n[fetch]\nmax_bytes = 2097152\n")
+    fetch = load_config(path).fetch
+    assert fetch.max_bytes == 2097152
+    assert fetch.timeout_seconds == DEFAULT_FETCH_TIMEOUT_SECONDS
+    assert fetch.max_redirects == DEFAULT_FETCH_MAX_REDIRECTS
+    assert fetch.cache_ttl_seconds == DEFAULT_FETCH_CACHE_TTL_SECONDS
+    assert fetch.cache_max_bytes == DEFAULT_FETCH_CACHE_MAX_BYTES
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("max_bytes", '"1024"'),
+        ("max_bytes", "true"),
+        ("max_bytes", "1.5"),
+        ("max_bytes", "0"),
+        ("max_bytes", "-5"),
+        ("timeout_seconds", "0"),
+        ("max_redirects", "0"),
+        ("cache_ttl_seconds", "-1"),
+        ("cache_max_bytes", "0"),
+    ],
+)
+def test_fetch_bad_value_rejected(tmp_path: Path, key: str, value: str) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + f"\n[fetch]\n{key} = {value}\n")
+    with pytest.raises(ConfigError, match=key):
+        load_config(path)
+
+
+def test_fetch_unknown_key_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[fetch]\nuser_agent = "x"\n')
+    with pytest.raises(ConfigError, match=r"unknown \[fetch\] key"):
+        load_config(path)
+
+
+def test_fetch_section_must_be_a_table(tmp_path: Path) -> None:
+    # A top-level scalar named "fetch" (before any table) is not a table.
+    path = write_config(tmp_path, "fetch = 5\n\n" + SERVER_ONLY)
+    with pytest.raises(ConfigError, match="must be a table"):
+        load_config(path)
+
+
+# --- add-url-fetch 1.2 the committed example stays loadable --------------------
+
+
+def test_committed_example_config_parses() -> None:
+    """deployment/config.example.toml is read as-is by `make run`; every
+    section it documents must stay inside the loader's supported set."""
+    example = Path(__file__).resolve().parents[2] / "deployment" / "config.example.toml"
+    config = load_config(example)
+    assert config.host == "127.0.0.1"
+    assert config.fetch == DEFAULT_FETCH_CONFIG
+
+
+# --- add-source-extraction 5.1 [extraction] ----------------------------------------
+
+
+def test_extraction_absent_section_yields_the_defaults(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path, SERVER_ONLY))
+    assert config.extraction == DEFAULT_EXTRACTION_CONFIG
+    assert config.extraction.root == DEFAULT_EXTRACTION_ROOT
+    assert config.extraction.max_total_bytes == DEFAULT_EXTRACTION_MAX_TOTAL_BYTES
+    assert config.extraction.max_files == DEFAULT_EXTRACTION_MAX_FILES
+    assert config.extraction.download_timeout_seconds == (
+        DEFAULT_EXTRACTION_DOWNLOAD_TIMEOUT_SECONDS
+    )
+
+
+def test_extraction_empty_section_yields_the_defaults(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + "\n[extraction]\n")
+    assert load_config(path).extraction == DEFAULT_EXTRACTION_CONFIG
+
+
+def test_extraction_full_override(tmp_path: Path) -> None:
+    path = write_config(
+        tmp_path,
+        SERVER_ONLY
+        + "\n[extraction]\n"
+        + 'root = "/var/tmp/sources"\n'
+        + "max_total_bytes = 1048576\n"
+        + "max_files = 100\n"
+        + "download_timeout_seconds = 30\n",
+    )
+    assert load_config(path).extraction == ExtractionConfig(
+        root="/var/tmp/sources",
+        max_total_bytes=1048576,
+        max_files=100,
+        download_timeout_seconds=30,
+    )
+
+
+def test_extraction_partial_override_keeps_other_defaults(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + "\n[extraction]\nmax_files = 42\n")
+    extraction = load_config(path).extraction
+    assert extraction.max_files == 42
+    assert extraction.root == DEFAULT_EXTRACTION_ROOT
+    assert extraction.max_total_bytes == DEFAULT_EXTRACTION_MAX_TOTAL_BYTES
+    assert extraction.download_timeout_seconds == DEFAULT_EXTRACTION_DOWNLOAD_TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("max_total_bytes", '"1024"'),
+        ("max_total_bytes", "true"),
+        ("max_total_bytes", "1.5"),
+        ("max_total_bytes", "0"),
+        ("max_total_bytes", "-5"),
+        ("max_files", "0"),
+        ("download_timeout_seconds", "0"),
+    ],
+)
+def test_extraction_bad_value_rejected(tmp_path: Path, key: str, value: str) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + f"\n[extraction]\n{key} = {value}\n")
+    with pytest.raises(ConfigError, match=key):
+        load_config(path)
+
+
+@pytest.mark.parametrize("root", ['""', '"relative/path"', '"  "'])
+def test_extraction_bad_root_rejected(tmp_path: Path, root: str) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + f"\n[extraction]\nroot = {root}\n")
+    with pytest.raises(ConfigError, match="root"):
+        load_config(path)
+
+
+def test_extraction_unknown_key_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[extraction]\ncompression = "zstd"\n')
+    with pytest.raises(ConfigError, match=r"unknown \[extraction\] key"):
+        load_config(path)
+
+
+def test_extraction_section_must_be_a_table(tmp_path: Path) -> None:
+    path = write_config(tmp_path, "extraction = 5\n\n" + SERVER_ONLY)
     with pytest.raises(ConfigError, match="must be a table"):
         load_config(path)

@@ -13,6 +13,7 @@ nav:
   - Access model: access.md
   - Package inspection: package-inspection.md
   - Package files: package-files.md
+  - Filesystem tools: filesystem-tools.md
   - Package dependencies: package-dependencies.md
   - Package search: package-search.md
   - USE flags: use-flags.md
@@ -20,6 +21,7 @@ nav:
   - Package keywords: package-keywords.md
   - Package masking: package-masking.md
   - USE flag configuration: package-use-flags.md
+  - Portage environment: portage-environment.md
   - Repositories: repositories.md
   - News: news.md
   - Host information: host-information.md

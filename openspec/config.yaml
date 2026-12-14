@@ -46,6 +46,7 @@ rules:
     - Order tasks so that `make check` passes after the last one.
     - "A change that adds, renames, or removes an MCP tool SHALL include a task to review and update tests/prompts/ (the Covers blocks and the prompt text that exercises the tool); verification: tests/unit/test_prompt_coverage.py."
     - A change that alters a tool's arguments or response contract SHOULD include the same review task — the names stay valid while the prompts go stale.
+    - "A change that adds, renames, or removes an MCP tool SHALL include a task to regenerate the README tools section between the `tools:start`/`tools:end` markers (domain grouping, module tables, docs links, first-sentence summaries); verification: manual review that the section equals `build_server(...).list_tools()` and every module links to its docs page."
   specs:
     - Write requirements as observable behavior with testable scenarios.
     - Do not restate toolchain conventions in specs; they live in docs/ and the ADRs.

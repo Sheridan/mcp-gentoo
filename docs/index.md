@@ -48,8 +48,8 @@ may touch are curated in `tests/packages_for_tests` (see
 - [Deployment](deployment.md) — what ships under `deployment/`, the two
   configuration locations, the credential, the systemd unit, and the
   reverse-proxy hostname constraint.
-- [Logging](logging.md) — the stderr-only rule, the level from the
-  environment, and the single setup module.
+- [Logging](logging.md) — the level from the `[logging]` config key, the five
+  tiers, per-call tracing, and the single stderr handler.
 - [Test packages](test-packages.md) — the curated list integration tests
   may operate on, the safety property an entry must satisfy, and the subset
   guard.

@@ -121,9 +121,8 @@ token. Every mutation is audited to journald — path, operation, outcome.
 
 The unit carries no credential and no `EnvironmentFile=`: the single
 configuration source is `/etc/portage/mcp-gentoo.toml`, which the server
-reads itself and refuses to start without. The log level, when non-default,
-is set through a systemd drop-in (`systemctl edit mcp-gentoo`) — see
-[Logging](logging.md).
+reads itself and refuses to start without. The log level is a key in that
+same file (`[logging] level`) — see [Logging](logging.md).
 
 **Installing and enabling the unit is the administrator's action.** Once the
 ebuild lands, `emerge` installs the package and its unit; until then,

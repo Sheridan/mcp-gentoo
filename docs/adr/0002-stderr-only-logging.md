@@ -1,5 +1,15 @@
 # 0002. Logging goes to stderr only
 
+> **Superseded by [ADR 0018](0018-service-logging.md).** The stderr-only
+> mandate and its rationale did not survive verification: journald collects
+> stdout and stderr alike, and the server has no stdio transport, so stdout is
+> not a protocol channel here. ADR 0018 keeps the single stderr handler and the
+> single configuration module as conventions, moves the level from
+> `MCP_GENTOO_LOG_LEVEL` to the `[logging] level` configuration key, and retires
+> the stdout-purity audit test. The stream-hygiene concern this ADR was reaching
+> for is recorded in [ADR 0019](0019-subprocess-output-capture.md). The record
+> below is kept as the original decision.
+
 The server runs as a systemd service; journald collects its stderr, and stray
 stdout writes are untraceable in production. Therefore:
 

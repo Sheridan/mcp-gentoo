@@ -19,8 +19,10 @@ and ``cache_max_bytes``, every one a positive integer count with a documented
 default — plus the optional ``[extraction]`` (``add-source-extraction``) — the
 bounds of the ``extract_package_source`` tool: ``root``, the absolute scratch
 root extractions land under, plus ``max_total_bytes``, ``max_files``, and
-``download_timeout_seconds``. Nothing else is supported: transport security is
-deliberately not configurable (design decision 3 in the ``mcp-server-base``
+``download_timeout_seconds`` — plus the optional ``[logging]`` — ``level``, one
+of the five canonical names (``fatal``, ``error``, ``warning``, ``info``,
+``debug``), defaulting to ``info``. Nothing else is supported: transport security
+is deliberately not configurable (design decision 3 in the ``mcp-server-base``
 change), and unknown sections and keys are rejected so a typo cannot silently
 disable a setting.
 
@@ -36,6 +38,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from mcp_gentoo.logging_setup import LOG_LEVEL_NAMES
 
 PRODUCTION_CONFIG_PATH = Path("/etc/portage/mcp-gentoo.toml")
 """The configuration file the deployed service reads. Created by the administrator."""
@@ -65,6 +69,8 @@ _EXTRACTION_SECTION = "extraction"
 _SUPPORTED_EXTRACTION_KEYS = frozenset(
     {"root", "max_total_bytes", "max_files", "download_timeout_seconds"}
 )
+_LOGGING_SECTION = "logging"
+_SUPPORTED_LOGGING_KEYS = frozenset({"level"})
 _SUPPORTED_SECTIONS = (
     _SUPPORTED_SECTION,
     _REPOS_SECTION,
@@ -72,9 +78,18 @@ _SUPPORTED_SECTIONS = (
     _READ_LIMITS_SECTION,
     _FETCH_SECTION,
     _EXTRACTION_SECTION,
+    _LOGGING_SECTION,
 )
 _MIN_PORT = 1
 _MAX_PORT = 65535
+
+DEFAULT_LOG_LEVEL = "info"
+"""The log level when ``[logging]`` is absent or carries no ``level`` key.
+
+Also the startup bootstrap level: ``setup_logging`` runs at this level before
+the configuration is read, so a configuration error is still reported, then
+runs again at the configured level.
+"""
 
 DEFAULT_REPOS_BASE = "/var/db/repos"
 """The Portage-standard base directory new repositories are placed under.
@@ -225,7 +240,9 @@ class ServerConfig:
     into the file tools at startup. ``fetch`` carries the ``fetch_url``
     bounds — the ``[fetch]`` table or :data:`DEFAULT_FETCH_CONFIG`, and
     ``extraction`` carries the ``extract_package_source`` bounds — the
-    ``[extraction]`` table or :data:`DEFAULT_EXTRACTION_CONFIG`.
+    ``[extraction]`` table or :data:`DEFAULT_EXTRACTION_CONFIG`. ``log_level``
+    is the ``[logging]`` level name (one of the five canonical names, lower-
+    cased), defaulting to :data:`DEFAULT_LOG_LEVEL`.
     """
 
     host: str
@@ -236,6 +253,7 @@ class ServerConfig:
     range_scan_max_bytes: int = DEFAULT_RANGE_SCAN_MAX_BYTES
     fetch: FetchConfig = DEFAULT_FETCH_CONFIG
     extraction: ExtractionConfig = DEFAULT_EXTRACTION_CONFIG
+    log_level: str = DEFAULT_LOG_LEVEL
 
 
 def load_config(path: Path) -> ServerConfig:
@@ -278,6 +296,7 @@ def load_config(path: Path) -> ServerConfig:
     range_scan_max_bytes = _validate_read_limits(path, data.get(_READ_LIMITS_SECTION))
     fetch = _validate_fetch(path, data.get(_FETCH_SECTION))
     extraction = _validate_extraction(path, data.get(_EXTRACTION_SECTION))
+    log_level = _validate_logging(path, data.get(_LOGGING_SECTION))
     return ServerConfig(
         host=host,
         port=port,
@@ -287,6 +306,7 @@ def load_config(path: Path) -> ServerConfig:
         range_scan_max_bytes=range_scan_max_bytes,
         fetch=fetch,
         extraction=extraction,
+        log_level=log_level,
     )
 
 
@@ -299,8 +319,8 @@ def _extract_section(path: Path, data: Any) -> dict[str, Any]:
         raise ConfigError(
             f"configuration file {path} has unknown section(s): {', '.join(unknown_sections)}; "
             f"the supported sections are [{_SUPPORTED_SECTION}], [{_REPOS_SECTION}], "
-            f"[{_PROTECTED_PATHS_SECTION}], [{_READ_LIMITS_SECTION}], [{_FETCH_SECTION}] "
-            f"and [{_EXTRACTION_SECTION}]"
+            f"[{_PROTECTED_PATHS_SECTION}], [{_READ_LIMITS_SECTION}], [{_FETCH_SECTION}], "
+            f"[{_EXTRACTION_SECTION}] and [{_LOGGING_SECTION}]"
         )
     section = data.get(_SUPPORTED_SECTION)
     if section is None:
@@ -599,3 +619,34 @@ def _validate_extraction(path: Path, section: Any) -> ExtractionConfig:
                 "range — at least 1"
             )
     return ExtractionConfig(root=root, **values)
+
+
+def _validate_logging(path: Path, section: Any) -> str:
+    """Validate the optional ``[logging]`` table and return the level name.
+
+    An absent section yields :data:`DEFAULT_LOG_LEVEL`. A present section may
+    carry only ``level`` — one of the five canonical names
+    (:data:`mcp_gentoo.logging_setup.LOG_LEVEL_NAMES`), case-insensitive — and
+    an unknown key, a wrong type, or a name outside the five is a startup
+    failure, in the loader's strict style: a mistyped level must never silently
+    leave the service at the wrong verbosity. The name is returned lower-cased.
+    """
+    if section is None:
+        return DEFAULT_LOG_LEVEL
+    if not isinstance(section, dict):
+        raise ConfigError(f"configuration file {path}: [{_LOGGING_SECTION}] must be a table")
+    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_LOGGING_KEYS)
+    if unknown_keys:
+        raise ConfigError(
+            f"configuration file {path} has unknown [{_LOGGING_SECTION}] key(s): "
+            f"{', '.join(unknown_keys)}; the supported keys are "
+            f"{sorted(_SUPPORTED_LOGGING_KEYS)}"
+        )
+    value: Any = section.get("level", DEFAULT_LOG_LEVEL)
+    if not isinstance(value, str) or value.upper() not in LOG_LEVEL_NAMES:
+        expected = ", ".join(sorted(name.lower() for name in LOG_LEVEL_NAMES))
+        raise ConfigError(
+            f"configuration file {path}: [{_LOGGING_SECTION}].level {value!r} is not a valid "
+            f"log level; expected one of: {expected}"
+        )
+    return value.lower()

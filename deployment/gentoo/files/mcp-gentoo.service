@@ -1,7 +1,7 @@
 [Unit]
 Description=MCP server for Gentoo package management
-# A daemon: all output goes to stderr and journald collects it
-# (docs/adr/0002-stderr-only-logging.md).
+# A daemon: logging goes to a single stderr handler and journald collects it
+# (docs/adr/0018-service-logging.md).
 
 [Service]
 # Portage requires root, and the filesystem tools need root's full reach:
@@ -19,8 +19,8 @@ User=root
 # /etc/portage/mcp-gentoo.toml, which the server reads itself (design
 # decision 4). The server fails to start when that file is absent, so a
 # missing configuration can never degrade into an open API.
-# The log level, when non-default, is set by the administrator through a
-# systemd drop-in (systemctl edit) — see docs/logging.md.
+# The log level is a key in that same file ([logging] level), not an
+# environment variable — see docs/logging.md.
 ExecStart=/usr/bin/mcp-gentoo-server
 Restart=on-failure
 RestartSec=5

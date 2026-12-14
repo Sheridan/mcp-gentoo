@@ -159,7 +159,7 @@ def fetch_catalog(*, timeout: float = DEFAULT_TIMEOUT, url: str = CATALOG_URL) -
     try:
         document = _download(url, timeout)
     except Exception as exc:  # any transport failure is a fetch failure, not a crash
-        logger.warning("repository catalog fetch failed: %s", exc)
+        logger.error("repository catalog fetch failed: %s", exc)
         return CatalogResult(
             status=CatalogStatus.FETCH_FAILED,
             entries=(),
@@ -171,7 +171,7 @@ def fetch_catalog(*, timeout: float = DEFAULT_TIMEOUT, url: str = CATALOG_URL) -
     try:
         entries = _parse_catalog(document)
     except Exception as exc:  # a malformed document is a fetch failure, not a crash
-        logger.warning("repository catalog could not be parsed: %s", exc)
+        logger.error("repository catalog could not be parsed: %s", exc)
         return CatalogResult(
             status=CatalogStatus.FETCH_FAILED,
             entries=(),

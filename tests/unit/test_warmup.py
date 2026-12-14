@@ -105,7 +105,7 @@ def test_warm_page_cache_logs_and_survives_a_broken_repository(
         raise RuntimeError("walk exploded")
 
     monkeypatch.setattr(warmup, "_warm_repository", boom)
-    with caplog.at_level(logging.ERROR, logger="mcp_gentoo.warmup"):
+    with caplog.at_level(logging.WARNING, logger="mcp_gentoo.warmup"):
         result = warmup.warm_page_cache(["/nonexistent-repo"])
     assert result == (0, 0)
     assert "warm-up failed" in caplog.text
@@ -133,7 +133,7 @@ def test_start_warmup_swallows_path_resolution_failure(
         raise RuntimeError("portage is down")
 
     monkeypatch.setattr(portage_read, "repository_paths", boom)
-    with caplog.at_level(logging.ERROR, logger="mcp_gentoo.warmup"):
+    with caplog.at_level(logging.WARNING, logger="mcp_gentoo.warmup"):
         thread = warmup.start_warmup()
         thread.join(timeout=5)
 

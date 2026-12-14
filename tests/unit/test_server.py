@@ -49,7 +49,6 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
-from mcp_gentoo.logging_setup import LOG_LEVEL_ENV_VAR
 from mcp_gentoo.server import (
     MCP_PATH,
     SERVER_NAME,
@@ -67,13 +66,13 @@ def isolated_root_logger() -> Iterator[None]:
     """Snapshot and restore the root logger, with a stderr handler installed.
 
     ``MCPServer.__init__`` calls ``logging.basicConfig``; with handlers
-    already present it is a no-op, and the stderr handler keeps any record
-    the SDK emits off stdout even inside the test session (ADR 0002).
+    already present it is a no-op, and the single stderr handler keeps any
+    record the SDK emits on stderr even inside the test session.
     """
     root = logging.getLogger()
     saved_handlers = list(root.handlers)
     saved_level = root.level
-    logging_setup.setup_logging()
+    logging_setup.setup_logging("info")
     yield
     root.handlers[:] = saved_handlers
     root.setLevel(saved_level)
@@ -376,18 +375,18 @@ def test_uvicorn_log_config_does_not_mutate_the_uvicorn_default() -> None:
 
 @pytest.mark.parametrize(
     ("configured", "expected"),
-    [("NOTSET", "DEBUG"), ("WARN", "WARNING"), ("FATAL", "CRITICAL"), ("debug", "DEBUG")],
+    [
+        ("fatal", "critical"),
+        ("error", "error"),
+        ("warning", "warning"),
+        ("info", "info"),
+        ("debug", "debug"),
+    ],
 )
-def test_uvicorn_log_level_maps_aliases(
-    monkeypatch: pytest.MonkeyPatch, configured: str, expected: str
-) -> None:
-    """MCP_GENTOO_LOG_LEVEL aliases map onto levels uvicorn understands."""
-    monkeypatch.setenv(LOG_LEVEL_ENV_VAR, configured)
-    assert _uvicorn_log_level() == expected
+def test_uvicorn_log_level_maps_configured_names(configured: str, expected: str) -> None:
+    """Each of the five configured names maps onto the level uvicorn accepts.
 
-
-def test_uvicorn_log_level_rejects_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An unrecognised level fails loudly instead of silently mis-leveling."""
-    monkeypatch.setenv(LOG_LEVEL_ENV_VAR, "LOUD")
-    with pytest.raises(ValueError, match="invalid log level"):
-        _uvicorn_log_level()
+    The config loader has already validated *configured*, so only the five
+    canonical names reach here; uvicorn spells the top level ``critical``.
+    """
+    assert _uvicorn_log_level(configured) == expected

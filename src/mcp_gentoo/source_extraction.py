@@ -560,6 +560,9 @@ def _extract_zstd(path: str, target: str, _fmt: _Format, budget: _Budget) -> int
         unpacker = subprocess.Popen(
             [tar, "-xf", "-", "-C", target],
             stdin=subprocess.PIPE,
+            # tar extracts to the filesystem and writes nothing to stdout; assign
+            # the stream explicitly so it never inherits the daemon's (ADR 0019).
+            stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
         assert unpacker.stdin is not None

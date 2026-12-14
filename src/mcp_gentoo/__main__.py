@@ -27,7 +27,7 @@ from mcp_gentoo import (
     url_fetch,
     warmup,
 )
-from mcp_gentoo.config import PRODUCTION_CONFIG_PATH, ConfigError, load_config
+from mcp_gentoo.config import DEFAULT_LOG_LEVEL, PRODUCTION_CONFIG_PATH, ConfigError, load_config
 from mcp_gentoo.logging_setup import setup_logging
 from mcp_gentoo.server import build_server, serve
 
@@ -66,12 +66,16 @@ def main(argv: list[str] | None = None) -> int:
     """
     args = _parse_args(argv)
 
-    # Logging first: every later failure is reported through the stderr
-    # handler, and configuring before the SDK's constructor makes its
-    # logging.basicConfig a no-op, keeping the project's level and format.
+    # Logging is two-phase: a bootstrap at the default level so every later
+    # failure is reported through the stderr handler, then the configured level
+    # once the file is read. Configuring before the SDK's constructor also makes
+    # its logging.basicConfig a no-op, keeping the project's level and format.
     try:
-        setup_logging()
+        setup_logging(DEFAULT_LOG_LEVEL)
         config = load_config(args.config)
+        # Reconfigure at the configured level now that the file is read, before
+        # the steps below run, so their records obey it.
+        setup_logging(config.log_level)
         # Bridge the configured new-repository base directory into the
         # environment so the repository tools read it — and any child process
         # inherits it — the same way they read their other settings. The config
@@ -99,9 +103,10 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, ValueError) as exc:
         # Loud failure, no listening: the server refuses to serve an
         # unauthenticated API rather than substitute a default credential.
-        # If logging setup itself failed, the lastResort handler still puts
+        # The service is not coming up, so this is the taxonomy's fatal tier;
+        # if logging setup itself failed, the lastResort handler still puts
         # this on stderr.
-        logger.error("startup failed: %s", exc)
+        logger.fatal("startup failed: %s", exc)
         return 1
 
     # The USE-flag tools scan the whole tree per call; the warm-up thread

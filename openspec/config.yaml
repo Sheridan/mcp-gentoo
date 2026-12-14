@@ -11,10 +11,11 @@ context: |
   longer exist; the surface is portage.repository, portage.dbapi.*,
   portage.package, portage.sync. Published tutorials predate this and are stale.
 
-  The server is a daemon: all logging goes to stderr (journald collects it),
-  the level comes from MCP_GENTOO_LOG_LEVEL, and the only module that configures
-  logging is src/mcp_gentoo/logging_setup.py (docs/adr/0002). Nothing writes to
-  stdout; tools/ CLI helpers are the only T20 exemption.
+  The server is a daemon: logging goes to a single stderr handler (journald
+  collects stdout and stderr alike), the level comes from the [logging] level
+  configuration key, and the only module that configures logging is
+  src/mcp_gentoo/logging_setup.py (docs/adr/0018). tools/ CLI helpers are the
+  only T20 exemption.
 
   Toolchain: uv + pyproject.toml (PEP 621) is the single dependency and build
   center; the Makefile is the single entry point for base operations and holds

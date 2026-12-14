@@ -1,53 +1,73 @@
 """Central logging configuration for mcp-gentoo.
 
-Project rule (see ``docs/adr/0002-stderr-only-logging.md``): the server runs
-as a systemd service whose stderr is collected by journald. Nothing in this
-package may write to stdout — stray stdout writes are untraceable in
-production — and this module is the only place in ``src/`` that configures
-logging.
+This module is the only place in ``src/`` that configures logging. The server
+runs as a systemd service whose output journald collects, and logging goes to a
+single handler on stderr — a daemon convention rather than a mandate, since
+journald collects stdout and stderr alike. The level comes from the
+``[logging] level`` configuration key (never hardcoded, never from the
+environment). Startup calls :func:`setup_logging` twice: once at a bootstrap
+level so a configuration error is still reported, then again with the configured
+level.
+
+The taxonomy has five names: ``fatal``, ``error``, ``warning``, ``info``,
+``debug``. Level 50's canonical :mod:`logging` name is ``CRITICAL``; this module
+registers ``FATAL`` so the highest level prints under the name the taxonomy
+gives it.
 """
 
 from __future__ import annotations
 
 import logging
-import os
 import sys
 
-LOG_LEVEL_ENV_VAR = "MCP_GENTOO_LOG_LEVEL"
-DEFAULT_LOG_LEVEL = "INFO"
+# Level 50 is canonically named CRITICAL; register FATAL so records at the
+# highest level print under the name the taxonomy gives them. Idempotent.
+logging.addLevelName(logging.CRITICAL, "FATAL")
+
+_LEVEL_VALUES: dict[str, int] = {
+    "FATAL": logging.CRITICAL,
+    "ERROR": logging.ERROR,
+    "WARNING": logging.WARNING,
+    "INFO": logging.INFO,
+    "DEBUG": logging.DEBUG,
+}
+"""The five canonical level names (upper-cased) mapped to their constants."""
+
+LOG_LEVEL_NAMES: frozenset[str] = frozenset(_LEVEL_VALUES)
+"""The canonical level names, for configuration validation."""
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
 def resolve_level(name: str) -> int:
-    """Map a level name such as ``"DEBUG"`` to its :mod:`logging` constant.
-
-    Raises:
-        ValueError: If *name* is not a known logging level name.
-    """
-    levels = logging.getLevelNamesMapping()
-    try:
-        return levels[name.upper()]
-    except KeyError:
-        expected = ", ".join(sorted(levels))
-        raise ValueError(
-            f"invalid log level {name!r} in {LOG_LEVEL_ENV_VAR}; expected one of: {expected}"
-        ) from None
-
-
-def setup_logging(level: str | None = None) -> None:
-    """Configure the root logger: exactly one stderr handler, nothing on stdout.
+    """Map one of the five level names to its :mod:`logging` constant.
 
     Args:
-        level: Level name to use. When ``None`` (the default), the level is
-            read from the ``MCP_GENTOO_LOG_LEVEL`` environment variable and
-            falls back to ``"INFO"``.
+        name: A level name, case-insensitive — one of ``fatal``, ``error``,
+            ``warning``, ``info``, ``debug``.
+
+    Raises:
+        ValueError: If *name* is not one of the five canonical names. Aliases
+            such as ``CRITICAL``, ``WARN``, and ``NOTSET`` are rejected: the
+            vocabulary is exactly these five.
+    """
+    try:
+        return _LEVEL_VALUES[name.upper()]
+    except KeyError:
+        expected = ", ".join(sorted(key.lower() for key in _LEVEL_VALUES))
+        raise ValueError(f"invalid log level {name!r}; expected one of: {expected}") from None
+
+
+def setup_logging(level: str) -> None:
+    """Configure the root logger: exactly one stderr handler at *level*.
+
+    Args:
+        level: A level name from :data:`LOG_LEVEL_NAMES`, case-insensitive.
 
     Calling this more than once is safe: existing root handlers are removed
-    first, so a stray stdout handler cannot survive a reconfiguration.
+    first, so a reconfiguration cannot leave a stray handler behind. Startup
+    calls this twice — bootstrap, then the configured level.
     """
-    if level is None:
-        level = os.environ.get(LOG_LEVEL_ENV_VAR, DEFAULT_LOG_LEVEL)
     resolved = resolve_level(level)
 
     root = logging.getLogger()

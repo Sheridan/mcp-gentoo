@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import copy
 import logging
-import os
 from typing import Any
 
 import uvicorn
@@ -58,7 +57,7 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.auth import AuthRejectionLogger, StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
-from mcp_gentoo.logging_setup import DEFAULT_LOG_LEVEL, LOG_LEVEL_ENV_VAR, resolve_level
+from mcp_gentoo.message_log import log_inbound_messages
 
 logger = logging.getLogger(__name__)
 
@@ -82,18 +81,16 @@ TRANSPORT_SECURITY = TransportSecuritySettings(
     allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
 )
 
-# uvicorn understands only these level names; MCP_GENTOO_LOG_LEVEL may hold
-# aliases (WARN, FATAL) or NOTSET, which map onto the nearest level uvicorn
-# knows. The root logger always keeps the exact configured value.
+# The configured level is one of the five canonical names (the config loader
+# validates it). uvicorn spells the top level "critical"; the taxonomy calls it
+# "fatal". The other four names are identical in both vocabularies. The root
+# logger always keeps the exact configured value regardless.
 _UVICORN_LOG_LEVELS = {
-    "NOTSET": "DEBUG",
-    "DEBUG": "DEBUG",
-    "INFO": "INFO",
-    "WARN": "WARNING",
-    "WARNING": "WARNING",
-    "ERROR": "ERROR",
-    "CRITICAL": "CRITICAL",
-    "FATAL": "CRITICAL",
+    "fatal": "critical",
+    "error": "error",
+    "warning": "warning",
+    "info": "info",
+    "debug": "debug",
 }
 
 
@@ -119,11 +116,10 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         constructor calls ``logging.basicConfig``, which is a no-op only
         while the root logger already carries handlers; otherwise it
         installs the SDK's own handler and level, overriding the project's
-        ``MCP_GENTOO_LOG_LEVEL``-driven setup. (The SDK's fallback handler
-        writes to stderr like ours — the ordering is about level and format
-        control, not stdout leakage.) ``mcp_gentoo.__main__`` calls
-        ``setup_logging()`` first; anything embedding this function must do
-        the same.
+        configuration-driven setup. (The SDK's fallback handler writes to
+        stderr like ours — the ordering is about level and format control.)
+        ``mcp_gentoo.__main__`` calls ``setup_logging`` first; anything
+        embedding this function must do the same.
 
     The package information tool (``add-package-info``), the five
     dependency tools (``add-package-dependencies``), the four USE-flag
@@ -165,6 +161,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
         version=__version__,
         token_verifier=verifier,
         auth=auth,
+        middleware=[log_inbound_messages],
     )
     _register_health_route(server)
     package_info.register(server)
@@ -251,11 +248,13 @@ def _uvicorn_log_config() -> dict[str, Any]:
     return log_config
 
 
-def _uvicorn_log_level() -> str:
-    """Map ``MCP_GENTOO_LOG_LEVEL`` onto a level name uvicorn accepts."""
-    name = os.environ.get(LOG_LEVEL_ENV_VAR, DEFAULT_LOG_LEVEL).upper()
-    resolve_level(name)  # fail loudly on an unrecognised level name
-    return _UVICORN_LOG_LEVELS[name]
+def _uvicorn_log_level(log_level: str) -> str:
+    """Map the configured level name onto the name uvicorn accepts.
+
+    The configured level is already validated against the five canonical names
+    by the config loader, so the lookup cannot miss in normal operation.
+    """
+    return _UVICORN_LOG_LEVELS[log_level.lower()]
 
 
 async def serve(server: MCPServer[None], config: ServerConfig) -> None:
@@ -275,7 +274,7 @@ async def serve(server: MCPServer[None], config: ServerConfig) -> None:
         app,
         host=config.host,
         port=config.port,
-        log_level=_uvicorn_log_level(),
+        log_level=_uvicorn_log_level(config.log_level),
         log_config=_uvicorn_log_config(),
     )
     await uvicorn.Server(uvicorn_config).serve()

@@ -92,7 +92,7 @@ def warm_page_cache(repos: list[str] | tuple[str, ...]) -> tuple[int, int]:
         try:
             read, skipped = _warm_repository(repo)
         except Exception:
-            logger.exception("warm-up failed for %s", repo)
+            logger.warning("warm-up failed for %s", repo, exc_info=True)
             continue
         total_read += read
         total_skipped += skipped
@@ -120,12 +120,12 @@ def start_warmup() -> threading.Thread:
         try:
             repos = portage_read.repository_paths()
         except Exception:
-            logger.exception("warm-up could not resolve repository paths; skipping")
+            logger.warning("warm-up could not resolve repository paths; skipping", exc_info=True)
             return
         try:
             warm_page_cache(repos)
         except Exception:
-            logger.exception("warm-up failed")
+            logger.warning("warm-up failed", exc_info=True)
 
     thread = threading.Thread(target=_run, name=WARMUP_THREAD_NAME, daemon=True)
     thread.start()

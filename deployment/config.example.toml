@@ -7,9 +7,8 @@
 # not a secret. Replace it before any deployment beyond loopback — the
 # placeholder must never reach production.
 #
-# Every key the server understands is documented here. The logging level is
-# *not* a key: it comes from the MCP_GENTOO_LOG_LEVEL environment variable
-# (see docs/logging.md).
+# Every key the server understands is documented here, including the logging
+# level (see [logging] at the bottom; see docs/logging.md).
 
 [server]
 # Bind address. Keep loopback unless you know what you are doing: the
@@ -123,3 +122,21 @@ token = "dev-placeholder-not-a-real-token"
 # max_total_bytes = 536870912
 # max_files = 20000
 # download_timeout_seconds = 300
+
+# Optional. Logging configuration. `level` is the most verbose tier the service
+# logs, one of five names (case-insensitive); a wrong type or a name outside
+# the five fails startup naming the key. The default is "info". Listed from
+# most to least verbose:
+#
+# - `debug` — everything: the pretty-printed JSON of every tool call and every
+#   response. NOT for production. The volume is unbounded — a single `read_file`
+#   can log megabytes — and the dump can contain the file contents and URLs the
+#   tools touch, i.e. secrets. Enable it only while actively debugging.
+# - `info` — the operational trace: one line per tool call and per inbound
+#   message. The production default.
+# - `warning` — the service stumbled and worked around it.
+# - `error` — a feature is broken but the service stays healthy.
+# - `fatal` — the service is dying; the last record before it exits.
+#
+# [logging]
+# level = "info"

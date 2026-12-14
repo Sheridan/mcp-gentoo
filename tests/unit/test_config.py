@@ -27,6 +27,7 @@ from mcp_gentoo.config import (
     DEFAULT_FETCH_MAX_BYTES,
     DEFAULT_FETCH_MAX_REDIRECTS,
     DEFAULT_FETCH_TIMEOUT_SECONDS,
+    DEFAULT_LOG_LEVEL,
     DEFAULT_RANGE_SCAN_MAX_BYTES,
     DEFAULT_REPOS_BASE,
     DEVELOPMENT_CONFIG_PATH,
@@ -95,10 +96,10 @@ def test_missing_server_section_raises(tmp_path: Path) -> None:
 
 
 def test_unknown_section_rejected(tmp_path: Path) -> None:
-    """The loader supports ``[server]`` and ``[repositories]``; any other section —
-    a typo, or a stray setting — is refused so it cannot hide."""
+    """Any section outside the supported set — a typo, or a stray setting — is
+    refused so it cannot hide."""
     path = write_config(
-        tmp_path, '[server]\nhost = "127.0.0.1"\nport = 1\ntoken = "t"\n\n[logging]\nlevel = 5\n'
+        tmp_path, '[server]\nhost = "127.0.0.1"\nport = 1\ntoken = "t"\n\n[nonsense]\nx = 5\n'
     )
     with pytest.raises(ConfigError, match="unknown section"):
         load_config(path)
@@ -530,5 +531,64 @@ def test_extraction_unknown_key_rejected(tmp_path: Path) -> None:
 
 def test_extraction_section_must_be_a_table(tmp_path: Path) -> None:
     path = write_config(tmp_path, "extraction = 5\n\n" + SERVER_ONLY)
+    with pytest.raises(ConfigError, match="must be a table"):
+        load_config(path)
+
+
+def test_logging_absent_defaults_to_info(tmp_path: Path) -> None:
+    """No ``[logging]`` section yields the documented default level."""
+    path = write_config(tmp_path, SERVER_ONLY)
+    assert DEFAULT_LOG_LEVEL == "info"
+    assert load_config(path).log_level == DEFAULT_LOG_LEVEL
+
+
+@pytest.mark.parametrize(
+    ("level", "expected"),
+    [
+        ("fatal", "fatal"),
+        ("error", "error"),
+        ("warning", "warning"),
+        ("info", "info"),
+        ("debug", "debug"),
+        ("DEBUG", "debug"),
+        ("FATAL", "fatal"),
+        ("Warning", "warning"),
+    ],
+)
+def test_logging_level_accepted(tmp_path: Path, level: str, expected: str) -> None:
+    """Each of the five names is accepted case-insensitively and stored lower-cased."""
+    path = write_config(tmp_path, SERVER_ONLY + f'\n[logging]\nlevel = "{level}"\n')
+    assert load_config(path).log_level == expected
+
+
+def test_logging_empty_section_defaults_to_info(tmp_path: Path) -> None:
+    """A ``[logging]`` table with no ``level`` key falls back to the default."""
+    path = write_config(tmp_path, SERVER_ONLY + "\n[logging]\n")
+    assert load_config(path).log_level == DEFAULT_LOG_LEVEL
+
+
+@pytest.mark.parametrize("level", ['"loud"', '"critical"', '"warn"', '""', '"NOTSET"'])
+def test_logging_bad_level_rejected(tmp_path: Path, level: str) -> None:
+    """A name outside the five — including the CRITICAL/WARN/NOTSET aliases — fails
+    startup rather than silently leaving the service at the wrong verbosity."""
+    path = write_config(tmp_path, SERVER_ONLY + f"\n[logging]\nlevel = {level}\n")
+    with pytest.raises(ConfigError, match="log level"):
+        load_config(path)
+
+
+def test_logging_non_string_level_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + "\n[logging]\nlevel = 5\n")
+    with pytest.raises(ConfigError, match="log level"):
+        load_config(path)
+
+
+def test_logging_unknown_key_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[logging]\nlevel = "info"\nfoo = 1\n')
+    with pytest.raises(ConfigError, match=r"unknown \[logging\] key"):
+        load_config(path)
+
+
+def test_logging_section_must_be_a_table(tmp_path: Path) -> None:
+    path = write_config(tmp_path, "logging = 5\n\n" + SERVER_ONLY)
     with pytest.raises(ConfigError, match="must be a table"):
         load_config(path)

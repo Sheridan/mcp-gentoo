@@ -119,9 +119,9 @@ The optional sections — `[repositories]` (where added repositories land),
 file and in [docs/deployment.md](docs/deployment.md). A wrong-typed or
 invalid value in any of them fails startup naming the key.
 
-The log level is **not** a configuration key: it comes from the
-`MCP_GENTOO_LOG_LEVEL` environment variable, set through a systemd drop-in
-(`systemctl edit mcp-gentoo`) — see [docs/logging.md](docs/logging.md).
+The log level **is** a configuration key: `[logging] level` in that same file,
+one of `fatal` / `error` / `warning` / `info` / `debug` (default `info`) — see
+[docs/logging.md](docs/logging.md).
 
 ## Install and start the unit
 
@@ -183,8 +183,8 @@ proxy. The `[fetch]` section tunes volume and freshness, not reach.
 - [docs/deployment.md](docs/deployment.md) — the deployment artifacts and
   their semantics: configuration, credential, protected paths, read limits,
   fetch, egress, the unit, reverse proxies.
-- [docs/logging.md](docs/logging.md) — stderr-only logging and the level
-  drop-in.
+- [docs/logging.md](docs/logging.md) — the level from the `[logging]` config
+  key, the five tiers, and per-call tracing.
 - `README.md` — the tools catalog: what the server can do once it runs.
-- ADRs in `docs/adr/` — 0001 (system Portage), 0002 (stderr-only logging),
+- ADRs in `docs/adr/` — 0001 (system Portage), 0018 (service logging),
   0013 (the unit's missing sandbox, interim guards).

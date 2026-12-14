@@ -53,6 +53,8 @@ nav:
       - "0015 — the news write boundary": adr/0015-news-write-boundary.md
       - "0016 — the toolchain orchestration subprocess boundary": adr/0016-toolchain-orchestration-subprocess.md
       - "0017 — the make.conf write boundary": adr/0017-make-conf-write-boundary.md
+      - "0018 — service logging": adr/0018-service-logging.md
+      - "0019 — subprocess output is explicitly captured": adr/0019-subprocess-output-capture.md
 
 markdown_extensions:
   - toc:

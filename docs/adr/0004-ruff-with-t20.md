@@ -9,5 +9,7 @@ The exemption is deliberate and narrow; granting it broadly would gut the rule
 in the one place it matters.
 
 `T20` is necessary but not sufficient — it cannot see
-`logging.StreamHandler(sys.stdout)`. See ADR 0002 for the audit test that
-complements it.
+`logging.StreamHandler(sys.stdout)`. The stdout-handler audit test that once
+complemented it was removed with the stderr-only mandate; logging goes to a
+single stderr handler by convention, not by enforcement
+([ADR 0018](0018-service-logging.md)).

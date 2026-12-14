@@ -83,8 +83,15 @@ def _payload(result: Any) -> dict[str, Any]:
 
 
 def _scratch_atom(prefix: str = "a") -> str:
-    """A uuid-unique atom the loader grammar accepts; never a real package."""
-    return f"mcp-gentoo-test-{prefix}/pkg-{uuid.uuid4().hex[:8]}"
+    """A uuid-unique atom the loader grammar accepts; never a real package.
+
+    The ``x`` before the hex is load-bearing: a digit-initial suffix can
+    parse as a version, and a bare ``cat/pkg-<version>`` is not a valid
+    dependency atom — Portage then rejects it (``invalid_atom``). A
+    letter-initial suffix is always a plain package name (0 failures in
+    5000 samples; ~3.7% of raw hex suffixes fail).
+    """
+    return f"mcp-gentoo-test-{prefix}/pkg-x{uuid.uuid4().hex[:8]}"
 
 
 def _category(atom: str) -> str:

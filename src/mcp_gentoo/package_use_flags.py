@@ -24,6 +24,7 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
+from mcp_gentoo import session_journal
 from mcp_gentoo.portage_use_flags import (
     AppliedUseFlags,
     ConfigRecord,
@@ -33,6 +34,7 @@ from mcp_gentoo.portage_use_flags import (
     GlobalWriteResult,
     RejectedPackage,
     WriteResult,
+    WriteStatus,
     write_flags,
 )
 
@@ -90,7 +92,12 @@ def _shape_outcome(item: GlobalFlagOutcome) -> dict[str, Any]:
 
 
 def _write(
-    tool: str, operation: FlagOperation, flags: list[str], packages: list[str] | None
+    tool: str,
+    operation: FlagOperation,
+    flags: list[str],
+    packages: list[str] | None,
+    *,
+    session: str | None = None,
 ) -> dict[str, Any]:
     """Run one write through the adapter and shape its result into the payload.
 
@@ -99,6 +106,10 @@ def _write(
     refusal, so clients parse one shape for every outcome); the global
     payload carries ``file``, the per-flag ``outcomes``, and the resulting
     ``use_lines`` for the operator's audit.
+
+    When *session* carries the id the mutation gate admitted the call under
+    (add-session-history), a payload reporting ``WriteStatus.OK`` is
+    recorded in the session journal; every other outcome is not.
     """
     result = write_flags(operation, flags, packages)
     if isinstance(result, GlobalWriteResult):
@@ -116,23 +127,31 @@ def _write(
             len(payload["outcomes"]),
             len(payload["use_lines"]),
         )
-        return payload
-    assert isinstance(result, WriteResult)
-    payload = {
-        "status": str(result.status),
-        "reason": result.reason,
-        "applied": [_shape_applied(item) for item in result.applied],
-        "rejected": [_shape_rejected(item) for item in result.rejected],
-    }
-    logger.debug(
-        "%s %s+%s: %s, %s applied, %s rejected",
-        tool,
-        ",".join(packages or []),
-        ",".join(flags),
-        payload["status"],
-        len(payload["applied"]),
-        len(payload["rejected"]),
-    )
+    else:
+        assert isinstance(result, WriteResult)
+        payload = {
+            "status": str(result.status),
+            "reason": result.reason,
+            "applied": [_shape_applied(item) for item in result.applied],
+            "rejected": [_shape_rejected(item) for item in result.rejected],
+        }
+        logger.debug(
+            "%s %s+%s: %s, %s applied, %s rejected",
+            tool,
+            ",".join(packages or []),
+            ",".join(flags),
+            payload["status"],
+            len(payload["applied"]),
+            len(payload["rejected"]),
+        )
+    if session is not None:
+        session_journal.record_mutation(
+            tool,
+            {"flags": flags, "packages": packages},
+            payload,
+            session=session,
+            success_status=str(WriteStatus.OK),
+        )
     return payload
 
 
@@ -205,7 +224,8 @@ def handle_flag_on(flags: list[str], packages: list[str] | None = None) -> dict[
             ``empty_parameter``.
 
     Returns:
-        Per-package: a dict with ``status`` (``ok``, ``empty_parameter``,
+        Per-package: a dict with ``status`` (``ok``, ``no_active_session``,
+        ``empty_parameter``,
         ``invalid_flag``, ``use_expand_unsupported``,
         ``migration_blocked_by_wildcards``), ``reason`` (``null`` when
         ``ok``), ``applied`` (``{atom, added, replaced, already_present,
@@ -217,7 +237,10 @@ def handle_flag_on(flags: list[str], packages: list[str] | None = None) -> dict[
         ``use_lines`` (the resulting ``USE`` assignment lines, for the
         audit).
     """
-    return _write("flag_on", FlagOperation.ON, flags, packages)
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
+    return _write("flag_on", FlagOperation.ON, flags, packages, session=session)
 
 
 def handle_flag_off(flags: list[str], packages: list[str] | None = None) -> dict[str, Any]:
@@ -291,7 +314,8 @@ def handle_flag_off(flags: list[str], packages: list[str] | None = None) -> dict
             ``empty_parameter``.
 
     Returns:
-        Per-package: a dict with ``status`` (``ok``, ``empty_parameter``,
+        Per-package: a dict with ``status`` (``ok``, ``no_active_session``,
+        ``empty_parameter``,
         ``invalid_flag``, ``use_expand_unsupported``,
         ``migration_blocked_by_wildcards``), ``reason`` (``null`` when
         ``ok``), ``applied`` (``{atom, added, replaced, already_present,
@@ -303,7 +327,10 @@ def handle_flag_off(flags: list[str], packages: list[str] | None = None) -> dict
         ``use_lines`` (the resulting ``USE`` assignment lines, for the
         audit).
     """
-    return _write("flag_off", FlagOperation.OFF, flags, packages)
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
+    return _write("flag_off", FlagOperation.OFF, flags, packages, session=session)
 
 
 def handle_flag_rm(flags: list[str], packages: list[str] | None = None) -> dict[str, Any]:
@@ -378,7 +405,8 @@ def handle_flag_rm(flags: list[str], packages: list[str] | None = None) -> dict[
             ``empty_parameter``.
 
     Returns:
-        Per-package: a dict with ``status`` (``ok``, ``empty_parameter``,
+        Per-package: a dict with ``status`` (``ok``, ``no_active_session``,
+        ``empty_parameter``,
         ``invalid_flag``, ``use_expand_unsupported``,
         ``migration_blocked_by_wildcards``), ``reason`` (``null`` when
         ``ok``), ``applied`` (``{atom, added, replaced, already_present,
@@ -390,7 +418,10 @@ def handle_flag_rm(flags: list[str], packages: list[str] | None = None) -> dict[
         ``use_lines`` (the resulting ``USE`` assignment lines, for the
         audit).
     """
-    return _write("flag_rm", FlagOperation.RM, flags, packages)
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
+    return _write("flag_rm", FlagOperation.RM, flags, packages, session=session)
 
 
 _TOOL_HANDLERS: tuple[tuple[str, Callable[..., dict[str, Any]]], ...] = (

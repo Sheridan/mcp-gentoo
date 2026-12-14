@@ -17,7 +17,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from mcp_gentoo import portage_masks
+from mcp_gentoo import portage_masks, session_journal
 from mcp_gentoo.config_files import ConfigRecord, ConsolidatedRecord
 from mcp_gentoo.portage_masks import (
     AppliedPackage,
@@ -25,6 +25,7 @@ from mcp_gentoo.portage_masks import (
     RejectedPackage,
     RemovedRecord,
     WriteResult,
+    WriteStatus,
 )
 
 if TYPE_CHECKING:
@@ -156,7 +157,8 @@ def handle_mask_package(packages: list[str], reason: str) -> dict[str, Any]:
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,
-        ``empty_parameter``, or ``migration_blocked_by_wildcards``),
+        ``no_active_session``, ``empty_parameter``, or
+        ``migration_blocked_by_wildcards``),
         ``reason`` (``null`` when ``ok``; otherwise the instruction), and
         per-package ``applied`` (``atom``, ``added``, ``already_masked``,
         ``existing_reason``, ``removed_unmask``, ``consolidated_from`` —
@@ -166,6 +168,9 @@ def handle_mask_package(packages: list[str], reason: str) -> dict[str, Any]:
         or ``covered_by_wildcard`` — ``detail``, and ``covering``
         provenance).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     result: WriteResult = portage_masks.mask_package(packages, reason)
     payload = _shape_write(result, _shape_applied_mask)
     logger.debug(
@@ -174,6 +179,13 @@ def handle_mask_package(packages: list[str], reason: str) -> dict[str, Any]:
         payload["status"],
         len(payload["applied"]),
         len(payload["rejected"]),
+    )
+    session_journal.record_mutation(
+        "mask_package",
+        {"packages": packages, "reason": reason},
+        payload,
+        session=session,
+        success_status=str(WriteStatus.OK),
     )
     return payload
 
@@ -216,7 +228,8 @@ def handle_unmask_package(packages: list[str]) -> dict[str, Any]:
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,
-        ``empty_parameter``, or ``migration_blocked_by_wildcards``),
+        ``no_active_session``, ``empty_parameter``, or
+        ``migration_blocked_by_wildcards``),
         ``reason`` (``null`` when ``ok``; otherwise the instruction), and
         per-package ``applied`` (``atom``, ``added``, ``already_present``,
         ``removed_mask``, ``overridden_wildcards``, ``consolidated_from``
@@ -226,6 +239,9 @@ def handle_unmask_package(packages: list[str]) -> dict[str, Any]:
         or ``covered_by_wildcard`` — ``detail``, and ``covering``
         provenance).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     result: WriteResult = portage_masks.unmask_package(packages)
     payload = _shape_write(result, _shape_applied_unmask)
     logger.debug(
@@ -234,6 +250,13 @@ def handle_unmask_package(packages: list[str]) -> dict[str, Any]:
         payload["status"],
         len(payload["applied"]),
         len(payload["rejected"]),
+    )
+    session_journal.record_mutation(
+        "unmask_package",
+        {"packages": packages},
+        payload,
+        session=session,
+        success_status=str(WriteStatus.OK),
     )
     return payload
 

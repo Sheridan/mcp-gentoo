@@ -8,12 +8,15 @@ lives in ``tests/integration``.
 
 from __future__ import annotations
 
+import json
+import shutil
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import read_journal_entries
 
 from mcp_gentoo import (
     portage_repositories,
@@ -22,6 +25,7 @@ from mcp_gentoo import (
     repo_vcs,
     repos_conf,
     repositories,
+    session_journal,
     sync_state,
 )
 from mcp_gentoo.portage_repositories import RepositoryEntry
@@ -50,6 +54,11 @@ from mcp_gentoo.sync_state import (
     SyncPhase,
     SyncStatus,
 )
+
+# Every test in this module calls the gated mutation handlers: the shared
+# journal_session fixture opens the session the gate admits, and the
+# mutations land in the temporary journal (add-session-history).
+pytestmark = pytest.mark.usefixtures("journal_session")
 
 
 @pytest.fixture
@@ -726,3 +735,187 @@ def test_register_adds_every_tool_with_a_docstring() -> None:
     }
     for handler, _ in registered:
         assert handler.__doc__
+
+
+def test_add_repository_records_the_mutation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The successful add lands in the session journal (add-session-history)."""
+    _patch_add(monkeypatch, catalog=CatalogResult(CatalogStatus.OK, (GURU,), None))
+    result = handle_add_repository("guru")
+    assert result["status"] == "ok"
+    (entry,) = read_journal_entries().values()
+    assert entry["tool"] == "add_repository"
+    assert entry["parameters"] == {"name": "guru"}
+    assert entry["finished"] is True
+
+
+# --- journal finalization (add-session-history 6.1) ---------------------------------
+
+
+def _completed_status(journal: tuple[str, str] | None) -> SyncStatus:
+    """A finished-sync status carrying *journal* — the finalization input."""
+    return SyncStatus(
+        phase=SyncPhase.COMPLETED,
+        repositories=("gentoo",),
+        started_at=1.0,
+        finished_at=2.0,
+        results=(RepoSyncResult(repository="gentoo", returncode=0),),
+        pid=4242,
+        journal=journal,
+    )
+
+
+def test_attach_journal_survives_the_tracker_transitions(sync_env: None) -> None:
+    """The journal reference rides the status through spawn and finish."""
+    assert sync_state.try_begin(("gentoo",)) is None
+    sync_state.attach_journal("session-x", "42")
+    sync_state.record_spawned(4242)
+    sync_state.record_finish((RepoSyncResult(repository="gentoo", returncode=0),))
+    status = sync_state.status()
+    assert status.phase is SyncPhase.COMPLETED
+    assert status.pid == 4242
+    assert status.journal == ("session-x", "42")
+
+
+def test_a_new_sync_starts_without_a_journal(sync_env: None) -> None:
+    """``try_begin`` builds a fresh status — the previous sync's journal is gone."""
+    assert sync_state.try_begin(("gentoo",)) is None
+    sync_state.attach_journal("session-x", "42")
+    sync_state.record_finish((RepoSyncResult(repository="gentoo", returncode=0),))
+    assert sync_state.try_begin(("guru",)) is None
+    assert sync_state.status().journal is None
+
+
+def test_sync_repository_attaches_the_record_to_the_tracker(
+    journal_session: str, sync_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deferred record's id travels through the tracker to the poller."""
+    monkeypatch.setattr(repo_sync, "start_sync", lambda repos: None)
+    payload = handle_sync_repository(["gentoo"])
+    assert payload["status"] == "started"
+    status = sync_state.status()
+    assert status.journal is not None
+    session, record_id = status.journal
+    assert session == journal_session
+    assert read_journal_entries()[record_id]["finished"] is False
+
+
+def test_sync_status_finalizes_the_deferred_record_once(
+    journal_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first observation of a finished sync finalizes in place — exactly once.
+
+    The hook attempts finalization on every poll of a finished sync; the
+    journal's own ``finished`` flag is the dedup guard (design decision 7),
+    so the second poll changes nothing.
+    """
+    record_id = session_journal.record_call(
+        journal_session,
+        "sync_repository",
+        {"repositories": ["gentoo"]},
+        {"status": "started"},
+        finished=False,
+    )
+    monkeypatch.setattr(
+        sync_state, "status", lambda: _completed_status((journal_session, record_id))
+    )
+    calls: list[str] = []
+    original = session_journal.finalize_record
+
+    def spy(session: str, rid: str, result: Any) -> bool:
+        calls.append(rid)
+        return original(session, rid, result)
+
+    monkeypatch.setattr(session_journal, "finalize_record", spy)
+    payload = handle_sync_status()
+    assert payload["status"] == "success"
+    entry = read_journal_entries()[record_id]
+    assert entry["finished"] is True
+    assert entry["result"] == {
+        "status": "success",
+        "repositories": ["gentoo"],
+        "results": [{"repository": "gentoo", "returncode": 0, "ok": True}],
+    }
+    handle_sync_status()
+    assert calls == [record_id, record_id]
+    assert read_journal_entries()[record_id]["result"] == entry["result"]
+
+
+def test_a_running_sync_finalizes_nothing(
+    journal_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id = session_journal.record_call(
+        journal_session, "sync_repository", {}, {"status": "started"}, finished=False
+    )
+    running = SyncStatus(
+        phase=SyncPhase.RUNNING,
+        repositories=("gentoo",),
+        started_at=1.0,
+        finished_at=None,
+        results=(),
+        pid=4242,
+        journal=(journal_session, record_id),
+    )
+    monkeypatch.setattr(sync_state, "status", lambda: running)
+    payload = handle_sync_status()
+    assert payload["status"] == "running"
+    assert read_journal_entries()[record_id]["finished"] is False
+
+
+def test_a_failed_sync_finalizes_with_the_failure(
+    journal_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finished means concluded: a failed sync finalizes too, the result says failed."""
+    record_id = session_journal.record_call(
+        journal_session, "sync_repository", {}, {"status": "started"}, finished=False
+    )
+    failed = SyncStatus(
+        phase=SyncPhase.FAILED,
+        repositories=("gentoo",),
+        started_at=1.0,
+        finished_at=2.0,
+        results=(RepoSyncResult(repository="gentoo", returncode=1),),
+        pid=4242,
+        journal=(journal_session, record_id),
+    )
+    monkeypatch.setattr(sync_state, "status", lambda: failed)
+    payload = handle_sync_status()
+    assert payload["status"] == "failed"
+    entry = read_journal_entries()[record_id]
+    assert entry["finished"] is True
+    assert entry["result"]["status"] == "failed"
+    assert entry["result"]["results"] == [{"repository": "gentoo", "returncode": 1, "ok": False}]
+
+
+def test_a_closed_session_still_receives_finalization(
+    journal_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finalization targets a closed session's journal without reactivating it."""
+    record_id = session_journal.record_call(
+        journal_session, "sync_repository", {}, {"status": "started"}, finished=False
+    )
+    session_journal.close_session(journal_session)
+    monkeypatch.setattr(
+        sync_state, "status", lambda: _completed_status((journal_session, record_id))
+    )
+    payload = handle_sync_status()
+    assert payload["status"] == "success"
+    raw = (session_journal.journal_root() / journal_session / session_journal.CALLS_FILE).read_text(
+        encoding="utf-8"
+    )
+    assert json.loads(raw)[record_id]["finished"] is True
+    assert session_journal.current_session() is None
+
+
+def test_a_vanished_session_does_not_break_the_status_report(
+    journal_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The status tool stays callable: a vanished journal warns, never raises."""
+    record_id = session_journal.record_call(
+        journal_session, "sync_repository", {}, {"status": "started"}, finished=False
+    )
+    shutil.rmtree(session_journal.journal_root() / journal_session)
+    monkeypatch.setattr(
+        sync_state, "status", lambda: _completed_status((journal_session, record_id))
+    )
+    payload = handle_sync_status()
+    assert payload["status"] == "success"

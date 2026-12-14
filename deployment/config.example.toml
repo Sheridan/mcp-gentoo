@@ -123,6 +123,25 @@ token = "dev-placeholder-not-a-real-token"
 # max_files = 20000
 # download_timeout_seconds = 300
 
+# Optional. The data directory the daemon keeps its persistent state under.
+# `data` must be a non-empty absolute path — a relative one depends on the
+# daemon's working directory; a wrong type or a relative value fails startup
+# naming the key. The default is /var/lib/mcp-gentoo, and the daemon creates
+# the directory at startup. The session-history journal lives at
+# <data>/history: the durable audit trail of every host mutation — the calls
+# with their parameters and results, grouped into sessions, annotated with
+# the reasons for the changes (docs/session-history.md). The directory is
+# protected automatically: file-tool mutations under it refuse with
+# `protected_path`, reads stay open, and configuration cannot remove the
+# protection. `MCP_GENTOO_DATA_DIR` overrides the configured value — the
+# test-isolation seam, mirroring the sync PID file's override. Journal
+# records carry file content — an `edit_file` record carries the edit — so
+# the directory holds secrets-class data: keep it root-owned, like the
+# debug log it complements.
+#
+# [paths]
+# data = "/var/lib/mcp-gentoo"
+
 # Optional. Logging configuration. `level` is the most verbose tier the service
 # logs, one of five names (case-insensitive); a wrong type or a name outside
 # the five fails startup naming the key. The default is "info". Listed from

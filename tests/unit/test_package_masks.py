@@ -16,8 +16,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import read_journal_entries
 
 from mcp_gentoo import package_masks
+
+# Every test in this module calls the gated mutation handlers: the shared
+# journal_session fixture opens the session the gate admits, and the
+# mutations land in the temporary journal (add-session-history).
+pytestmark = pytest.mark.usefixtures("journal_session")
 
 
 def _accept_all(atom: str) -> bool:
@@ -280,3 +286,13 @@ class TestRegistration:
         assert [name for _, name in registered] == list(package_masks.TOOL_NAMES)
         for handler, _ in registered:
             assert handler.__doc__, "every handler must document itself for MCP clients"
+
+
+def test_mask_package_records_the_mutation_in_the_journal(portage_dir: Path) -> None:
+    """The successful write lands in the session journal (add-session-history)."""
+    payload = package_masks.handle_mask_package(["dev-libs/openssl"], "broken build")
+    assert payload["status"] == "ok"
+    (entry,) = read_journal_entries().values()
+    assert entry["tool"] == "mask_package"
+    assert entry["parameters"] == {"packages": ["dev-libs/openssl"], "reason": "broken build"}
+    assert entry["finished"] is True

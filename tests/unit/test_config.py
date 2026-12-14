@@ -16,6 +16,7 @@ import pytest
 
 from mcp_gentoo.config import (
     BUILTIN_PROTECTED_PATHS,
+    DEFAULT_DATA_DIR,
     DEFAULT_EXTRACTION_CONFIG,
     DEFAULT_EXTRACTION_DOWNLOAD_TIMEOUT_SECONDS,
     DEFAULT_EXTRACTION_MAX_FILES,
@@ -592,3 +593,65 @@ def test_logging_section_must_be_a_table(tmp_path: Path) -> None:
     path = write_config(tmp_path, "logging = 5\n\n" + SERVER_ONLY)
     with pytest.raises(ConfigError, match="must be a table"):
         load_config(path)
+
+
+# --- [paths] (add-session-history) ------------------------------------------------
+
+
+def test_paths_absent_section_yields_the_default(tmp_path: Path) -> None:
+    """No ``[paths]`` section yields the documented default data directory."""
+    path = write_config(tmp_path, SERVER_ONLY)
+    assert DEFAULT_DATA_DIR == "/var/lib/mcp-gentoo"
+    assert load_config(path).data_dir == DEFAULT_DATA_DIR
+
+
+def test_paths_empty_section_yields_the_default(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + "\n[paths]\n")
+    assert load_config(path).data_dir == DEFAULT_DATA_DIR
+
+
+def test_paths_data_override(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[paths]\ndata = "/srv/mcp-gentoo-state"\n')
+    assert load_config(path).data_dir == "/srv/mcp-gentoo-state"
+
+
+@pytest.mark.parametrize(
+    "value",
+    ['""', '"   "', '"relative/path"', '"var/lib/mcp-gentoo"', '"~/mcp-gentoo"'],
+)
+def test_paths_bad_value_rejected(tmp_path: Path, value: str) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + f"\n[paths]\ndata = {value}\n")
+    with pytest.raises(ConfigError, match=r"\[paths\]\.data"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("value", ["5", "true", "1.5", '["x"]', "{a = 1}"])
+def test_paths_non_string_rejected(tmp_path: Path, value: str) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + f"\n[paths]\ndata = {value}\n")
+    with pytest.raises(ConfigError, match=r"\[paths\]\.data"):
+        load_config(path)
+
+
+def test_paths_unknown_key_rejected(tmp_path: Path) -> None:
+    path = write_config(tmp_path, SERVER_ONLY + '\n[paths]\ndata-dir = "/x"\n')
+    with pytest.raises(ConfigError, match=r"unknown \[paths\] key"):
+        load_config(path)
+
+
+def test_paths_section_must_be_a_table(tmp_path: Path) -> None:
+    path = write_config(tmp_path, "paths = 5\n\n" + SERVER_ONLY)
+    with pytest.raises(ConfigError, match="must be a table"):
+        load_config(path)
+
+
+def test_fully_populated_file_includes_paths(tmp_path: Path) -> None:
+    """The new section composes with every other section in one file."""
+    path = write_config(
+        tmp_path,
+        SERVER_ONLY
+        + '\n[repositories]\nlocation = "/var/db/repos"\n'
+        + '\n[paths]\ndata = "/srv/state"\n',
+    )
+    config = load_config(path)
+    assert config.data_dir == "/srv/state"
+    assert config.repos_base == "/var/db/repos"

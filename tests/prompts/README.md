@@ -38,6 +38,9 @@ anything else the operator stands up.
 delete real host state (`/etc/portage/sets`, `/etc/portage/repos.conf`, the
 trees). Run those only against a throwaway machine — the QEMU VM is the
 sanctioned one, since its overlay is discarded with the run. The
+`session-history` group belongs to the same tier for a different reason: its
+scenarios write the journal itself — durable host state, by design —
+alongside sandbox mutations. The
 `filesystem-tools` group differs: its write scenarios stay inside the `/tmp`
 sandbox, so they are safe anywhere the sandbox is writable — but they still
 follow the write-tier hygiene (confirm-the-plan before the writes, cleanup

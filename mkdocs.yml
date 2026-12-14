@@ -30,6 +30,7 @@ nav:
   - URL fetch: url-fetch.md
   - Source extraction: package-source-extraction.md
   - Package documentation: package-documentation.md
+  - Session history: session-history.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
   - Logging: logging.md
@@ -57,6 +58,8 @@ nav:
       - "0018 — service logging": adr/0018-service-logging.md
       - "0019 — subprocess output is explicitly captured": adr/0019-subprocess-output-capture.md
       - "0020 — profile management boundaries": adr/0020-profile-management-boundaries.md
+      - "0021 — the session audit journal": adr/0021-session-audit-journal.md
+      - "0022 — the data directory and automatic protection": adr/0022-data-directory-and-automatic-protection.md
 
 markdown_extensions:
   - toc:

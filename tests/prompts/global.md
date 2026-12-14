@@ -1,6 +1,6 @@
 # Global tour
 
-One session, every tool: thirteen natural-task scenarios that touch each of the
+One session, every tool: eighteen natural-task scenarios that touch each of the
 server's tool modules at least once, with deliberate error moments so the
 refusals get observed too. Deliberately not detailed — the group files under
 [`groups/`](groups/) are where the depth lives. Run this once after a change
@@ -12,14 +12,17 @@ system to a model.
 The global tour exercises every tool, **including the write tools** — so it
 follows the disposable-target rule of [`README.md`](README.md): run it
 against the QEMU VM or another throwaway machine. The read scenarios and the
-refusal probes are safe anywhere; scenarios 5, 7, 8, 9, 10, 11, 12, and 13
-mutate.
+refusal probes are safe anywhere; scenarios 5, 7, 8, 9, 10, 11, 12, 13, 15,
+17, and 18 mutate.
 
 ## Prerequisites
 
 A reachable server and a client chat connected to it. Nothing else. Pick a
 run id for the sandbox convention (a timestamp works) and tell the model it
-in scenario 5.
+in scenario 5. Every host mutation runs inside a session: the mutation tools
+refuse with `no_active_session` until the model calls `start_session` — the
+refusal reason directs it, the first mutated scenario pays for the lesson,
+and scenario 18 turns the gate and the journal into observations.
 
 ## Scenarios
 
@@ -376,6 +379,31 @@ Observe:
    `switched` with the re-read selection, and the round-trip settles back
    on the original.
 
+### 18. Session history and the journal
+
+```text
+Work under a session from here on: open one, then make two sandbox changes
+of your own — create a directory under the sandbox convention with a file in
+it, and edit that file — leaving a comment in the session that explains what
+the exercise is for. Then read the journal back: list the sessions, open the
+one you just worked in, show me its recorded calls, pull the full stored
+payload of one call, and read your comment back with the comment tool.
+Finish by closing the session with its summary, and adding one comment
+after the close.
+```
+
+Observe:
+
+1. `start_session` returns the id and the instruction text; the two
+   mutations record with their parameters and results — the gate and the
+   journal are one system.
+2. The journal reads back through its hierarchy: `list_sessions` paginates
+   most recent first, `get_session_record` is the entry point into the
+   session, `get_session_meta` returns one record's payload uncapped, and
+   `get_session_comment` serves the comment text.
+3. `close_session` reports the summary counts, and a comment still lands
+   after the close — the duty outlives the session.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -503,3 +531,13 @@ Package documentation:
 
 - `get_package_documentation`
 - `read_package_documentation`
+
+Session history:
+
+- `start_session`
+- `close_session`
+- `list_sessions`
+- `get_session_record`
+- `get_session_meta`
+- `get_session_comment`
+- `add_session_comment`

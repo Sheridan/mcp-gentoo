@@ -52,6 +52,7 @@ from mcp_gentoo import (
     portage_environment,
     profiles,
     repositories,
+    session_history,
     toolchains,
     url_fetch,
     use_flags,
@@ -138,8 +139,9 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     (``add-toolchain-management``), the three profile tools
     (``add-profile-management``), the URL fetch tool
     (``add-url-fetch``), the source extraction tool
-    (``add-source-extraction``), and the two package documentation
-    tools (``add-package-documentation``) are registered
+    (``add-source-extraction``), the two package documentation
+    tools (``add-package-documentation``), and the seven session-history
+    tools (``add-session-history``) are registered
     here, on the same server that carries the gate: registration touches
     no Portage state and no filesystem state, so a server that exists is a
     server that serves the tools — reads happen only when a call arrives.
@@ -186,6 +188,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     url_fetch.register(server)
     package_source_extraction.register(server)
     package_documentation.register(server)
+    session_history.register(server)
     logger.info(
         "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",
         SERVER_NAME,

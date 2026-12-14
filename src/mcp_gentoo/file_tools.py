@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
 
-from mcp_gentoo import repos_conf, sync_state
+from mcp_gentoo import repos_conf, session_journal, sync_state
 from mcp_gentoo.config import DEFAULT_RANGE_SCAN_MAX_BYTES
 from mcp_gentoo.fs_inputs import (
     FsInputError,
@@ -1106,10 +1106,27 @@ def _log_mutation(
 
 
 def _finish(
-    operation: str, subject: str, response: dict[str, Any], *, resolved: str | None = None
+    operation: str,
+    subject: str,
+    response: dict[str, Any],
+    *,
+    resolved: str | None = None,
+    journal: tuple[str, dict[str, Any], str] | None = None,
 ) -> dict[str, Any]:
-    """Log the mutation's outcome and hand the response back."""
+    """Log the mutation's outcome and hand the response back.
+
+    When *journal* carries the session-gate context — the tool name, the
+    call parameters, and the session id the gate admitted the call under
+    (add-session-history) — a successful response is also recorded in the
+    session journal; refused and failed responses are never recorded, so
+    the journal answers "what changed", not "what was tried". A journal
+    write failure does not undo the mutation: the response reports the
+    audit gap (design decision 6).
+    """
     _log_mutation(operation, subject, str(response["status"]), resolved=resolved)
+    if journal is not None and response.get("status") == OK:
+        tool, parameters, session = journal
+        session_journal.record_success(tool, parameters, response, session=session)
     return response
 
 
@@ -1277,7 +1294,11 @@ async def handle_create_path(
     protected pattern, directly under ``/``, or under a pseudo-filesystem
     outside the kernel-tunable scope refuses with ``protected_path``.
 
-    Statuses: ``ok``; ``invalid_path``; ``invalid_owner``; ``invalid_mode``;
+    Host mutations run inside a session: with no active session the call
+    refuses ``no_active_session`` — ``start_session`` opens one
+    (query-conventions).
+
+    Statuses: ``ok``; ``no_active_session``; ``invalid_path``; ``invalid_owner``; ``invalid_mode``;
     ``protected_path``; ``target_exists``; ``not_found`` (a missing parent
     for a file); ``permission_denied``, ``read_only_fs``, ``io_error`` (OS
     errors through the errno table).
@@ -1297,6 +1318,9 @@ async def handle_create_path(
         and ``reason`` (``null`` on success).
     """
     shape: dict[str, Any] = {"path": None, "kind": kind, "mode": None, "notes": []}
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     try:
         target = validate_path(path)
     except FsInputError as exc:
@@ -1347,6 +1371,11 @@ async def handle_create_path(
             "mode": result["mode"],
             "notes": result["notes"],
         },
+        journal=(
+            "create_path",
+            {"path": path, "kind": kind, "owner": owner, "group": group, "mode": mode},
+            session,
+        ),
     )
 
 
@@ -1424,7 +1453,11 @@ async def handle_delete_path(path: str, recursive: bool = False) -> dict[str, An
     protection model already refuses deletes whose resolved form hits a
     protected pattern, so ``resolved`` covers the unprotected destinations.
 
-    Statuses: ``ok``; ``invalid_path``; ``not_found``;
+    Host mutations run inside a session: with no active session the call
+    refuses ``no_active_session`` — ``start_session`` opens one
+    (query-conventions).
+
+    Statuses: ``ok``; ``no_active_session``; ``invalid_path``; ``not_found``;
     ``not_empty_directory``; ``special_file``; ``protected_path``;
     ``permission_denied``, ``read_only_fs``, ``io_error`` (OS errors
     through the errno table).
@@ -1439,6 +1472,9 @@ async def handle_delete_path(path: str, recursive: bool = False) -> dict[str, An
         removed, in walk order), and ``reason`` (``null`` on success).
     """
     shape: dict[str, Any] = {"path": None, "resolved": None, "deleted": []}
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     try:
         target = validate_path(path)
     except FsInputError as exc:
@@ -1484,6 +1520,7 @@ async def handle_delete_path(path: str, recursive: bool = False) -> dict[str, An
         target,
         {"status": OK, "reason": None, "path": target, "resolved": resolved, "deleted": deleted},
         resolved=resolved,
+        journal=("delete_path", {"path": path, "recursive": recursive}, session),
     )
 
 
@@ -1602,7 +1639,11 @@ async def handle_rename_path(
     protected destination refuses (the move would create there); a directory
     rename walks its subtree and refuses when any descendant is protected.
 
-    Statuses: ``ok``; ``invalid_path``; ``not_found`` (the source);
+    Host mutations run inside a session: with no active session the call
+    refuses ``no_active_session`` — ``start_session`` opens one
+    (query-conventions).
+
+    Statuses: ``ok``; ``no_active_session``; ``invalid_path``; ``not_found`` (the source);
     ``target_exists``; ``special_file``; ``protected_path``;
     ``permission_denied``, ``read_only_fs``, ``io_error`` (OS errors
     through the errno table).
@@ -1624,6 +1665,9 @@ async def handle_rename_path(
         "atomic": None,
         "notes": [],
     }
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     try:
         validated_source = validate_path(source)
         validated_destination = validate_path(destination)
@@ -1673,6 +1717,11 @@ async def handle_rename_path(
             "atomic": result["atomic"],
             "notes": result["notes"],
         },
+        journal=(
+            "rename_path",
+            {"source": source, "destination": destination, "overwrite": overwrite},
+            session,
+        ),
     )
 
 
@@ -1692,7 +1741,11 @@ async def handle_copy_path(
     applies to the destination — a copy's source is a read, so a protected
     source with an open destination is allowed.
 
-    Statuses: ``ok``; ``invalid_path``; ``not_found`` (the source);
+    Host mutations run inside a session: with no active session the call
+    refuses ``no_active_session`` — ``start_session`` opens one
+    (query-conventions).
+
+    Statuses: ``ok``; ``no_active_session``; ``invalid_path``; ``not_found`` (the source);
     ``target_exists``; ``special_file``; ``protected_path`` (the
     destination); ``permission_denied``, ``read_only_fs``, ``io_error`` (OS
     errors through the errno table).
@@ -1708,6 +1761,9 @@ async def handle_copy_path(
         (``null`` on success).
     """
     shape: dict[str, Any] = {"source": None, "destination": None, "notes": []}
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     try:
         validated_source = validate_path(source)
         validated_destination = validate_path(destination)
@@ -1756,6 +1812,11 @@ async def handle_copy_path(
             "destination": validated_destination,
             "notes": result["notes"],
         },
+        journal=(
+            "copy_path",
+            {"source": source, "destination": destination, "overwrite": overwrite},
+            session,
+        ),
     )
 
 
@@ -1871,7 +1932,11 @@ async def handle_edit_file(
     entry itself: a symlink at the path becomes a regular file, and hard
     links are broken by the replace.
 
-    Statuses: ``ok``; ``invalid_path``; ``not_found``; ``is_binary``;
+    Host mutations run inside a session: with no active session the call
+    refuses ``no_active_session`` — ``start_session`` opens one
+    (query-conventions).
+
+    Statuses: ``ok``; ``no_active_session``; ``invalid_path``; ``not_found``; ``is_binary``;
     ``invalid_encoding``; ``file_too_large``; ``read_timeout``;
     ``no_match``; ``ambiguous_match``; ``special_file``; ``protected_path``;
     ``permission_denied``, ``read_only_fs``, ``io_error`` (OS errors through
@@ -1896,6 +1961,9 @@ async def handle_edit_file(
         "diff_lines_total": 0,
         "written": False,
     }
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     try:
         target = validate_path(path)
     except FsInputError as exc:
@@ -1944,6 +2012,11 @@ async def handle_edit_file(
             "diff_lines_total": result["diff_lines_total"],
             "written": result["written"],
         },
+        journal=(
+            "edit_file",
+            {"path": path, "content": content, "replacements": replacements},
+            session,
+        ),
     )
 
 
@@ -2028,7 +2101,11 @@ async def handle_chown_path(
     including the descendant rule: a recursive chown of a directory
     containing protected paths refuses whole, naming them.
 
-    Statuses: ``ok``; ``invalid_path``; ``invalid_owner``; ``not_found``;
+    Host mutations run inside a session: with no active session the call
+    refuses ``no_active_session`` — ``start_session`` opens one
+    (query-conventions).
+
+    Statuses: ``ok``; ``no_active_session``; ``invalid_path``; ``invalid_owner``; ``not_found``;
     ``special_file``; ``protected_path``; ``permission_denied``,
     ``read_only_fs``, ``io_error`` (OS errors through the errno table).
 
@@ -2044,6 +2121,9 @@ async def handle_chown_path(
         (``null`` on success).
     """
     shape: dict[str, Any] = {"path": None, "recursive": recursive, "notes": []}
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     try:
         target = validate_path(path)
     except FsInputError as exc:
@@ -2086,6 +2166,11 @@ async def handle_chown_path(
             "recursive": recursive,
             "notes": result["notes"],
         },
+        journal=(
+            "chown_path",
+            {"path": path, "owner": owner, "group": group, "recursive": recursive},
+            session,
+        ),
     )
 
 
@@ -2101,7 +2186,11 @@ async def handle_chmod_path(
     including the descendant rule: a recursive chmod of a directory
     containing protected paths refuses whole, naming them.
 
-    Statuses: ``ok``; ``invalid_path``; ``invalid_mode``; ``not_found``;
+    Host mutations run inside a session: with no active session the call
+    refuses ``no_active_session`` — ``start_session`` opens one
+    (query-conventions).
+
+    Statuses: ``ok``; ``no_active_session``; ``invalid_path``; ``invalid_mode``; ``not_found``;
     ``special_file``; ``protected_path``; ``permission_denied``,
     ``read_only_fs``, ``io_error`` (OS errors through the errno table).
 
@@ -2117,6 +2206,9 @@ async def handle_chmod_path(
         (``null`` on success).
     """
     shape: dict[str, Any] = {"path": None, "mode": None, "recursive": recursive, "notes": []}
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     try:
         target = validate_path(path)
     except FsInputError as exc:
@@ -2157,6 +2249,11 @@ async def handle_chmod_path(
             "recursive": recursive,
             "notes": result["notes"],
         },
+        journal=(
+            "chmod_path",
+            {"path": path, "mode": mode, "recursive": recursive},
+            session,
+        ),
     )
 
 

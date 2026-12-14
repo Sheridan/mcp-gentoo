@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from mcp_gentoo import portage_read, portage_repositories
+from mcp_gentoo import portage_read, portage_repositories, session_journal
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_read import CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT
 from mcp_gentoo.sync_guard import guard_during_sync
@@ -1133,7 +1133,8 @@ def handle_set_profile(profile: str, repository: str | None = None) -> dict[str,
 
     Returns:
         A JSON-compatible dict with ``status`` (``switched``,
-        ``invalid_target``, ``architecture_undetermined``,
+        ``no_active_session``, ``invalid_target``,
+        ``architecture_undetermined``,
         ``link_not_a_symlink``, ``protected_path``, ``unavailable`` (with
         ``suggested_package``), ``switch_failed``, ``confirmation_failed``,
         ``profile_not_found``, or ``repository_not_found``), ``reason``,
@@ -1141,7 +1142,18 @@ def handle_set_profile(profile: str, repository: str | None = None) -> dict[str,
         at the end of the call), ``warnings``, and ``suggested_package`` —
         every field present on every outcome.
     """
-    return _switch(profile, repository)
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
+    payload = _switch(profile, repository)
+    session_journal.record_mutation(
+        "set_profile",
+        {"profile": profile, "repository": repository},
+        payload,
+        session=session,
+        success_status=str(SetStatus.SWITCHED),
+    )
+    return payload
 
 
 # --- Registration --------------------------------------------------------------------------

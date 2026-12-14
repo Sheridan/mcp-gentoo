@@ -24,6 +24,7 @@ from mcp_gentoo import (
     package_source_extraction,
     path_protection,
     repos_conf,
+    session_journal,
     url_fetch,
     warmup,
 )
@@ -81,13 +82,24 @@ def main(argv: list[str] | None = None) -> int:
         # inherits it — the same way they read their other settings. The config
         # file stays the single source of truth; this only transports the value.
         os.environ[repos_conf.REPOS_BASE_ENV_VAR] = config.repos_base
+        # Bridge the data directory and create the session journal root
+        # (add-session-history): the MCP_GENTOO_DATA_DIR override wins over
+        # the configured value, and a root that cannot be created fails
+        # startup loudly rather than serving mutations whose audit trail is
+        # broken. Runs before the protection install, which protects the
+        # resolved data directory.
+        session_journal.configure(config.data_dir)
         # Install the filesystem protection model: the configured union of the
         # built-in minimum and the [protected_paths] patterns, plus the path
-        # of the own-config rule. The module serves the built-in minimum until
-        # this runs, so a caller that never builds a server stays safe.
+        # of the own-config rule and the data directory — the journal's home,
+        # resolved with the MCP_GENTOO_DATA_DIR override applied, so the
+        # automatic protection follows the effective value. The module serves
+        # the built-in minimum until this runs, so a caller that never builds
+        # a server stays safe.
         path_protection.configure(
             config.protected_patterns,
             own_config_path=str(args.config),
+            data_dir=str(session_journal.resolve_data_dir()),
         )
         # Bridge the loader's read limits into the file tools: the range-mode
         # scan cap, validated at load time. The tools serve the config default

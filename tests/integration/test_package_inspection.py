@@ -204,6 +204,13 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "extract_package_source",
         "get_package_documentation",
         "read_package_documentation",
+        "start_session",
+        "close_session",
+        "list_sessions",
+        "get_session_record",
+        "get_session_meta",
+        "get_session_comment",
+        "add_session_comment",
     }
     schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"

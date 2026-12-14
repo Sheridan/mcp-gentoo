@@ -105,6 +105,31 @@ project one. An administrator who needs that boundary enforces it where the
 daemon sits: firewall egress rules, a network namespace, or a proxy that
 filters. The `[fetch]` section tunes volume and freshness, not reach.
 
+### Data directory
+
+**`[paths] data` names the daemon's persistent-state root** — default
+`/var/lib/mcp-gentoo`. The session-history journal lives at
+`<data>/history`: the durable audit trail of every host mutation, grouped
+into sessions and annotated with the reasons for the changes
+([Session history](session-history.md), ADR 0022). The daemon creates the
+directory at startup, root-only (`0700`), and the directory joins the
+protection model automatically: file-tool mutations under it refuse
+`protected_path`, reads stay open, and configuration cannot remove the
+protection — the journal cannot be rewritten through the tools that record
+into it.
+
+**The journal carries secrets-class data.** Records store tool parameters
+and results as returned — an `edit_file` record carries the file content
+the tool edited. The exposure class matches the debug log tier (see
+[Logging](logging.md)): local, admin-owned, protected from the file tools,
+and readable by anything that can read the filesystem as root. Keep the
+directory root-owned, and treat it like the rest of the host's sensitive
+state.
+
+`MCP_GENTOO_DATA_DIR` overrides the configured value — the test-isolation
+seam the suites use, mirroring the sync PID file's override. Pointing it
+at a scratch directory changes nothing about production behavior.
+
 ## Systemd service
 
 The unit ships at `deployment/gentoo/files/mcp-gentoo.service`. It runs as

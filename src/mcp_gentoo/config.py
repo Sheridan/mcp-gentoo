@@ -21,10 +21,14 @@ bounds of the ``extract_package_source`` tool: ``root``, the absolute scratch
 root extractions land under, plus ``max_total_bytes``, ``max_files``, and
 ``download_timeout_seconds`` — plus the optional ``[logging]`` — ``level``, one
 of the five canonical names (``fatal``, ``error``, ``warning``, ``info``,
-``debug``), defaulting to ``info``. Nothing else is supported: transport security
-is deliberately not configurable (design decision 3 in the ``mcp-server-base``
-change), and unknown sections and keys are rejected so a typo cannot silently
-disable a setting.
+``debug``), defaulting to ``info`` — plus the optional ``[paths]``
+(``add-session-history``) — ``data``, the absolute root the daemon keeps its
+persistent state under (the session-history journal lives at ``<data>/history``),
+defaulting to ``/var/lib/mcp-gentoo`` and overridable through the
+``MCP_GENTOO_DATA_DIR`` environment variable. Nothing else is supported:
+transport security is deliberately not configurable (design decision 3 in the
+``mcp-server-base`` change), and unknown sections and keys are rejected so a
+typo cannot silently disable a setting.
 
 Startup fails loudly when the file or its credential is missing or empty.
 There is no default credential and no environment-variable channel.
@@ -71,6 +75,8 @@ _SUPPORTED_EXTRACTION_KEYS = frozenset(
 )
 _LOGGING_SECTION = "logging"
 _SUPPORTED_LOGGING_KEYS = frozenset({"level"})
+_PATHS_SECTION = "paths"
+_SUPPORTED_PATHS_KEYS = frozenset({"data"})
 _SUPPORTED_SECTIONS = (
     _SUPPORTED_SECTION,
     _REPOS_SECTION,
@@ -79,6 +85,7 @@ _SUPPORTED_SECTIONS = (
     _FETCH_SECTION,
     _EXTRACTION_SECTION,
     _LOGGING_SECTION,
+    _PATHS_SECTION,
 )
 _MIN_PORT = 1
 _MAX_PORT = 65535
@@ -147,6 +154,15 @@ DEFAULT_EXTRACTION_MAX_FILES = 20000
 
 DEFAULT_EXTRACTION_DOWNLOAD_TIMEOUT_SECONDS = 300
 """The per-version ``emerge --fetchonly`` timeout default: 300 s."""
+
+DEFAULT_DATA_DIR = "/var/lib/mcp-gentoo"
+"""The data directory the daemon keeps its persistent state under.
+
+The session-history journal lives at ``<data>/history``
+(add-session-history); the directory is created at startup when absent.
+``MCP_GENTOO_DATA_DIR`` overrides the configured value — the test-isolation
+seam that mirrors ``MCP_GENTOO_SYNC_PID_FILE``.
+"""
 
 BUILTIN_PROTECTED_PATHS: tuple[str, ...] = (
     "/boot",
@@ -242,7 +258,11 @@ class ServerConfig:
     ``extraction`` carries the ``extract_package_source`` bounds — the
     ``[extraction]`` table or :data:`DEFAULT_EXTRACTION_CONFIG`. ``log_level``
     is the ``[logging]`` level name (one of the five canonical names, lower-
-    cased), defaulting to :data:`DEFAULT_LOG_LEVEL`.
+    cased), defaulting to :data:`DEFAULT_LOG_LEVEL`. ``data_dir`` is the
+    ``[paths]`` root the daemon keeps its persistent state under — the
+    ``[paths]`` value or :data:`DEFAULT_DATA_DIR`; the entry point resolves it
+    (with the ``MCP_GENTOO_DATA_DIR`` override) and bridges it into the
+    session journal at startup.
     """
 
     host: str
@@ -254,6 +274,7 @@ class ServerConfig:
     fetch: FetchConfig = DEFAULT_FETCH_CONFIG
     extraction: ExtractionConfig = DEFAULT_EXTRACTION_CONFIG
     log_level: str = DEFAULT_LOG_LEVEL
+    data_dir: str = DEFAULT_DATA_DIR
 
 
 def load_config(path: Path) -> ServerConfig:
@@ -297,6 +318,7 @@ def load_config(path: Path) -> ServerConfig:
     fetch = _validate_fetch(path, data.get(_FETCH_SECTION))
     extraction = _validate_extraction(path, data.get(_EXTRACTION_SECTION))
     log_level = _validate_logging(path, data.get(_LOGGING_SECTION))
+    data_dir = _validate_paths(path, data.get(_PATHS_SECTION))
     return ServerConfig(
         host=host,
         port=port,
@@ -307,6 +329,7 @@ def load_config(path: Path) -> ServerConfig:
         fetch=fetch,
         extraction=extraction,
         log_level=log_level,
+        data_dir=data_dir,
     )
 
 
@@ -320,7 +343,7 @@ def _extract_section(path: Path, data: Any) -> dict[str, Any]:
             f"configuration file {path} has unknown section(s): {', '.join(unknown_sections)}; "
             f"the supported sections are [{_SUPPORTED_SECTION}], [{_REPOS_SECTION}], "
             f"[{_PROTECTED_PATHS_SECTION}], [{_READ_LIMITS_SECTION}], [{_FETCH_SECTION}], "
-            f"[{_EXTRACTION_SECTION}] and [{_LOGGING_SECTION}]"
+            f"[{_EXTRACTION_SECTION}], [{_LOGGING_SECTION}] and [{_PATHS_SECTION}]"
         )
     section = data.get(_SUPPORTED_SECTION)
     if section is None:
@@ -650,3 +673,38 @@ def _validate_logging(path: Path, section: Any) -> str:
             f"log level; expected one of: {expected}"
         )
     return value.lower()
+
+
+def _validate_paths(path: Path, section: Any) -> str:
+    """Validate the optional ``[paths]`` table and return the data directory.
+
+    An absent section yields :data:`DEFAULT_DATA_DIR`. A present section may
+    carry only ``data`` — a non-empty absolute path — and an unknown key, a
+    wrong type, or a relative value is a startup failure, in the loader's
+    strict style: a mistyped path must never silently move the daemon's
+    persistent state. The ``MCP_GENTOO_DATA_DIR`` environment variable is the
+    override seam resolved at startup, not here — the file stays the single
+    source of truth for the deployed value.
+    """
+    if section is None:
+        return DEFAULT_DATA_DIR
+    if not isinstance(section, dict):
+        raise ConfigError(f"configuration file {path}: [{_PATHS_SECTION}] must be a table")
+    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_PATHS_KEYS)
+    if unknown_keys:
+        raise ConfigError(
+            f"configuration file {path} has unknown [{_PATHS_SECTION}] key(s): "
+            f"{', '.join(unknown_keys)}; the supported keys are {sorted(_SUPPORTED_PATHS_KEYS)}"
+        )
+    value: Any = section.get("data", DEFAULT_DATA_DIR)
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(
+            f"configuration file {path}: [{_PATHS_SECTION}].data must be a non-empty string"
+        )
+    if not value.startswith("/"):
+        raise ConfigError(
+            f"configuration file {path}: [{_PATHS_SECTION}].data {value!r} must be an "
+            "absolute path — the data directory holds persistent state, and a relative one "
+            "depends on the daemon's working directory"
+        )
+    return value

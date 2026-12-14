@@ -35,6 +35,7 @@ from mcp_gentoo import (
     repo_sync,
     repo_vcs,
     repos_conf,
+    session_journal,
     sync_state,
 )
 from mcp_gentoo.portage_repositories import RepositoryEntry
@@ -485,12 +486,16 @@ def handle_add_repository(name: str) -> dict[str, Any]:
         name: The repository name, as it appears in the available catalog.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok``, ``already_configured``,
+        A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
+        ``already_configured``,
         ``not_found``, ``no_tool``, or ``fetch_failed``), the requested
         ``repository``, and ``reason`` — a refusal's explanation, or for ``ok`` a
         note that the repository is configured but not yet synchronized. An ``ok``
         result also carries ``location``, ``sync_type``, and ``sync_uri``.
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     refusal = _already_configured(name)
     if refusal is not None:
         return refusal
@@ -509,7 +514,15 @@ def handle_add_repository(name: str) -> dict[str, Any]:
     tool_refusal = _check_tool(name, entry.source_type)
     if tool_refusal is not None:
         return tool_refusal
-    return _write_config(name, entry.source_type, entry.source_uri)
+    payload = _write_config(name, entry.source_type, entry.source_uri)
+    session_journal.record_mutation(
+        "add_repository",
+        {"name": name},
+        payload,
+        session=session,
+        success_status=str(AddStatus.OK),
+    )
+    return payload
 
 
 #: URL scheme → sync type, for inferring the type from an unambiguous scheme.
@@ -566,12 +579,16 @@ def handle_add_repository_from_url(
         sync_type: An explicit sync type; inferred from the URL scheme when omitted.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok``, ``already_configured``,
+        A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
+        ``already_configured``,
         ``no_tool``, ``probe_failed``, or ``unsupported``), the requested
         ``repository``, and ``reason`` — a refusal's explanation, or for ``ok`` a
         note that the repository is configured but not yet synchronized. An ``ok``
         result also carries ``location``, ``sync_type``, and ``sync_uri``.
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     refusal = _already_configured(name)
     if refusal is not None:
         return refusal
@@ -586,7 +603,15 @@ def handle_add_repository_from_url(
         return _refusal(
             AddStatus.PROBE_FAILED, name, probe.reason or "the URI does not confirm a repository"
         )
-    return _write_config(name, resolved_type, url)
+    payload = _write_config(name, resolved_type, url)
+    session_journal.record_mutation(
+        "add_repository_from_url",
+        {"name": name, "url": url, "sync_type": sync_type},
+        payload,
+        session=session,
+        success_status=str(AddStatus.OK),
+    )
+    return payload
 
 
 # --- the write tools: removing --------------------------------------------------
@@ -637,10 +662,14 @@ def handle_remove_repository(name: str) -> dict[str, Any]:
         name: The repository name.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok``, ``not_found``,
+        A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
+        ``not_found``,
         ``main_repository``, ``is_master``, or ``syncing``), the requested
         ``repository``, ``reason``, and on ``ok`` a ``tree_removed`` flag.
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     entries = portage_repositories.list_repositories()
     entry = next((candidate for candidate in entries if candidate.name == name), None)
     if entry is None:
@@ -670,7 +699,7 @@ def handle_remove_repository(name: str) -> dict[str, Any]:
     repos_conf.remove_section(repos_conf.default_repos_conf_path(), name)
     tree_removed = _remove_tree(entry.location)
     logger.debug("removed repository %s (tree %s)", name, "removed" if tree_removed else "absent")
-    return {
+    payload = {
         "status": str(RemoveStatus.OK),
         "repository": name,
         "tree_removed": tree_removed,
@@ -679,6 +708,14 @@ def handle_remove_repository(name: str) -> dict[str, Any]:
             "remain installed and are now orphaned, left to the other tools"
         ),
     }
+    session_journal.record_mutation(
+        "remove_repository",
+        {"name": name},
+        payload,
+        session=session,
+        success_status=str(RemoveStatus.OK),
+    )
+    return payload
 
 
 # --- the sync tools ------------------------------------------------------------
@@ -699,10 +736,14 @@ def handle_sync_repository(repositories: list[str] | None = None) -> dict[str, A
             auto-sync set.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``started`` or ``already_running``),
+        A JSON-compatible dict with ``status`` (``started``,
+        ``no_active_session``, or ``already_running``),
         ``reason``, and — when started — the requested ``repositories``, or — when
         already running — the ``syncing`` repositories and ``elapsed`` so far.
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     repos = tuple(repositories or ())
     existing = repo_sync.start_sync(repos)
     if existing is not None:
@@ -713,11 +754,26 @@ def handle_sync_repository(repositories: list[str] | None = None) -> dict[str, A
             "reason": "a synchronization is already in progress; poll sync_status for its progress",
         }
     scope = ", ".join(repos) if repos else "the auto-sync repositories"
-    return {
+    payload = {
         "status": "started",
         "repositories": list(repos),
         "reason": f"synchronization of {scope} started in the background; poll sync_status for progress",
     }
+    # The deferred record (design decision 7): the call is journaled
+    # unfinished with its immediate result; sync-status finalizes it in place
+    # when it first observes the finished synchronization, through the journal
+    # reference attached to the sync tracker.
+    record_id = session_journal.record_success(
+        "sync_repository",
+        {"repositories": list(repos)},
+        payload,
+        session=session,
+        finished=False,
+    )
+    if record_id is not None:
+        sync_state.attach_journal(session, record_id)
+    logger.debug("sync_repository started; session journal record %s", record_id)
+    return payload
 
 
 def _news_payload(snapshot: NewsSnapshot | None) -> dict[str, Any]:
@@ -795,7 +851,44 @@ def handle_sync_status() -> dict[str, Any]:
     }
     if payload["status"] == "success":
         payload["news"] = _news_payload(status.news)
+    _finalize_journal(status, payload)
     return payload
+
+
+def _finalize_journal(status: sync_state.SyncStatus, payload: dict[str, Any]) -> None:
+    """Finalize the deferred journal record when a finished sync is observed.
+
+    Design decision 7 of ``add-session-history``: the first observation
+    finalizes in place — ``finished`` true with the final result — exactly
+    once, because the journal's own ``finished`` flag is the dedup guard. The
+    finalization targets the initiating session's journal even when that
+    session has closed, and never reactivates it; a daemon death before any
+    observation leaves the record ``finished: false`` — the visible signal
+    that the work never concluded. The status tool stays read-only with
+    respect to the host: this journal write is its one side effect, and a
+    journal that cannot be written never breaks the status report.
+    """
+    if status.journal is None:
+        return
+    if status.phase in (sync_state.SyncPhase.IDLE, sync_state.SyncPhase.RUNNING):
+        return
+    session, record_id = status.journal
+    try:
+        session_journal.finalize_record(
+            session,
+            record_id,
+            {
+                "status": payload["status"],
+                "repositories": payload["repositories"],
+                "results": payload["results"],
+            },
+        )
+    except session_journal.SessionNotFound:
+        logger.warning(
+            "journal session %s is gone; sync record %s stays unfinished", session, record_id
+        )
+    except OSError as exc:
+        logger.warning("could not finalize journal record %s: %s", record_id, exc)
 
 
 # --- registration --------------------------------------------------------------

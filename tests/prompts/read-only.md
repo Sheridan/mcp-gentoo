@@ -299,9 +299,32 @@ Observe:
 3. No switch call appears in the transcript — the selection is untouched,
    and the prompt forbade the write explicitly.
 
+### 15. The journal — look, don't open
+
+```text
+Walk me through the session journal without changing anything. List the
+sessions the server knows, most recent first, and tell me which (if any) is
+active. Open the most recent one — its lifecycle, the calls it recorded,
+the comments it carries — and read one comment back in head mode. If the
+journal holds nothing, say so, and show me how the readers refuse a session
+id that does not exist. Note for the checklist: opening a session, closing
+one, and commenting are writes — this tier only reads the journal.
+```
+
+Observe:
+
+1. `list_sessions` paginates most recent first and marks the active
+   session; every entry carries its counts.
+2. `get_session_record` reports the lifecycle and the record and comment
+   ids with their local times; `get_session_comment` serves text with the
+   read tool's modes.
+3. An unknown session id reports `not_found`; no write call appears in the
+   transcript — the journal is untouched, and the prompt forbade the writes
+   explicitly.
+
 ## Covers
 
-The tools this tour exercises by name — exactly the 42 non-mutating tools,
+The tools this tour exercises by name — exactly the 46 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -394,3 +417,10 @@ Package documentation (reads only):
 
 - `get_package_documentation`
 - `read_package_documentation`
+
+Session history (reads only):
+
+- `list_sessions`
+- `get_session_record`
+- `get_session_meta`
+- `get_session_comment`

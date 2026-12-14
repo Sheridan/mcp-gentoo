@@ -16,6 +16,10 @@ anywhere.
 
 ## Prerequisites
 
+Every host mutation runs inside a session (ADR 0021): a write call refused
+with `no_active_session` means the model calls `start_session` first and
+repeats the call — the refusal reason directs it.
+
 A reachable server and a client chat connected to it. Pick a run id for the
 sandbox convention (a timestamp works) before the write scenario.
 

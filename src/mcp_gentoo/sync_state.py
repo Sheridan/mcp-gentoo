@@ -150,6 +150,12 @@ class SyncStatus:
         news: The post-sync unread-news snapshot once recorded, ``None``
             until :func:`record_news` attaches it (or for a sync that never
             succeeded).
+        journal: The ``(session, record_id)`` of the deferred session-journal
+            record of the ``sync_repository`` call that started this sync, or
+            ``None`` when the call ran without a session or its record could
+            not be written. :func:`attach_journal` sets it; ``sync_status``
+            finalizes the record from it when it first observes a finished
+            synchronization (design decision 7 of ``add-session-history``).
     """
 
     phase: SyncPhase
@@ -159,6 +165,7 @@ class SyncStatus:
     results: tuple[RepoSyncResult, ...]
     pid: int | None
     news: NewsSnapshot | None = None
+    journal: tuple[str, str] | None = None
 
     @property
     def elapsed(self) -> float | None:
@@ -349,3 +356,20 @@ def record_news(snapshot: NewsSnapshot) -> None:
             return
         _status = replace(_status, news=snapshot)
     logger.debug("recorded news snapshot: %s", snapshot.status)
+
+
+def attach_journal(session: str, record_id: str) -> None:
+    """Attach the deferred session-journal record to the tracked sync.
+
+    The ``sync_repository`` handler records the call once the sync is
+    claimed — the record id exists only then — and hands it here, so
+    ``sync_status`` can finalize the record in place when it first observes
+    the finished synchronization (design decision 7 of ``add-session-history``).
+    The attach lands on the tracked status whatever its phase: a sync that
+    finished in the meantime still receives its journal, which is the point —
+    the next status poll finalizes it.
+    """
+    global _status
+    with _lock:
+        _status = replace(_status, journal=(session, record_id))
+    logger.debug("attached journal record %s to the tracked sync", record_id)

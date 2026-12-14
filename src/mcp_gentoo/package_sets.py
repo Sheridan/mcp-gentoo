@@ -33,8 +33,14 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
-from mcp_gentoo import portage_sets
-from mcp_gentoo.portage_sets import DEFAULT_LIMIT, SetEntry, SetMembershipResult, SetMutationResult
+from mcp_gentoo import portage_sets, session_journal
+from mcp_gentoo.portage_sets import (
+    DEFAULT_LIMIT,
+    SetEntry,
+    SetMembershipResult,
+    SetMutationResult,
+    SetStatus,
+)
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -163,13 +169,19 @@ def handle_create_set(name: str) -> dict[str, Any]:
             ``.metadata``.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok``, ``invalid_set_name``,
-        or ``set_exists``) and ``reason`` (``null`` when ``ok``; otherwise
-        the rule the name broke or the collision).
+        A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
+        ``invalid_set_name``, or ``set_exists``) and ``reason`` (``null``
+        when ``ok``; otherwise the rule the name broke or the collision).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     result: SetMutationResult = portage_sets.create_set(name)
     payload = _shape_mutation(result, per_atom=False)
     logger.debug("create_set %s: %s", name, payload["status"])
+    session_journal.record_mutation(
+        "create_set", {"name": name}, payload, session=session, success_status=str(SetStatus.OK)
+    )
     return payload
 
 
@@ -184,13 +196,19 @@ def handle_delete_set(name: str) -> dict[str, Any]:
         name: The set name.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok``, ``system_set``, or
-        ``set_not_found``) and ``reason`` (``null`` when ``ok``; otherwise
-        why the set was not deleted).
+        A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
+        ``system_set``, or ``set_not_found``) and ``reason`` (``null`` when
+        ``ok``; otherwise why the set was not deleted).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     result: SetMutationResult = portage_sets.delete_set(name)
     payload = _shape_mutation(result, per_atom=False)
     logger.debug("delete_set %s: %s", name, payload["status"])
+    session_journal.record_mutation(
+        "delete_set", {"name": name}, payload, session=session, success_status=str(SetStatus.OK)
+    )
     return payload
 
 
@@ -207,11 +225,14 @@ def handle_add_to_set(name: str, atoms: list[str]) -> dict[str, Any]:
             query-conventions atom grammar.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok``, ``system_set``, or
-        ``set_not_found``), ``reason`` (``null`` when ``ok``), ``applied``
-        (the atoms added), and ``rejected`` (``{"atom", "reason"}`` entries —
-        ``invalid_atom`` or ``already_in_set``).
+        A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
+        ``system_set``, or ``set_not_found``), ``reason`` (``null`` when
+        ``ok``), ``applied`` (the atoms added), and ``rejected`` (``{"atom",
+        "reason"}`` entries — ``invalid_atom`` or ``already_in_set``).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     result: SetMutationResult = portage_sets.add_to_set(name, atoms)
     payload = _shape_mutation(result, per_atom=True)
     logger.debug(
@@ -220,6 +241,13 @@ def handle_add_to_set(name: str, atoms: list[str]) -> dict[str, Any]:
         payload["status"],
         len(payload.get("applied", [])),
         len(payload.get("rejected", [])),
+    )
+    session_journal.record_mutation(
+        "add_to_set",
+        {"name": name, "atoms": atoms},
+        payload,
+        session=session,
+        success_status=str(SetStatus.OK),
     )
     return payload
 
@@ -238,11 +266,14 @@ def handle_remove_from_set(name: str, atoms: list[str]) -> dict[str, Any]:
             query-conventions atom grammar.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok``, ``system_set``, or
-        ``set_not_found``), ``reason`` (``null`` when ``ok``), ``applied``
-        (the atoms removed), and ``rejected`` (``{"atom", "reason"}`` entries
-        — ``invalid_atom`` or ``not_in_set``).
+        A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
+        ``system_set``, or ``set_not_found``), ``reason`` (``null`` when
+        ``ok``), ``applied`` (the atoms removed), and ``rejected`` (``{"atom",
+        "reason"}`` entries — ``invalid_atom`` or ``not_in_set``).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     result: SetMutationResult = portage_sets.remove_from_set(name, atoms)
     payload = _shape_mutation(result, per_atom=True)
     logger.debug(
@@ -251,6 +282,13 @@ def handle_remove_from_set(name: str, atoms: list[str]) -> dict[str, Any]:
         payload["status"],
         len(payload.get("applied", [])),
         len(payload.get("rejected", [])),
+    )
+    session_journal.record_mutation(
+        "remove_from_set",
+        {"name": name, "atoms": atoms},
+        payload,
+        session=session,
+        success_status=str(SetStatus.OK),
     )
     return payload
 

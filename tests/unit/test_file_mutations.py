@@ -28,6 +28,11 @@ import pytest
 
 from mcp_gentoo import file_search, file_tools, path_protection, repos_conf, sync_state
 
+# Every test in this module calls the gated mutation handlers: the shared
+# journal_session fixture opens the session the gate admits, and the
+# mutations land in the temporary journal (add-session-history).
+pytestmark = pytest.mark.usefixtures("journal_session")
+
 
 @pytest.fixture(autouse=True)
 def restore_protection() -> None:

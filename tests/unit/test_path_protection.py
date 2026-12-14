@@ -33,10 +33,13 @@ def restore_module_state() -> None:
     """Snapshot the module state so each test starts from the built-in minimum."""
     original_patterns = effective_patterns()
     original_own = path_protection.own_config_path()
+    original_data = path_protection.data_dir()
     try:
         yield
     finally:
-        path_protection.configure(original_patterns, own_config_path=original_own)
+        path_protection.configure(
+            original_patterns, own_config_path=original_own, data_dir=original_data
+        )
 
 
 def protect(*patterns: str) -> None:
@@ -341,3 +344,100 @@ def test_check_mutation_mutations_under_pseudo_filesystem_refuse_outside_scope(
 def test_check_mutation_rejects_unknown_operation() -> None:
     with pytest.raises(ValueError, match="unknown mutation operation"):
         check_mutation(MutationRequest(operation="launch-missiles", target="/etc/hosts"))
+
+
+# --- 5.1: the data-directory rule (add-session-history) --------------------------
+
+
+def test_data_directory_rule_covers_the_directory_and_its_subtree(tmp_path: Path) -> None:
+    data = tmp_path / "mcp-data"
+    path_protection.configure(path_protection.builtin_patterns(), data_dir=str(data))
+    assert path_protection.data_dir() == str(data)
+    for target in (
+        str(data),
+        str(data / "history"),
+        str(data / "history" / "2026.12.14_14.30.05.000" / "tools_called.json"),
+    ):
+        violation = path_protection.data_dir_violation(target)
+        assert violation is not None, target
+        assert violation.rule == "data_directory"
+
+
+def test_data_directory_rule_respects_anchoring(tmp_path: Path) -> None:
+    data = tmp_path / "mcp-data"
+    path_protection.configure(path_protection.builtin_patterns(), data_dir=str(data))
+    sibling = str(tmp_path / "mcp-data-evil")
+    assert path_protection.data_dir_violation(sibling) is None
+    assert path_protection.data_dir_violation(sibling + "/x") is None
+
+
+def test_the_rule_survives_every_configuration(tmp_path: Path) -> None:
+    """Configuration adds protections; it never removes the data-directory rule."""
+    data = tmp_path / "mcp-data"
+    extra = re.compile(escaped(str(tmp_path / "extra")))
+    path_protection.configure(path_protection.builtin_patterns() + (extra,), data_dir=str(data))
+    assert path_protection.data_dir_violation(str(data / "x")) is not None
+
+
+def test_repointing_the_data_directory_moves_the_rule(tmp_path: Path) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    path_protection.configure(path_protection.builtin_patterns(), data_dir=str(first))
+    assert path_protection.data_dir_violation(str(first / "x")) is not None
+    assert path_protection.data_dir_violation(str(second / "x")) is None
+    path_protection.configure(path_protection.builtin_patterns(), data_dir=str(second))
+    assert path_protection.data_dir_violation(str(first / "x")) is None
+    assert path_protection.data_dir_violation(str(second / "x")) is not None
+
+
+def test_without_a_data_directory_there_is_no_rule(tmp_path: Path) -> None:
+    path_protection.configure(path_protection.builtin_patterns())
+    assert path_protection.data_dir() is None
+    assert path_protection.data_dir_violation(str(tmp_path / "anything")) is None
+
+
+def test_the_rule_checks_the_resolved_form(tmp_path: Path) -> None:
+    data = tmp_path / "mcp-data"
+    data.mkdir()
+    inside = data / "journal.md"
+    inside.write_text("x", encoding="utf-8")
+    link = tmp_path / "link"
+    link.symlink_to(inside)
+    path_protection.configure(path_protection.builtin_patterns(), data_dir=str(data))
+    assert path_protection.data_dir_violation(str(link)) is not None
+
+
+def test_the_descendant_walk_flags_a_data_directory_inside_the_target(tmp_path: Path) -> None:
+    parent = tmp_path / "var-lib"
+    data = parent / "mcp-data"
+    (data / "history").mkdir(parents=True)
+    (data / "history" / "session.json").write_text("{}", encoding="utf-8")
+    path_protection.configure(path_protection.builtin_patterns(), data_dir=str(data))
+    scan = path_protection.protected_descendants(str(parent))
+    assert any(violation.rule == "data_directory" for violation in scan.violations)
+
+
+def test_check_mutation_refuses_an_edit_under_the_data_directory(tmp_path: Path) -> None:
+    data = tmp_path / "mcp-data"
+    path_protection.configure(path_protection.builtin_patterns(), data_dir=str(data))
+    violation = check_mutation(
+        MutationRequest(operation="edit", target=str(data / "history" / "x.md"))
+    )
+    assert violation is not None
+    assert violation.rule == "data_directory"
+
+
+def test_check_mutation_recursive_delete_over_a_data_directory_refuses(tmp_path: Path) -> None:
+    parent = tmp_path / "var-lib"
+    data = parent / "mcp-data"
+    (data / "history").mkdir(parents=True)
+    (data / "history" / "session.json").write_text("{}", encoding="utf-8")
+    path_protection.configure(path_protection.builtin_patterns(), data_dir=str(data))
+    violation = check_mutation(
+        MutationRequest(operation="delete", target=str(parent), recursive=True)
+    )
+    # The walk reports it; check_mutation wraps walk hits under the
+    # protected_descendants rule, naming the offending path in the reason.
+    assert violation is not None
+    assert violation.rule == "protected_descendants"
+    assert str(data) in violation.reason

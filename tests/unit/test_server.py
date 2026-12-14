@@ -44,6 +44,7 @@ from mcp_gentoo import (
     portage_environment,
     profiles,
     repositories,
+    session_history,
     toolchains,
     url_fetch,
     use_flags,
@@ -150,7 +151,8 @@ def test_build_server_registers_every_tool() -> None:
     add-filesystem-tools task 7.1, add-host-information task 7.1,
     add-news-tools task 3.2, add-toolchain-management task 4.2,
     add-url-fetch task 5.2, add-source-extraction task 4.2,
-    add-package-documentation tasks 3.2/4.3)."""
+    add-package-documentation tasks 3.2/4.3,
+    add-session-history task 3.3)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -174,6 +176,7 @@ def test_build_server_registers_every_tool() -> None:
         url_fetch.TOOL_NAME,
         package_source_extraction.TOOL_NAME,
         *package_documentation.TOOL_NAMES,
+        *session_history.TOOL_NAMES,
     ]
 
 

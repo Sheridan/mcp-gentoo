@@ -22,6 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from conftest import read_journal_entries
 
 from mcp_gentoo import toolchains
 from mcp_gentoo.toolchains import (
@@ -29,6 +30,11 @@ from mcp_gentoo.toolchains import (
     ToolchainDriver,
     ToolchainStatus,
 )
+
+# Every test in this module calls the gated mutation handlers: the shared
+# journal_session fixture opens the session the gate admits, and the
+# mutations land in the temporary journal (add-session-history).
+pytestmark = pytest.mark.usefixtures("journal_session")
 
 EXPECTED_TOOLCHAINS = {
     "gcc",
@@ -473,3 +479,25 @@ def test_handle_set_toolchain_version_delegates_to_the_core(root: Path) -> None:
 
 def test_tool_names_are_exposed() -> None:
     assert toolchains.TOOL_NAMES == ("list_toolchains", "set_toolchain_version")
+
+
+def test_set_toolchain_version_records_the_activation(
+    root: Path, config_tools_present: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The successful activation lands in the session journal (add-session-history)."""
+    gcc = root / "env.d" / "gcc"
+    gcc.mkdir(parents=True)
+    (gcc / "config-x86_64-pc-linux-gnu").write_text("CURRENT=x86_64-pc-linux-gnu-16\n")
+    for ver in ("15", "16"):
+        (gcc / f"x86_64-pc-linux-gnu-{ver}").write_text("")
+
+    def switch(command: list[str]) -> None:
+        (gcc / "config-x86_64-pc-linux-gnu").write_text(f"CURRENT={command[1]}\n")
+
+    install_spawn(monkeypatch, on_spawn=switch)
+    result = toolchains.handle_set_toolchain_version("gcc", "x86_64-pc-linux-gnu-15")
+    assert result["status"] == ActivationStatus.ACTIVATED.value
+    (entry,) = read_journal_entries().values()
+    assert entry["tool"] == "set_toolchain_version"
+    assert entry["parameters"] == {"toolchain": "gcc", "version": "x86_64-pc-linux-gnu-15"}
+    assert entry["finished"] is True

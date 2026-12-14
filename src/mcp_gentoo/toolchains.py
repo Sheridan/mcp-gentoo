@@ -43,6 +43,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from mcp_gentoo import session_journal
+
 if TYPE_CHECKING:
     from mcp.server import MCPServer
 
@@ -741,11 +743,23 @@ def handle_set_toolchain_version(toolchain: str, version: str) -> dict[str, Any]
     Returns:
         A JSON-compatible dict. On success ``status`` is ``activated`` with the
         new ``active`` version and ``toolchain``. Otherwise ``status`` names the
-        refusal — ``unknown_toolchain``, ``version_not_installed``,
+        refusal — ``no_active_session``, ``unknown_toolchain``,
+        ``version_not_installed``,
         ``unavailable`` (with ``suggested_package``), ``activation_failed``, or
         ``unsupported`` — and ``reason`` explains it; nothing was changed.
     """
-    return set_toolchain_version(toolchain, version)
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
+    payload = set_toolchain_version(toolchain, version)
+    session_journal.record_mutation(
+        "set_toolchain_version",
+        {"toolchain": toolchain, "version": version},
+        payload,
+        session=session,
+        success_status=str(ActivationStatus.ACTIVATED),
+    )
+    return payload
 
 
 _TOOL_HANDLERS: tuple[tuple[str, Callable[..., Any]], ...] = (

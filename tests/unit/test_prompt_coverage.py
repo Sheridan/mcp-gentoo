@@ -47,6 +47,7 @@ from mcp_gentoo import (
     portage_environment,
     profiles,
     repositories,
+    session_history,
     toolchains,
     url_fetch,
     use_flags,
@@ -80,6 +81,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     url_fetch: "url-fetch.md",
     package_source_extraction: "package-source-extraction.md",
     package_documentation: "package-documentation.md",
+    session_history: "session-history.md",
 }
 """Each tool module and the group file that must cover it (design decision 4)."""
 
@@ -138,9 +140,17 @@ WRITE_TOOLS = frozenset(
         # reading, though the destructive_hint annotation is False (it
         # never overwrites or deletes existing data).
         "extract_package_source",
+        # The journal writers (ADR 0021 in ``add-session-history``): they
+        # change the machine's state — the durable journal — so a read-only
+        # run may not call them; the four readers (list_sessions,
+        # get_session_record, get_session_meta, get_session_comment) are
+        # reads and are not here.
+        "start_session",
+        "close_session",
+        "add_session_comment",
     }
 )
-"""The 27 write tools, hardcoded by design decision 4.
+"""The 30 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),
@@ -148,10 +158,11 @@ repositories (ADR 0010), news (ADR 0015), toolchains (ADR 0016), the
 keyword configuration (the ADR 0009 precedent applied in
 ``add-package-keywords``), the masking configuration (the same precedent in
 ``add-package-masking``), the USE-flag configuration (the make.conf
-write boundary of ADR 0017 in ``add-use-flag-write-tools``), and the
-profile switch (ADR 0020 in ``add-profile-management``). A new write
-tool breaks C5 until it is classified here — an explicit, visible decision,
-which is the point.
+write boundary of ADR 0017 in ``add-use-flag-write-tools``), the
+profile switch (ADR 0020 in ``add-profile-management``), and the session
+journal (ADR 0021 in ``add-session-history``). A new write tool breaks C5
+until it is classified here — an explicit, visible decision, which is the
+point.
 """
 
 _COVERS_HEADING = "## Covers"

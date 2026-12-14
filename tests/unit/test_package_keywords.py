@@ -16,8 +16,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import read_journal_entries
 
 from mcp_gentoo import package_keywords
+
+# Every test in this module calls the gated mutation handlers: the shared
+# journal_session fixture opens the session the gate admits, and the
+# mutations land in the temporary journal (add-session-history).
+pytestmark = pytest.mark.usefixtures("journal_session")
 
 
 def _accept_all(atom: str) -> bool:
@@ -286,3 +292,13 @@ class TestAddKeywordsHandler:
     def test_the_payload_shape_is_uniform_on_call_level_failures(self, config_path: Path) -> None:
         payload: dict[str, Any] = package_keywords.handle_add_keywords([], [])
         assert set(payload) == {"status", "reason", "applied", "rejected"}
+
+
+def test_add_keywords_records_the_mutation_in_the_journal(config_path: Path) -> None:
+    """The successful write lands in the session journal (add-session-history)."""
+    payload = package_keywords.handle_add_keywords(["dev-libs/openssl"], ["amd64"])
+    assert payload["status"] == "ok"
+    (entry,) = read_journal_entries().values()
+    assert entry["tool"] == "add_keywords"
+    assert entry["parameters"] == {"packages": ["dev-libs/openssl"], "keywords": ["amd64"]}
+    assert entry["finished"] is True

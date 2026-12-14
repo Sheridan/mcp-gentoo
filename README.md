@@ -44,6 +44,7 @@ Regeneration map — domain → registry module → block → docs page:
 | Fetch & package sources | `url_fetch` | URL fetch | `docs/url-fetch.md` |
 | Fetch & package sources | `package_source_extraction` | Source extraction | `docs/package-source-extraction.md` |
 | Fetch & package sources | `package_documentation` | Package documentation | `docs/package-documentation.md` |
+| History | `session_history` | Session history | `docs/session-history.md` |
 
 Regeneration rules: domains appear in the order of the map; within a domain,
 blocks appear in registration order (the order `build_server` registers the
@@ -226,6 +227,20 @@ regeneration never moves or removes it.
 |---|---|
 | `get_package_documentation` | Map where a package's documentation lives — every source, as typed pointers. |
 | `read_package_documentation` | Read a documentation file: decompressed, format-named, in chunks. |
+
+### History
+
+**Session history** — full contract: [session-history](docs/session-history.md)
+
+| Tool | What it does |
+|---|---|
+| `start_session` | Open a session — the journaling context for one user request, however many changes it involves. |
+| `close_session` | Close the active session and report how much it recorded. |
+| `list_sessions` | List the journal's sessions, most recent first, with the active one marked. |
+| `get_session_record` | Report one session's lifecycle, its recorded calls, and its comments — the entry point into the session. |
+| `get_session_meta` | Return one recorded call's full stored payload: tool, parameters, and result. |
+| `get_session_comment` | Read one session comment: the whole text, its first or last N lines, or a middle range. |
+| `add_session_comment` | Add a comment to a session, explaining why its changes were made. |
 
 <!-- tools:end -->
 

@@ -17,13 +17,14 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from mcp_gentoo import portage_keywords
+from mcp_gentoo import portage_keywords, session_journal
 from mcp_gentoo.portage_keywords import (
     AppliedKeywords,
     ConfigRecord,
     ConsolidatedRecord,
     RejectedPackage,
     WriteResult,
+    WriteStatus,
 )
 
 if TYPE_CHECKING:
@@ -108,8 +109,9 @@ def handle_add_keywords(packages: list[str], keywords: list[str]) -> dict[str, A
             the whole call with ``invalid_keyword``.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok``, ``empty_parameter``,
-        ``invalid_keyword``, or ``migration_blocked_by_wildcards``),
+        A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
+        ``empty_parameter``, ``invalid_keyword``, or
+        ``migration_blocked_by_wildcards``),
         ``reason`` (``null`` when ``ok``; otherwise the instruction), and
         per-package ``applied`` (``atom``, ``added``, ``already_present``,
         ``removed``, ``consolidated_from`` with file and line provenance)
@@ -117,6 +119,9 @@ def handle_add_keywords(packages: list[str], keywords: list[str]) -> dict[str, A
         ``category_wildcard_unsupported``, or ``covered_by_wildcard`` —
         ``detail``, and ``covering`` provenance).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     result: WriteResult = portage_keywords.add_keywords(packages, keywords)
     payload = _shape_write(result)
     logger.debug(
@@ -126,6 +131,13 @@ def handle_add_keywords(packages: list[str], keywords: list[str]) -> dict[str, A
         payload["status"],
         len(payload["applied"]),
         len(payload["rejected"]),
+    )
+    session_journal.record_mutation(
+        "add_keywords",
+        {"packages": packages, "keywords": keywords},
+        payload,
+        session=session,
+        success_status=str(WriteStatus.OK),
     )
     return payload
 
@@ -164,8 +176,9 @@ def handle_remove_keywords(packages: list[str], keywords: list[str]) -> dict[str
             whole call with ``invalid_keyword``.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok``, ``empty_parameter``,
-        ``invalid_keyword``, or ``migration_blocked_by_wildcards``),
+        A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
+        ``empty_parameter``, ``invalid_keyword``, or
+        ``migration_blocked_by_wildcards``),
         ``reason`` (``null`` when ``ok``; otherwise the instruction), and
         per-package ``applied`` (``atom``, ``added``, ``already_present``,
         ``removed``, ``consolidated_from`` with file and line provenance)
@@ -173,6 +186,9 @@ def handle_remove_keywords(packages: list[str], keywords: list[str]) -> dict[str
         ``category_wildcard_unsupported``, ``covered_by_wildcard``, or
         ``not_found`` — ``detail``, and ``covering`` provenance).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     result: WriteResult = portage_keywords.remove_keywords(packages, keywords)
     payload = _shape_write(result)
     logger.debug(
@@ -182,6 +198,13 @@ def handle_remove_keywords(packages: list[str], keywords: list[str]) -> dict[str
         payload["status"],
         len(payload["applied"]),
         len(payload["rejected"]),
+    )
+    session_journal.record_mutation(
+        "remove_keywords",
+        {"packages": packages, "keywords": keywords},
+        payload,
+        session=session,
+        success_status=str(WriteStatus.OK),
     )
     return payload
 

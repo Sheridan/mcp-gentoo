@@ -10,10 +10,20 @@ generated configuration in a temporary directory, on an ephemeral port, and
 talks to it over the network. stdout and stderr are captured to files so
 the stderr-only rule and the log-content rules can be checked after the
 fact.
+
+The journal isolation (add-session-history task 1.3): every subprocess
+gets ``MCP_GENTOO_DATA_DIR`` pointed at a per-start directory under
+``tmp_path``, so no test run writes under ``/var/lib/mcp-gentoo``. The
+factory opens a session by default — the session gate admits every gated
+mutation the tests perform — and the teardown closes it best-effort; a
+test that must run without a session passes ``session=False``.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
+import os
 import socket
 import subprocess
 import sys
@@ -21,9 +31,12 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client
 from package_list import DEFAULT_LIST_PATH, load_package_list
 
 #: The credential every generated configuration carries unless a test says otherwise.
@@ -44,6 +57,9 @@ class LiveServer:
     config_path: Path
     stdout_path: Path
     stderr_path: Path
+    data_dir: Path
+    session_id: str | None = None
+    """The session the factory opened, or ``None`` when started without one."""
 
     @property
     def base_url(self) -> str:
@@ -58,6 +74,11 @@ class LiveServer:
     def health_url(self) -> str:
         return f"{self.base_url}/health"
 
+    @property
+    def journal_root(self) -> Path:
+        """The session journal directory under this server's data directory."""
+        return self.data_dir / "history"
+
     def stdout_text(self) -> str:
         return self.stdout_path.read_text(encoding="utf-8", errors="replace")
 
@@ -65,8 +86,18 @@ class LiveServer:
         return self.stderr_path.read_text(encoding="utf-8", errors="replace")
 
     def stop(self) -> None:
-        """Terminate the server and reap it. Safe to call on an already-dead process."""
+        """Terminate the server and reap it. Safe to call on an already-dead process.
+
+        The factory's session is closed best-effort first: the journal is
+        durable state, and a clean close writes the summary rather than
+        leaving the session open in the discarded data directory.
+        """
         if self.process.poll() is None:
+            if self.session_id is not None:
+                try:
+                    call_tool(self, "close_session", {})
+                except Exception:  # the server is going away either way
+                    pass
             self.process.terminate()
             try:
                 self.process.wait(timeout=_STOP_TIMEOUT_S)
@@ -200,6 +231,29 @@ def raw_http_request(
     return int(status_line.split()[1]), response_body
 
 
+def call_tool(server: LiveServer, tool: str, arguments: dict[str, Any]) -> Any:
+    """One authenticated tool call through a real MCP session; the raw result."""
+
+    async def run() -> Any:
+        async with httpx2.AsyncClient(
+            headers={"Authorization": f"Bearer {server.token}"}, timeout=120
+        ) as http:
+            async with streamable_http_client(server.mcp_url, http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    return await session.call_tool(tool, arguments)
+
+    return asyncio.run(run())
+
+
+def call_payload(server: LiveServer, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """One tool call whose JSON payload is parsed; a failed call fails the test."""
+    result = call_tool(server, tool, arguments)
+    assert not result.is_error, result.content
+    payload: dict[str, Any] = json.loads(result.content[0].text)
+    return payload
+
+
 @pytest.fixture
 def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
     """Factory fixture: start a server subprocess; every one is stopped afterwards.
@@ -215,6 +269,11 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
             generating one from *token*/*host*/*port*.
         write_config: Set ``False`` to point the server at a file that does
             not exist (the missing-file failure mode).
+        session: Open a journal session on the running server (the default)
+            so the gated mutation tools run; ``False`` for the tests that
+            must exercise the no-session refusal. The data directory is
+            always per-start and env-isolated (``MCP_GENTOO_DATA_DIR``), so
+            no run writes under ``/var/lib/mcp-gentoo``.
     """
     started: list[LiveServer] = []
 
@@ -226,9 +285,11 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
         wait_ready: bool = True,
         config_text: str | None = None,
         write_config: bool = True,
+        session: bool = True,
     ) -> LiveServer:
         port = port if port is not None else free_port()
         config_path = tmp_path / f"config-{port}-{len(started)}.toml"
+        data_dir = tmp_path / f"data-{port}-{len(started)}"
         if write_config:
             body = (
                 config_text
@@ -246,6 +307,7 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
                 [sys.executable, "-m", "mcp_gentoo", "--config", str(config_path)],
                 stdout=stdout_fh,
                 stderr=stderr_fh,
+                env={**os.environ, "MCP_GENTOO_DATA_DIR": str(data_dir)},
             )
         finally:
             # The child holds its own descriptors; the test process does not
@@ -261,10 +323,15 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
             config_path=config_path,
             stdout_path=stdout_path,
             stderr_path=stderr_path,
+            data_dir=data_dir,
         )
         started.append(server)
         if wait_ready:
             wait_until_healthy(server)
+            if session:
+                payload = call_payload(server, "start_session", {})
+                assert payload["status"] == "ok", payload
+                server.session_id = str(payload["session"])
         return server
 
     yield start

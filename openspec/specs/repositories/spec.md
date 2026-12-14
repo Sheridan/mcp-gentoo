@@ -227,8 +227,10 @@ synchronization: whether one is running, which repositories, elapsed time, and
 the result when finished. The result SHALL carry an explicit `status` of
 `idle` (no synchronization yet), `running`, `success` (the most recent
 synchronization finished with every targeted repository ok), or `failed`,
-alongside the per-repository results. The tool is read-only and SHALL remain
-callable while a synchronization runs.
+alongside the per-repository results. The tool modifies no package state and
+SHALL remain callable while a synchronization runs; its one side effect is
+finalizing the session journal record per 'The server finalizes the session
+record when a synchronization completes'.
 
 #### Scenario: Status during a sync
 
@@ -296,3 +298,38 @@ polls, and no news block SHALL appear for any other state.
 
 - **WHEN** sync-status is called after a failed synchronization
 - **THEN** the result carries no news block
+
+### Requirement: The server finalizes the session record when a synchronization completes
+
+When `sync-status` first observes that a synchronization has finished —
+success or failure — the server SHALL update, in place, the journal record
+of the `sync-repository` call that initiated it: `finished` true with the
+final per-repository result. The initiating session is the one active when
+`sync-repository` was called; finalization SHALL happen exactly once per
+synchronization and SHALL proceed even when that session has since closed.
+
+#### Scenario: A successful sync finalizes the record
+
+- **WHEN** `sync-status` is called after a successful synchronization and
+  the initiating session's journal carries the unfinished record of that
+  `sync-repository` call
+- **THEN** the record is updated in place to `finished` true carrying the
+  per-repository result
+
+#### Scenario: A failed sync finalizes the record
+
+- **WHEN** `sync-status` first observes a synchronization that finished with
+  a failed repository
+- **THEN** the record is finalized with `finished` true and the result
+  carrying the failure — finished means concluded, not succeeded
+
+#### Scenario: Finalization happens once
+
+- **WHEN** `sync-status` is polled again after the record was finalized
+- **THEN** the record is unchanged and no duplicate entry appears
+
+#### Scenario: A closed session still receives finalization
+
+- **WHEN** the initiating session was closed before completion was observed
+- **THEN** the closed session's journal receives the update and the session
+  does not become active

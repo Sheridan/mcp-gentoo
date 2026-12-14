@@ -26,6 +26,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from conftest import read_journal_entries
 
 from mcp_gentoo import path_protection, portage_read, portage_repositories, profiles
 from mcp_gentoo.portage_repositories import RepositoryEntry
@@ -41,6 +42,11 @@ from mcp_gentoo.profiles import (
     profile_link_path,
     scan_profile_directory,
 )
+
+# Every test in this module calls the gated mutation handlers: the shared
+# journal_session fixture opens the session the gate admits, and the
+# mutations land in the temporary journal (add-session-history).
+pytestmark = pytest.mark.usefixtures("journal_session")
 
 BENTOO_STYLE_DESC = """\
 # Copyright 2022 Gentoo Authors
@@ -970,3 +976,19 @@ def test_switch_refuses_misuse(switch_world: SimpleNamespace) -> None:
         handle_set_profile(profile="/etc")
     with pytest.raises(ValueError, match="one way or the other"):
         handle_set_profile(profile="declaring:base", repository="declaring")
+
+
+def test_set_profile_records_the_switch_in_the_journal(
+    switch_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The successful switch lands in the session journal (add-session-history)."""
+    world = switch_world
+    world.link.symlink_to(str(world.profiles / "base"))
+    desktop = world.profiles / "desktop"
+    monkeypatch.setattr(profiles, "_spawn", _retarget_spawn(world, world.spawn_calls, desktop))
+    payload = handle_set_profile(profile="desktop")
+    assert payload["status"] == str(SetStatus.SWITCHED)
+    (entry,) = read_journal_entries().values()
+    assert entry["tool"] == "set_profile"
+    assert entry["parameters"] == {"profile": "desktop", "repository": None}
+    assert entry["finished"] is True

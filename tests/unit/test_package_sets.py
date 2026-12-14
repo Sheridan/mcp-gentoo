@@ -14,6 +14,7 @@ import json
 from typing import Any
 
 import pytest
+from conftest import read_journal_entries
 
 from mcp_gentoo import package_sets, portage_sets
 from mcp_gentoo.portage_sets import (
@@ -26,6 +27,11 @@ from mcp_gentoo.portage_sets import (
     SetMutationResult,
     SetStatus,
 )
+
+# Every test in this module calls the gated mutation handlers: the shared
+# journal_session fixture opens the session the gate admits, and the
+# mutations land in the temporary journal (add-session-history).
+pytestmark = pytest.mark.usefixtures("journal_session")
 
 
 @pytest.fixture
@@ -207,3 +213,14 @@ def test_register_adds_every_tool_with_a_docstring() -> None:
     assert [name for _, name in registered] == list(package_sets.TOOL_NAMES)
     for handler, _ in registered:
         assert handler.__doc__, "every handler must document itself for MCP clients"
+
+
+def test_create_set_records_the_mutation_in_the_journal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The successful write lands in the session journal (add-session-history)."""
+    monkeypatch.setattr(portage_sets, "create_set", lambda name: SetMutationResult(SetStatus.OK))
+    payload = package_sets.handle_create_set("world")
+    assert payload["status"] == str(SetStatus.OK)
+    (entry,) = read_journal_entries().values()
+    assert entry["tool"] == "create_set"
+    assert entry["parameters"] == {"name": "world"}
+    assert entry["finished"] is True

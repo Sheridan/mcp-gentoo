@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import read_journal_entries
 
 from mcp_gentoo import package_use_flags, portage_make_conf, portage_use_flags
 from mcp_gentoo.config_files import ConfigKind, scan_config
@@ -45,6 +46,11 @@ from mcp_gentoo.portage_use_flags import (
     judge_use_expand,
     write_flags,
 )
+
+# Every test in this module calls the gated mutation handlers: the shared
+# journal_session fixture opens the session the gate admits, and the
+# mutations land in the temporary journal (add-session-history).
+pytestmark = pytest.mark.usefixtures("journal_session")
 
 CONFIG_ROOT_ENV_VAR = "MCP_GENTOO_PORTAGE_CONFIG_ROOT"
 
@@ -1082,3 +1088,16 @@ class TestHandlerPayloads:
         (applied,) = payload["applied"]
         assert applied["removed"] == ["ssl"]
         assert category.read_text() == ""  # the record is gone; the file stays
+
+
+def test_flag_on_records_the_mutation_in_the_journal(use_root: Path) -> None:
+    """The successful write lands in the session journal (add-session-history)."""
+    payload = package_use_flags.handle_flag_on(["ssl"], ["mcp-gentoo-test-a/pkg-1"])
+    assert payload["status"] == "ok"
+    (entry,) = read_journal_entries().values()
+    assert entry["tool"] == "flag_on"
+    assert entry["parameters"] == {
+        "flags": ["ssl"],
+        "packages": ["mcp-gentoo-test-a/pkg-1"],
+    }
+    assert entry["finished"] is True

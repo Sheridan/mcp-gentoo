@@ -18,7 +18,12 @@ sync refusal. The rules it enforces, in evaluation order:
    ``/`` or its direct children refuse.
 3. **Own-configuration rule** — the file the server loaded its
    configuration from refuses delete and rename.
-4. **Pseudo-filesystem rule** — mutations under ``/proc``, ``/sys``, and
+4. **Data-directory rule** — the configured data directory (``[paths]
+   data``, the session journal's home) and everything beneath it refuse
+   file-tool mutations: the journal is the daemon's persistent state, and
+   the rule is automatic — configuration adds protections, it never
+   removes this one. Reads, listing, and search stay available.
+5. **Pseudo-filesystem rule** — mutations under ``/proc``, ``/sys``, and
    ``/dev`` are limited to regular text files under ``/proc/sys/`` and
    ``/sys/``; reads, listing, and search stay available everywhere.
 
@@ -93,6 +98,7 @@ _patterns: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern) for pattern in BUILTIN_PROTECTED_PATHS
 )
 _own_config_path: str | None = None
+_data_dir: str | None = None
 
 
 def builtin_patterns() -> tuple[re.Pattern[str], ...]:
@@ -103,23 +109,28 @@ def builtin_patterns() -> tuple[re.Pattern[str], ...]:
 def configure(
     patterns: tuple[re.Pattern[str], ...],
     own_config_path: str | None = None,
+    data_dir: str | None = None,
 ) -> None:
-    """Install the effective protected set and own-config path at startup.
+    """Install the effective protected set, own-config path, and data directory.
 
     The entry point calls this once with the loaded configuration's
     :attr:`~mcp_gentoo.config.ServerConfig.protected_patterns` (the built-in
-    minimum unioned with the configured entries) and the configuration file's
-    path. Until it runs — unit tests that never build a server, for instance
-    — the module serves the built-in minimum alone, the safe default.
+    minimum unioned with the configured entries), the configuration file's
+    path, and the resolved data directory — the journal's home, with the
+    ``MCP_GENTOO_DATA_DIR`` override already applied. Until it runs — unit
+    tests that never build a server, for instance — the module serves the
+    built-in minimum alone, the safe default.
     """
-    global _patterns, _own_config_path
+    global _patterns, _own_config_path, _data_dir
     with _lock:
         _patterns = patterns
         _own_config_path = own_config_path
+        _data_dir = data_dir
     logger.info(
-        "filesystem protection configured: %d pattern(s)%s",
+        "filesystem protection configured: %d pattern(s)%s%s",
         len(patterns),
         f", own-config rule on {own_config_path}" if own_config_path else "",
+        f", data-directory rule on {data_dir}" if data_dir else "",
     )
 
 
@@ -133,6 +144,12 @@ def own_config_path() -> str | None:
     """The loaded configuration file's path, when :func:`configure` named one."""
     with _lock:
         return _own_config_path
+
+
+def data_dir() -> str | None:
+    """The configured data directory, when :func:`configure` named one."""
+    with _lock:
+        return _data_dir
 
 
 class EntryKind(StrEnum):
@@ -172,8 +189,9 @@ class ProtectionViolation:
         status: The response status — ``protected_path`` for every protection
             rule, ``special_file`` for the special-file refusal.
         rule: The machine-readable rule name (``protected_pattern``,
-            ``root_directory``, ``own_config``, ``pseudo_filesystem``,
-            ``protected_descendants``, ``special_file``).
+            ``root_directory``, ``own_config``, ``data_directory``,
+            ``pseudo_filesystem``, ``protected_descendants``,
+            ``special_file``).
         path: The path that triggered the refusal.
         reason: The human- and LLM-readable reason naming the rule and the
             evidence.
@@ -301,6 +319,50 @@ def own_config_violation(path: str, operation: str) -> ProtectionViolation | Non
     )
 
 
+def _under(path: str, base: str) -> bool:
+    """Whether *path* is *base* itself or lies beneath it (literal forms)."""
+    normalized = _normalize(path)
+    normalized_base = _normalize(base)
+    return normalized == normalized_base or normalized.startswith(normalized_base + "/")
+
+
+def _data_dir_violation(path: str, data: str) -> ProtectionViolation:
+    """The data-directory violation naming the rule and the journal's reason."""
+    return ProtectionViolation(
+        status=PROTECTED_PATH,
+        rule="data_directory",
+        path=_normalize(path),
+        reason=(
+            f"the path {path!r} is under the server's data directory {data!r}: the "
+            "session journal is the daemon's persistent state, so file-tool "
+            "mutations under it refuse automatically — reads, listing, and search "
+            "remain available"
+        ),
+    )
+
+
+def data_dir_violation(path: str) -> ProtectionViolation | None:
+    """The data-directory refusal when *path* is the data directory or beneath it.
+
+    The configured data directory (``[paths] data``) holds the daemon's
+    persistent state — the session journal — so file-tool mutations under it
+    refuse: the rule is automatic, and configuration adds protections but
+    never removes this one. Both the literal and the symlink-resolved forms
+    are checked, closing the escape where an unprotected path resolves into
+    the journal.
+    """
+    with _lock:
+        data = _data_dir
+    if data is None:
+        return None
+    resolved = os.path.realpath(path)
+    data_forms = {_normalize(data), os.path.realpath(data)}
+    for form in (_normalize(path), resolved):
+        if any(form == base or form.startswith(base + "/") for base in data_forms):
+            return _data_dir_violation(path, data)
+    return None
+
+
 def pseudo_filesystem_violation(path: str) -> ProtectionViolation | None:
     """The pseudo-filesystem refusal when *path* lies outside the mutable scope.
 
@@ -368,11 +430,30 @@ class DescendantScan:
     truncated: bool
 
 
+def _walk_violation(
+    path: str,
+    patterns: tuple[re.Pattern[str], ...],
+    data: str | None,
+) -> ProtectionViolation | None:
+    """The pattern or data-directory violation for one walked directory.
+
+    The descendant walk is literal — entry paths are matched as given, never
+    resolved — so the data-directory check compares literal forms too.
+    """
+    match = _match(path, patterns, resolve=False)
+    if match is not None:
+        return _pattern_violation(path, match)
+    if data is not None and _under(path, data):
+        return _data_dir_violation(path, data)
+    return None
+
+
 def protected_descendants(root: str) -> DescendantScan:
     """Walk *root* for protected paths below it, without following symlinked directories.
 
     The recursive-operation guard: a recursive delete, a directory rename, a
-    recursive chown or chmod would destroy or move protected content, so the
+    recursive chown or chmod would destroy or move protected content —
+    including the data directory and the journal inside it — so the
     whole operation refuses when this finds anything. The walk is literal —
     entry paths are matched as given, never resolved — because these
     operations act on the entries themselves, and a symlinked entry's target
@@ -381,13 +462,14 @@ def protected_descendants(root: str) -> DescendantScan:
     normalized = _normalize(root)
     with _lock:
         patterns = _patterns
+        data = _data_dir
     violations: list[ProtectionViolation] = []
     truncated = False
     for dirpath, dirnames, filenames in os.walk(normalized, followlinks=False):
         if dirpath != normalized:
-            match = _match(dirpath, patterns, resolve=False)
-            if match is not None:
-                violations.append(_pattern_violation(dirpath, match))
+            violation = _walk_violation(dirpath, patterns, data)
+            if violation is not None:
+                violations.append(violation)
                 dirnames.clear()  # the whole subtree is covered; prune it
                 if len(violations) >= DESCENDANT_REPORT_LIMIT:
                     truncated = True
@@ -441,8 +523,8 @@ def check_mutation(request: MutationRequest) -> ProtectionViolation | None:
 
     The single entry point mutation tools call before touching the filesystem.
     Rules apply in order — root-directory, pseudo-filesystem, own-
-    configuration, protected patterns — to every path the operation
-    mutates (a copy's source is a read and is not checked), then the
+    configuration, data-directory, protected patterns — to every path the
+    operation mutates (a copy's source is a read and is not checked), then the
     descendant walk when the operation recursively touches a directory or
     renames one: a directory rename always moves its subtree, so it walks
     even without the flag.
@@ -462,6 +544,9 @@ def check_mutation(request: MutationRequest) -> ProtectionViolation | None:
             violation = own_config_violation(path, request.operation)
             if violation is not None:
                 return violation
+        violation = data_dir_violation(path)
+        if violation is not None:
+            return violation
         violation = protection_violation(path)
         if violation is not None:
             return violation

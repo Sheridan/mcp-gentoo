@@ -117,8 +117,9 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
     (add-toolchain-management task 4.2), the URL fetch tool
     (add-url-fetch task 5.2), the source extraction tool
     (add-source-extraction task 4.2), the package documentation tools
-    (add-package-documentation tasks 3.2/4.3), and the three profile tools
-    (add-profile-management task 5.1) ride on the
+    (add-package-documentation tasks 3.2/4.3), the installation tools and
+    the build-diagnostics maps (add-package-installation task 6.5), and the
+    three profile tools (add-profile-management task 5.1) ride on the
     same server; the list is pinned so a tool that silently disappears —
     or appears — is caught here.
     """
@@ -213,6 +214,13 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "extract_package_source",
         "get_package_documentation",
         "read_package_documentation",
+        "install_packages",
+        "install_updates",
+        "install_status",
+        "cancel_install",
+        "list_packages_updates",
+        "package_install_work_files",
+        "package_ebuild",
         "start_session",
         "close_session",
         "list_sessions",

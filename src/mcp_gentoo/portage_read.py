@@ -1621,6 +1621,56 @@ def get_distdir() -> str:
     return value
 
 
+def get_tmpdir() -> str:
+    """The host's PORTAGE_TMPDIR — where Portage keeps the build directories.
+
+    The same snapshot-and-read pattern as :func:`get_distdir`, and for the
+    same reason: the host runs a non-default temporary directory
+    (``/storage/hdd/tmp`` in make.conf), so the work-directory map of the
+    installation diagnostics must resolve it from the effective
+    configuration, never from a hardcoded ``/var/tmp`` (design decision of
+    ``add-package-installation``; trap 53 verified the layout beneath it).
+
+    Returns:
+        The PORTAGE_TMPDIR as an absolute path string.
+
+    Raises:
+        RuntimeError: If the configuration carries no usable PORTAGE_TMPDIR —
+            Portage always defines one, so this is a broken environment.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        value = settings.get("PORTAGE_TMPDIR")
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError(
+            f"the Portage configuration carries no usable PORTAGE_TMPDIR (got {value!r})"
+        )
+    return value
+
+
+def get_emerge_default_opts() -> str | None:
+    """The host's ``EMERGE_DEFAULT_OPTS``, verbatim, or ``None`` when unset.
+
+    The pre-launch jobs gate of ``add-package-installation`` reads the
+    option through here: the value the daemon's own ``emerge`` spawns will
+    inherit, so the gate must judge exactly this string. Read with
+    ``settings.get`` — the ``settings["EMERGE_DEFAULT_OPTS"]`` form raises
+    ``NameError`` when the host does not carry the key (the traps page's
+    ``EMERGE_DEFAULT_OPTS`` note), and a missing key is the common case,
+    not an error.
+
+    Returns:
+        The option's value as the configuration carries it, or ``None``
+        when no configuration sets it.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        value = settings.get("EMERGE_DEFAULT_OPTS")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class UpstreamRemoteId:
     """One ``<upstream><remote-id>`` entry of a metadata.xml (GLEP 56).

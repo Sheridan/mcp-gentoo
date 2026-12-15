@@ -1,0 +1,28 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+
+Calculating dependencies ... done!
+Dependency resolution took 0.42 s (backtrack: 0/20).
+
+
+>>> Verifying ebuild manifests
+
+>>> Emerging (1 of 1) mcgtest/mcgtest-fetch-1.0::mcgtest
+>>> Downloading 'http://distfiles.gentoo.org/distfiles/bb/mcgtest-nothing.tar.gz'
+--2026-12-14 23:16:32--  http://distfiles.gentoo.org/distfiles/bb/mcgtest-nothing.tar.gz
+Resolving distfiles.gentoo.org... 109.61.92.56, 109.61.92.51, 109.61.92.48, ...
+Connecting to distfiles.gentoo.org|109.61.92.56|:80... connected.
+HTTP request sent, awaiting response... 404 Not Found
+2026-12-14 23:16:33 ERROR 404: Not Found.
+
+>>> Downloading 'http://127.0.0.1:1/mcgtest-nothing.tar.gz'
+--2026-12-14 23:16:33--  http://127.0.0.1:1/mcgtest-nothing.tar.gz
+Connecting to 127.0.0.1:1... failed: Connection refused.
+!!! Couldn't download 'mcgtest-nothing.tar.gz'. Aborting.
+
+>>> Failed to emerge mcgtest/mcgtest-fetch-1.0, Log file:
+
+>>>  '/var/tmp/portage/mcgtest/mcgtest-fetch-1.0/temp/build.log'

@@ -39,10 +39,12 @@ from mcp_gentoo import (
     file_tools,
     host_info,
     news,
+    package_build_diagnostics,
     package_dependencies,
     package_documentation,
     package_files,
     package_info,
+    package_install,
     package_keywords,
     package_licenses,
     package_masks,
@@ -190,6 +192,8 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     url_fetch.register(server)
     package_source_extraction.register(server)
     package_documentation.register(server)
+    package_install.register(server)
+    package_build_diagnostics.register(server)
     session_history.register(server)
     logger.info(
         "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",

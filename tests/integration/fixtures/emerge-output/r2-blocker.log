@@ -1,0 +1,24 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+
+Calculating dependencies ... done!
+Dependency resolution took 0.44 s (backtrack: 0/20).
+
+[ebuild  N     ] mcgtest/mcgtest-blocker-1.0 
+[blocks B      ] app-misc/hello ("app-misc/hello" is hard blocking mcgtest/mcgtest-blocker-1.0)
+
+ * Error: The above package list contains packages which cannot be
+ * installed at the same time on the same system.
+
+  (mcgtest/mcgtest-blocker-1.0:0/0::mcgtest, ebuild scheduled for merge) pulled in by
+    mcgtest/mcgtest-blocker
+
+
+For more information about Blocked Packages, please refer to the following
+section of the Gentoo Linux x86 Handbook (architecture is irrelevant):
+
+https://wiki.gentoo.org/wiki/Handbook:X86/Working/Portage#Blocked_packages
+

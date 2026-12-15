@@ -4,10 +4,12 @@ MCP server for Gentoo package management.
 
 **Status: under development.** The server is in place — Streamable HTTP
 transport, bearer-token gate, loopback-only deployment — with the package,
-filesystem, host, news, toolchain, and fetch capabilities landed; see the
-tools table below. Direct package management — the tools that install,
-remove, and update packages — is **not implemented yet**. This block is
-removed once those tools land.
+filesystem, host, news, toolchain, fetch, and package-installation
+capabilities landed; see the tools table below. Direct package management
+is half landed: installing and updating packages works
+([ADR 0024](docs/adr/0024-installation-run-model.md)); removing packages
+and cleaning dependencies is **not implemented yet**. This block is removed
+once those tools land.
 
 ## Tools
 
@@ -29,6 +31,8 @@ Regeneration map — domain → registry module → block → docs page:
 | Packages | `package_dependencies` | Package dependencies | `docs/package-dependencies.md` |
 | Packages | `package_search` | Package search | `docs/package-search.md` |
 | Packages | `package_files` | Package files | `docs/package-files.md` |
+| Package installation | `package_install` | Package installation | `docs/package-installation.md` |
+| Package installation | `package_build_diagnostics` | Build diagnostics | `docs/package-build-diagnostics.md` |
 | USE flags | `use_flags` | USE flags | `docs/use-flags.md` |
 | USE flags | `package_use_flags` | USE flag configuration | `docs/package-use-flags.md` |
 | Host configuration | `package_sets` | Package sets | `docs/package-sets.md` |
@@ -84,6 +88,24 @@ regeneration never moves or removes it.
 | Tool | What it does |
 |---|---|
 | `list_package_files` | List the files a package owns — what it installed and what appeared while it was running. |
+### Package installation
+
+**Package installation** — full contract: [package-installation](docs/package-installation.md)
+
+| Tool | What it does |
+|---|---|
+| `install_packages` | Install packages by starting an asynchronous emerge run and returning at once. |
+| `install_updates` | Update a package set by starting an asynchronous ``emerge --update`` run. |
+| `install_status` | Report the current or most recent install, update, or pretend run. |
+| `cancel_install` | Stop the active install, update, or pretend run. |
+| `list_packages_updates` | List what updating a set would do — the full planning report, asynchronously. |
+
+**Build diagnostics** — full contract: [package-build-diagnostics](docs/package-build-diagnostics.md)
+
+| Tool | What it does |
+|---|---|
+| `package_install_work_files` | Map the build work directory of a package's most recent build — a map, not the contents. |
+| `package_ebuild` | Map a package's ebuild sources: the tree ebuild, its ``files/`` references, the build snapshot. |
 ### USE flags
 
 **USE flags** — full contract: [use-flags](docs/use-flags.md)

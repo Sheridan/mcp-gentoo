@@ -1,0 +1,53 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+
+Calculating dependencies ... done!
+Dependency resolution took 0.42 s (backtrack: 0/20).
+
+
+>>> Verifying ebuild manifests
+
+>>> Emerging (1 of 1) mcgtest/mcgtest-sandbox-1.0::mcgtest
+>>> Unpacking source...
+>>> Source unpacked in /var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/work
+>>> Preparing source in /var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/work/mcgtest-sandbox-1.0 ...
+>>> Source prepared.
+>>> Configuring source in /var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/work/mcgtest-sandbox-1.0 ...
+>>> Source configured.
+>>> Compiling source in /var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/work/mcgtest-sandbox-1.0 ...
+>>> Source compiled.
+>>> Test phase [not enabled]: mcgtest/mcgtest-sandbox-1.0
+
+>>> Install mcgtest/mcgtest-sandbox-1.0 into /var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/image
+ [31;01m*[0m [31;01mACCESS DENIED[0m:  open_wr_creat:      /usr/local/mcgtest-forbidden
+/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/temp/environment: line 273: /usr/local/mcgtest-forbidden: Permission denied
+>>> Completed installing mcgtest/mcgtest-sandbox-1.0 into /var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/image
+
+ [32m*[0m Final size of build directory: 8 KiB
+ [32m*[0m Final size of installed tree:  4 KiB
+
+ [31;01m*[0m ----------------------- SANDBOX ACCESS VIOLATION SUMMARY -----------------------
+ [31;01m*[0m LOG FILE: "/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/temp/sandbox.log"
+ [31;01m*[0m 
+VERSION 1.0
+FORMAT: F - Function called
+FORMAT: S - Access Status
+FORMAT: P - Path as passed to function
+FORMAT: A - Absolute Path (not canonical)
+FORMAT: R - Canonical Path
+FORMAT: C - Command Line
+
+F: open_wr_creat
+S: deny
+P: /usr/local/mcgtest-forbidden
+A: /usr/local/mcgtest-forbidden
+R: /usr/local/mcgtest-forbidden
+C: bash /usr/lib/portage/python3.14/ebuild.sh install 
+ [31;01m*[0m --------------------------------------------------------------------------------
+
+>>> Failed to emerge mcgtest/mcgtest-sandbox-1.0, Log file:
+
+>>>  '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/temp/build.log'

@@ -1,0 +1,26 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 6.24 s (backtrack: 0/20).
+
+[ebuild     U  ] sys-libs/glibc-2.43-r8:2.2::gentoo [2.43-r7:2.2::gentoo] USE="cet multiarch (multilib) ssp stack-realign (static-libs) systemd -audit -caps (-clang) -compile-locales (-custom-cflags) -doc -gd -hash-sysv-compat -headers-only -multilib-bootstrap -nscd -perl -profile (-selinux) -sframe -suid -systemtap -test (-vanilla) -verify-sig" 20021 KiB
+[binary  N g   ] sys-apps/pciutils-3.15.0-1::gentoo  USE="kmod udev zlib -dns -static-libs -verify-sig" ABI_X86="(64) -32 (-x32)" 0 KiB
+[binary    gU  ] dev-build/cmake-4.3.6-1::gentoo [4.3.5::gentoo] USE="ncurses -dap -doc -gui -test -verify-sig" 16210 KiB
+[ebuild     U  ] kde-frameworks/extra-cmake-modules-6.32.0::gentoo [6.31.0::gentoo] USE="-doc -test" 340 KiB
+[ebuild  NS   ~] dev-lang/rust-bin-1.100.0:1.100.0::gentoo [1.99.1:1.99.1::gentoo] USE="clippy rustfmt (-big-endian) -doc (-prefix) -rust-analyzer -rust-src -rustc-dev -verify-sig" ABI_X86="(64) -32 (-x32)" CPU_FLAGS_X86="sse2" LLVM_SLOT="(23)" RUST_SYSROOTS="-aarch64_unknown_none" 206275 KiB
+[binary    gU  ] media-video/wireplumber-0.5.21-1:0/0.5::gentoo [0.5.20:0/0.5::gentoo] USE="systemd -doc (-elogind) (-selinux) -system-service -test" LUA_SINGLE_TARGET="lua5-4 -lua5-3" 510 KiB
+[ebuild     U  ] dev-qt/qtbase-6.12.1-r2:6/6.12.1::gentoo [6.11.3-r2:6/6.12.1::gentoo] USE="X concurrent cups dbus gtk gui icu libinput libproxy network nls opengl sql sqlite ssl udev vulkan wayland widgets xml (zstd) -accessibility -brotli -custom-cflags -eglfs -evdev -gles2-only -gssapi -io-uring -journald -mysql -oci8 -odbc -postgres -renderdoc -sctp -syslog -test -tslib" 50300 KiB
+[ebuild     U  ] dev-qt/qtsvg-6.12.1:6/6.12.1::gentoo [6.11.3:6/6.12.1::gentoo] USE="-custom-cflags -test" 2289 KiB
+[blocks b      ] <dev-qt/qtsvg-6.12.1:6 ("<dev-qt/qtsvg-6.12.1:6" is soft blocking dev-qt/qtbase-6.12.1-r2)
+[ebuild     U  ] dev-qt/qtshadertools-6.12.1:6/6.12.1::gentoo [6.11.3:6/6.12.1::gentoo] USE="-custom-cflags -test" 1216 KiB
+[blocks b      ] <dev-qt/qtshadertools-6.12.1:6 ("<dev-qt/qtshadertools-6.12.1:6" is soft blocking dev-qt/qtbase-6.12.1-r2)
+[ebuild     U  ] dev-qt/qtdeclarative-6.12.1:6/6.12.1::gentoo [6.11.3:6/6.12.1::gentoo] USE="jit network opengl sql ssl svg vulkan wayland widgets -accessibility -custom-cflags -qmlls" 38260 KiB
+[blocks b      ] <dev-qt/qtdeclarative-6.12.1:6 ("<dev-qt/qtdeclarative-6.12.1:6" is soft blocking dev-qt/qtbase-6.12.1-r2)
+[ebuild     U  ] dev-qt/qttools-6.12.1:6/6.12.1::gentoo [6.11.3:6/6.12.1::gentoo] USE="assistant linguist opengl qdbus qml vulkan widgets (zstd) -custom-cflags -designer -distancefieldgenerator -gles2-only -kmap2qmap -pixeltool -qdoc -qmlls -qtattributionsscanner -qtdiag -qtplugininfo" LLVM_SLOT="23%* -20 -21 -22*" 10682 KiB
+[blocks b      ] <dev-qt/qttools-6.12.1:6 ("<dev-qt/qttools-6.12.1:6" is soft blocking dev-qt/qtbase-6.12.1-r2)
+[ebuild     U  ] dev-qt/qttranslations-6.12.1:6/6.12.1::gentoo [6.11.3:6/6.12.1::gentoo] USE="-custom-cflags" 1729 KiB
+[ebuild     U  ] kde-frameworks/kguiaddons-6.32.0:6/6.32::gentoo [6.31.0:6/6.32::gentoo] USE="X dbus wayland -debug -test" 96 KiB
+[ebuild     U  ] kde-frameworks/kwindowsystem-6.32.0:6/6.32::gentoo [6.31.0:6/6.32::gentoo] USE="X wayland -debug -test" 2268 KiB

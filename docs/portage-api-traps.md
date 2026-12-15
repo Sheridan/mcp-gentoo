@@ -12,7 +12,9 @@ building the package-set adapter, two more while building the environment
 read, three more while extending the package inspection (installation
 records and set resolution), six more while building the keyword-configuration
 adapter, and four more while pinning the `package.use` loader, the USE_EXPAND
-write mechanics, and the incremental USE resolution; they are recorded here so
+write mechanics, and the incremental USE resolution; and ten more while
+verifying emerge's CLI behavior and output for the installation run model
+(`add-package-installation`); they are recorded here so
 implementation and future maintenance do not rediscover them. Each is also marked at its call
 site inside the adapter.
 
@@ -954,6 +956,204 @@ empty contribution, never an error), and merges; `show_license` reads the
 base repository first, then the overlays in configuration order. The
 integration suite's isolated-root assertions are written against the main
 repository's inventory, never an overlay's.
+
+## 48. Explicit atoms remerge even when installed — `--noreplace` is the skip
+
+Verified on the QEMU stand (Portage 3.0.83): `emerge --pretend
+app-misc/hello` for an already-installed hello plans `[ebuild   R    ]
+app-misc/hello-2.12.3` — the same version, rebuilt. The same call with
+`--noreplace` plans nothing. Dependencies never remerge by default, and
+`--update` implies `--selective`, so a set update skips up-to-date members —
+the remerge cost falls on explicit atoms only.
+
+**Resolution:** the install runner passes `--noreplace` by default (design
+decision 5 of `add-package-installation`), which makes the fail-fast restart
+loop cheap: merged atoms stay merged, only the failed atom rebuilds.
+
+## 49. Overlay ebuilds require a valid Manifest — a missing or empty one masks as `corruption`
+
+An overlay package without a `Manifest` — or with an empty one (`: > Manifest`
+was rejected too) — resolves to `masked by: corruption` and emerge refuses
+before any fetch. `ebuild <ebuild> manifest` produces an accepted Manifest
+(EBUILD and DIST entries); a hand-written DIST-only Manifest masked as
+corruption until regenerated.
+
+**Resolution:** nothing in server code works around this. A corruption-masked
+package classifies as a `digest` problem (trap 52); regenerating the
+overlay's Manifest is the operator's domain, and the classifier's reason
+carries the marker so the LLM can name the remedy.
+
+## 50. Emerge colors output even when redirected, and every failure line appears twice
+
+With stdout redirected to a file (no TTY), the output still carries ANSI
+escape sequences (`\e[31;01m*\e[0m …`) unless `--color=n` is passed — and
+each failure line is emitted twice: colored in the live stream, plain in the
+end-of-run summary.
+
+**Resolution:** the runner passes `--color=n` (the
+`source_extraction.emerge_fetchonly` precedent) and strips residual ANSI
+sequences before marker matching regardless; classification scans the
+captured marker list, so the duplicate is harmless.
+
+## 51. Outside a TTY emerge neither prompts nor hangs: `--ask` exits, config conflicts auto-`._cfg`
+
+Verified: `emerge --ask … < /dev/null` prints
+`!!! "--ask" should only be used in a terminal. Exiting.` and exits 1 — it
+never blocks on input. And a merge overwriting a modified CONFIG_PROTECT
+file (a user-modified `/etc` config, remerged with `emerge -1`) does not
+prompt either: Portage writes the new content to `._cfg0000_<name>`, keeps
+the live file, prints `* IMPORTANT: config file '<path>' needs updating.`,
+and exits 0.
+
+**Resolution:** the runner's fail-fast contract does not depend on prompt
+behavior; a host carrying `--ask` in `EMERGE_DEFAULT_OPTS` fails fast with a
+recognizable marker instead of hanging. Config-conflict resolution remains
+the future etc-update change's domain — the completion result may grow a
+conflicts scan over the `._cfg` notice then.
+
+## 52. The failure-marker vocabulary — verified formats on Portage 3.0.83
+
+Verified live with a fake-overlay scenario per class (each doubled per
+trap 50):
+
+- build-phase failure: `* ERROR: <cpv>::<repo> failed (<phase> phase):` —
+  phases observed: `compile`, `install`, `unpack`;
+- per-package failure summary: `>>> Failed to emerge <cpv>, Log file:`
+  followed by `>>>  '<workdir>/temp/build.log'`;
+- masking: `!!! All ebuilds that could satisfy "<atom>" have been masked.` +
+  `!!! One of the following masked packages is required to complete your
+  request:` + `- <cpv>::<repo> (masked by: <reason>)` — reasons observed:
+  `package.mask` (mask class), `missing keyword` (unstable class),
+  `corruption` (digest class, trap 49);
+- unresolvable atom: `emerge: there are no ebuilds to satisfy "<atom>".` +
+  `emerge: searching for similar names...` (plus `Maybe you meant`
+  suggestions);
+- blocker (resolution phase): `[blocks B      ] <other> ("<other>" is hard
+  blocking <cpv>)` + `* Error: The above package list contains packages
+  which cannot be` / `* installed at the same time on the same system.`;
+- fetch failure: `!!! Couldn't download '<file>'. Aborting.` after
+  per-mirror errors (`ERROR 404: Not Found.`,
+  `Connecting to 127.0.0.1:1... failed: Connection refused.`);
+- digest mismatch: `Refetching... File renamed to
+  '<distfile>._checksum_failure_.<suffix>'` — after which Portage re-fetches
+  on its own, and when that re-fetch fails the final error is fetch-shaped:
+  classification must let the digest marker win over later fetch errors;
+- sandbox violation: `* ACCESS DENIED:  open_wr_creat:      <path>`;
+- lock contention: NOT staged live (merge-phase timing is too tight to hit
+  reliably) — the `[Aa]nother [Pp]ortage process` / `Waiting for lock`
+  markers are best effort and unverified; the `source_extraction` precedent
+  applies: report the output tail, never retry;
+- USE-change, license, and slot-conflict messages were not staged; the
+  documented formats ("The following USE changes are necessary", "The
+  following license changes are necessary") are unverified on this stand.
+
+**Resolution:** the classifier (`install_runner`) encodes these patterns as
+an ordered marker table; anything unrecognized degrades to class `unknown`
+with the captured text (spec: package-installation). Digest markers are
+evaluated before fetch markers.
+
+## 53. The crash-summary lines and the work-directory layout — verified on a failed compile
+
+A failed build prints (both variants of trap 50):
+`* The complete build log is located at '<wd>/temp/build.log'.`,
+`* The ebuild environment file is located at '<wd>/temp/environment'.`,
+`* Working directory: '<wd>'`. The work directory
+(`<PORTAGE_TMPDIR>/portage/<cat>/<pf>/`, verified at
+`/var/tmp/portage/<cat>/<pf>/` on the stand) holds: the empty phase markers
+`.setuped`, `.prepared`, `.unpacked`, `.configured`, `.die_hooks`; `temp/`
+with `build.log`, `environment`, and `logging/`; `build-info/<pf>.ebuild` —
+the snapshot of the ebuild the build actually used; `work/` with the sources;
+`files` symlinked into the repository's package directory; `.ipc/`,
+`distdir/`, `empty/`, `homedir/`. The PF directory and `work/` are
+`0700 portage:portage` — only the root daemon reads them (deployment docs).
+
+**Resolution:** `package_install_work_files` prefers the `Working directory:`
+line the runner recorded for the run and falls back to a settings-derived
+scan; phase reporting reads the markers (`.setuped` included); every
+artifact entry carries path, existence, size, and mtime.
+
+## 54. An explicit `--keep-going=n` overrides `EMERGE_DEFAULT_OPTS`' implied `-k`
+
+The stand's make.conf carries `EMERGE_DEFAULT_OPTS="--getbinpkg"`, and
+`--getbinpkg` implies `--keep-going`. A run of
+`emerge --keep-going=n <failing A> <failing B>` stopped at A: B was never
+attempted (one failure-marker pair in the log, no second build) — the
+command-line option beats the default-opts merge.
+
+**Resolution:** the runner's fail-fast invariant (always pass
+`--keep-going=n`) holds even on hosts whose default options imply `-k` —
+verified, not assumed (design decision 3).
+
+## 55. The per-package success markers, and emerge's own news notice
+
+Package start: `>>> Emerging (N of M) <cpv>::<repo>`; merge:
+`>>> Installing (N of M) <cpv>::<repo>`; per-package success:
+`>>> Completed (N of M) <cpv>::<repo>` — all three carry the `::repo`
+suffix. A run with unread GLEP 42 news ends with
+` * IMPORTANT: 26 news items need reading for repository 'gentoo'.` +
+` * Use eselect news read to view new items.` — emerge itself surfaces the
+news after merges.
+
+**Resolution:** the runner tracks the current package and the merged list
+from the `Emerging`/`Completed` marker pair, stripping the `::repo` suffix;
+the post-success news snapshot rides the completed result (spec:
+package-installation), corroborated by emerge's own notice.
+
+## 56. Pretend timing: resolution is the slow part, and it scales with the set
+
+On the QEMU stand with its minimal world,
+`emerge --pretend --deep --update @world` resolved in 5.7 s (7.0 s wall).
+On the host's 584-atom `@world`, the same command took 1 m 51 s wall —
+109.35 s of dependency resolution (backtrack 1/20).
+
+**Resolution:** the asynchronous pretend contract holds — the plan arrives
+through `install_status`, and no synchronous timeout path is needed (design
+decision 14).
+
+## 57. The merge-list grammar is rendered by `_emerge/resolver/output*.py` — read the source, not the man page
+
+The pretend merge list — the planning report the installation capability
+parses — is rendered by `_emerge/resolver/output.py` and
+`_emerge/resolver/output_helpers.py` of the installed portage (3.0.83,
+read on the host; the man page documents the symbols but not the layout).
+Verified facts the parser encodes:
+
+- **Entry prefixes**: `pkg.type_name` — `ebuild` or `binary` — for merges;
+  the literal `blocks` for blocker annotations (symbols `b` satisfied,
+  `B` unresolved); and the `operation` padded to 13 (`nomerge`,
+  `uninstall`) for non-merge entries.
+- **The symbol field is seven fixed positions** (`PkgAttrDisplay.__str__`):
+  interactive `I`; new/reinstall `N`/`r`; new-slot/replace `S`/`R`;
+  fetch-restriction `F`/`f`/binhost `g`; update `U`; downgrade `D`; and the
+  keyword mask `#` (hard), `*` (missing), `~` (unstable) — the mask column
+  prints only at verbosity > 1 (`include_mask_str`).
+- **Verbosity maps `--verbose`→3, unset→2, `--quiet`→1**
+  (`_DisplayConfig`), and slot, repository, and per-package size print
+  **only at 3** — a pretend run without `--verbose` reports entries with
+  no slot, no repository, and no size. USE strings print from 2, but the
+  change markers come from `_create_use_string`: `*` (transition), `%`
+  (added or removed) as **suffixes** on the token (`doc%*`, `(-doc%)`,
+  `-22*`); a bare `-flag` is not a change marker.
+- **Sizes are locale-grouped**: `localized_size` formats through
+  `locale.format_string(grouping=True)` — the captures carry U+202F
+  (narrow no-break space, `213\u202f547 KiB`) where another locale carries
+  none. A size parser must normalize every grouping separator.
+- **The summary line is portage's own arithmetic**: `Total: N package(s)
+  (X upgrades, Y downgrades, Z new, W in new slots, V reinstalls, U
+  binaries, T uninstalls, I interactive), Size of downloads: <size>`,
+  optionally followed by a `Fetch Restriction:` line and a
+  `Conflict: N blocks (all satisfied)` / `(N unsatisfied)` line (printed
+  only when the graph contains blocks; `output_helpers.py`) — the tool
+  reports these numbers, never recomputes them. After the plan, portage
+  appends `!!!` problem notices (a broken world file, masked-or-missing
+  members — with the atom list on the **next bare line**) and the news
+  notices.
+
+**Resolution:** the parser (`src/mcp_gentoo/emerge_plan.py`) encodes this
+grammar with the verbatim fields kept beside the parsed ones, and the
+runner passes `--verbose` for every pretend run so the full grammar
+prints. The captures live under `tests/integration/fixtures/emerge-output/`
+(`verbose-world-update-console.log`, `host-world-update-verbose.log`).
 
 ## When the traps resurface
 

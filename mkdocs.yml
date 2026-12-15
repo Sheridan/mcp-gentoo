@@ -31,6 +31,8 @@ nav:
   - URL fetch: url-fetch.md
   - Source extraction: package-source-extraction.md
   - Package documentation: package-documentation.md
+  - Package installation: package-installation.md
+  - Build diagnostics: package-build-diagnostics.md
   - Session history: session-history.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
@@ -62,6 +64,7 @@ nav:
       - "0021 — the session audit journal": adr/0021-session-audit-journal.md
       - "0022 — the data directory and automatic protection": adr/0022-data-directory-and-automatic-protection.md
       - "0023 — the Portage compatibility gate": adr/0023-portage-compat-gate.md
+      - "0024 — the installation run model": adr/0024-installation-run-model.md
 
 markdown_extensions:
   - toc:

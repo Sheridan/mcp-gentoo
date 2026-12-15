@@ -1,0 +1,12 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+
+Calculating dependencies ... done!
+Dependency resolution took 0.43 s (backtrack: 0/20).
+
+
+>>> Verifying ebuild manifests
+!!! A file is not listed in the Manifest: '/var/db/repos/mcgtest/mcgtest/mcgtest-digest/mcgtest-digest-1.0.ebuild'

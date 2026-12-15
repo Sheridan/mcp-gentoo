@@ -4,9 +4,13 @@ MCP server for Gentoo package management.
 
 **Status:** the server is in place — Streamable HTTP transport,
 bearer-token gate, loopback-only deployment, health route, and the systemd
-service artifact — and the first package capability has landed: the
-`inspect_package` tool (read only). Further package tools land with the
-changes that follow.
+service artifact — and the package capabilities have landed: inspection,
+search, files, dependencies, USE flags, sets, keywords, masks, licenses,
+profiles, repositories, news, toolchains, source extraction, documentation,
+the session journal, and — the host's first mutating package capability —
+asynchronous package installation and set updates with their build
+diagnostics ([ADR 0024](adr/0024-installation-run-model.md)). Package
+removal and dependency cleanup are still ahead.
 
 ## Gentoo only
 
@@ -42,6 +46,12 @@ may touch are curated in `tests/packages_for_tests` (see
   arguments, response shape, and what each field means.
 - [Package files](package-files.md) — the `list_package_files` tool:
   installed records, runtime detection, and what each entry's status means.
+- [Package installation](package-installation.md) — the installation
+  capability: asynchronous install and update runs, the single slot and
+  its guards, the status states, the failure vocabulary, and the
+  fail-fast loop.
+- [Build diagnostics](package-build-diagnostics.md) — the two read-only
+  maps of build evidence: the work directory and the ebuild sources.
 - [Host information](host-information.md) — the five `get_*_info` tools:
   OS, hardware, storage, SMART, and network reports, and the section-status
   vocabulary every one of them speaks.

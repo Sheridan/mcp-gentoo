@@ -1,0 +1,54 @@
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 164.60 s (backtrack: 1/20).
+
+[ebuild     U  ] dev-python/fqdn-1.6.0::gentoo [1.5.1-r2::gentoo] USE="-doc -test" PYTHON_TARGETS="python3_12 python3_13 python3_14 (-python3_14t) (-python3_15) (-python3_15t)" 124 KiB
+[ebuild     U  ] dev-python/jsonpointer-3.4::gentoo [3.1.1::gentoo] USE="-verify-provenance%" PYTHON_TARGETS="python3_12 python3_13 python3_14 (-python3_14t) (-python3_15) (-python3_15t)" 13 KiB
+[ebuild   R    ] dev-python/uri-template-1.3.0::gentoo  PYTHON_TARGETS="python3_12 python3_13 python3_14* (-python3_14t) (-python3_15) (-python3_15t) (-pypy3_11%) (-python3_11%*)" 22 KiB
+[ebuild     U  ] dev-python/pdm-backend-2.5.0::gentoo [2.4.8::gentoo] USE="-test" PYTHON_TARGETS="python3_12 python3_13 python3_14 (-python3_14t) (-python3_15) (-python3_15t)" 242 KiB
+[ebuild   R    ] dev-python/isoduration-20.11.0-r1::gentoo  USE="-test" PYTHON_TARGETS="python3_12 python3_13 python3_14* (-python3_14t) (-python3_15) (-python3_15t) (-pypy3_11%) (-python3_11%*)" 16 KiB
+[ebuild     U  ] dev-python/attrs-26.1.0::gentoo [25.4.0::gentoo] USE="-test -verify-provenance%" PYTHON_TARGETS="python3_12 python3_13 python3_14* (-python3_14t) (-python3_15) (-python3_15t) (-pypy3_11%) (-python3_11%*) (-python3_13t%)" 930 KiB
+[ebuild     U  ] dev-python/rpds-py-2026.9.1::gentoo [0.30.0::gentoo] USE="-debug -test -verify-provenance" PYTHON_TARGETS="python3_12 python3_13 python3_14 (-python3_14t) (-python3_15) (-python3_15t)" 3 140 KiB
+[ebuild   R    ] dev-python/referencing-0.37.0::gentoo  USE="-test -verify-provenance" PYTHON_TARGETS="python3_12 python3_13 python3_14* (-python3_14t) (-python3_15) (-python3_15t) (-pypy3_11%) (-python3_11%*)" 77 KiB
+[ebuild   R    ] dev-python/jsonschema-specifications-2025.9.1::gentoo  USE="-test -verify-provenance" PYTHON_TARGETS="python3_12 python3_13 python3_14* (-python3_14t) (-python3_15) (-python3_15t) (-pypy3_11%) (-python3_11%*)" 33 KiB
+[ebuild     U  ] dev-python/jsonschema-4.26.0::gentoo [4.25.1::gentoo] USE="-test -verify-provenance%" PYTHON_TARGETS="python3_12 python3_13 python3_14* (-python3_14t) (-python3_15) (-python3_15t) (-pypy3_11%) (-python3_11%*)" 358 KiB
+[ebuild     U ~] www-client/yandex-browser-26.10.0.1890::guru [26.10.0.1882::guru] USE="qt6" L10N="ru -cs -de -en-US -es -fr -it -ja -kk -pt-BR -pt-PT -tr -uk -uz -zh-CN -zh-TW" 208 598 KiB
+[ebuild  NS    ] llvm-core/llvm-23.1.6:23/23.1::gentoo [18.1.8-r6:18/18.1::gentoo, 19.1.7:19/19.1::gentoo, 20.1.8:20/20.1::gentoo, 21.1.8:21/21.1::gentoo, 22.1.8:22/22.1::gentoo] USE="binutils-plugin libffi xml zstd -debug (-debuginfod) -doc -exegesis -libedit -test -verify-sig -z3" ABI_X86="32 (64) (-x32)" LLVM_TARGETS="(AArch64) (AMDGPU) (ARM) (AVR) (BPF) (Hexagon) (Lanai) (LoongArch) (MSP430) (Mips) (NVPTX) (PowerPC) (RISCV) (SPIRV) (Sparc) (SystemZ) (VE) (WebAssembly) (X86) (XCore) -ARC -CSKY -DirectX -M68k -Xtensa" 0 KiB
+[ebuild  NS    ] llvm-core/llvm-toolchain-symlinks-23:23::gentoo [18-r1:18::gentoo, 19:19::gentoo, 20-r1:20::gentoo, 21:21::gentoo, 22:22::gentoo] USE="-multilib-symlinks -native-symlinks" 0 KiB
+[ebuild     U  ] llvm-core/llvmgold-23::gentoo [22::gentoo] 0 KiB
+[ebuild  NS    ] dev-util/spirv-llvm-translator-23.1.3:23::gentoo [20.1.5:20::gentoo, 21.1.7:21::gentoo, 22.1.6:22::gentoo] USE="-test" ABI_X86="32 (64) (-x32)" 0 KiB
+[ebuild  NS    ] llvm-core/clang-23.1.6-r1:23/23.1::gentoo [20.1.8:20/20.1::gentoo, 21.1.8:21/21.1::gentoo, 22.1.8:22/22.1::bentoo] USE="extra (pie) static-analyzer xml -debug -doc (-ieee-long-double) -test -verify-sig" ABI_X86="32 (64) (-x32)" LLVM_TARGETS="(AArch64) (AMDGPU) (ARM) (AVR) (BPF) (Hexagon) (Lanai) (LoongArch) (MSP430) (Mips) (NVPTX) (PowerPC) (RISCV) (SPIRV) (Sparc) (SystemZ) (VE) (WebAssembly) (X86) (XCore) -ARC -CSKY -DirectX -M68k -Xtensa" PYTHON_SINGLE_TARGET="python3_13 -python3_14 (-python3_15%)" 0 KiB
+[ebuild  NS    ] llvm-core/clang-toolchain-symlinks-23:23::gentoo [18:18::gentoo, 19:19::gentoo, 20:20::gentoo, 21:21::gentoo, 22:22::gentoo] USE="-gcc-symlinks -multilib-symlinks -native-symlinks" 0 KiB
+[ebuild  NS    ] llvm-runtimes/compiler-rt-23.1.6:23::gentoo [18.1.8-r2:18::gentoo, 19.1.7:19::gentoo, 20.1.8-r1:20::gentoo, 21.1.8:21::gentoo, 22.1.8:22::gentoo] USE="atomic-builtins (clang) -debug -test -verify-sig" ABI_X86="32 (64)" 0 KiB
+[ebuild  NS    ] llvm-runtimes/compiler-rt-sanitizers-23.1.6:23::gentoo [18.1.8-r6:18::gentoo, 19.1.7:19::gentoo, 20.1.8-r1:20::gentoo, 21.1.8:21::gentoo, 22.1.8:22::gentoo] USE="asan cfi (clang) ctx-profile dfsan gwp-asan hwasan libfuzzer lsan memprof msan nsan orc profile rtsan safestack scudo tsan ubsan xray -debug (-shadowcallstack) -test -verify-sig" ABI_X86="32 (64)" 0 KiB
+[ebuild  NS    ] llvm-runtimes/clang-runtime-23-r2:23::gentoo [18.1.8-r1:18::gentoo, 19.1.7-r2:19::gentoo, 20.1.8-r2:20::gentoo, 21.1.8-r1:21::gentoo, 22-r1:22::gentoo] USE="compiler-rt openmp sanitize -default-compiler-rt -default-libcxx -default-lld -libcxx -llvm-libunwind -polly" ABI_X86="32 (64) (-x32)" 0 KiB
+[ebuild     U  ] net-libs/webkit-gtk-2.54.3-r600:6/0::gentoo [2.54.0-r601:6/0::gentoo] USE="X avif gstreamer introspection jpegxl lcms pdf (seccomp) spell systemd wayland (-aqua) -custom-cflags -examples -gamepad -keyring" CPU_FLAGS_X86="sse sse2" 0 KiB
+[ebuild     U  ] net-libs/webkit-gtk-2.54.3-r410:4.1/0::gentoo [2.54.2-r400:4.1/0::gentoo] USE="X avif gstreamer introspection jpegxl lcms pdf (seccomp) spell systemd wayland (-aqua) -custom-cflags -examples -gamepad -keyring" CPU_FLAGS_X86="sse sse2" 0 KiB
+[ebuild     U  ] www-client/epiphany-50.6::gentoo [49.8.1::gentoo] USE="(-selinux) -test" 0 KiB
+[ebuild  NS    ] llvm-core/lld-23.1.6:23/23.1::gentoo [18.1.8:18/18.1::gentoo, 19.1.7:19/19.1::gentoo, 20.1.8:20/20.1::gentoo, 21.1.8-r1:21/21.1::gentoo, 22.1.8-r1:22/22.1::gentoo] USE="zstd -debug -test -verify-sig" LLVM_TARGETS="(AArch64) (AMDGPU) (ARM) (AVR) (BPF) (Hexagon) (Lanai) (LoongArch) (MSP430) (Mips) (NVPTX) (PowerPC) (RISCV) (SPIRV) (Sparc) (SystemZ) (VE) (WebAssembly) (X86) (XCore) -ARC -CSKY -DirectX -M68k -Xtensa" 0 KiB
+[ebuild  NS    ] llvm-core/lld-toolchain-symlinks-23:23::gentoo [18:18::gentoo, 19:19::gentoo, 20:20::gentoo, 21:21::gentoo, 22:22::gentoo] USE="-multilib-symlinks -native-symlinks" 0 KiB
+[ebuild     U ~] x11-misc/ly-1.5.0::guru [1.4.1::guru] USE="X" 0 KiB
+[ebuild   R   ~] media-sound/helvum-0.6.2::gentoo  USE="-debug" LLVM_SLOT="23* -20 -21 -22*" 0 KiB
+[ebuild     U  ] www-client/firefox-153.8.0:esr::gentoo [153.7.0:esr::gentoo] USE="X clang dbus gmp-autoupdate jpegxl (jumbo-build) system-av1 system-harfbuzz system-icu system-jpeg system-libevent system-libvpx system-webp telemetry wayland -debug -eme-free -gnome-shell -hardened -hwaccel -jack -libproxy -openh264 -pgo -pulseaudio (-selinux) -sndio -system-pipewire -system-png -test (-valgrind) -wasm-sandbox -wifi" LLVM_SLOT="23* -22*" 0 KiB
+[ebuild     U  ] media-libs/libsdl3-3.4.20::gentoo [3.4.18::gentoo] USE="X alsa dbus opengl pipewire udev usb vulkan wayland (-aqua) -bidi -doc -ibus -io-uring -jack -kms -oss -pulseaudio -sndio -test" ABI_X86="32 (64) (-x32)" CPU_FLAGS_X86="avx avx2 avx512f mmx sse sse2 sse3 sse4_1 sse4_2" 0 KiB
+[ebuild  N     ] dev-libs/kirigami-addons-1.16.1:6::gentoo  USE="-debug -test" 0 KiB
+[ebuild     U  ] media-sound/easyeffects-8.3.0::gentoo [7.2.5::gentoo] USE="-debug% (-calf%) (-doc%*) (-mda-lv2%) (-zamaudio%)" 0 KiB
+[ebuild  rR    ] gui-libs/wlroots-0.20.2:0.20::gentoo  USE="X drm lcms libinput session vulkan -liftoff -verify-sig -x11-backend -xcb-errors" 0 KiB
+[ebuild  rR   ~] gui-wm/hyprland-0.57.2:0/0.57.2::hyproverlay  USE="X dbus-session guiutils hyprpm systemd uwsm" LUA_SINGLE_TARGET="lua5-4" 0 KiB
+
+Total: 33 packages (15 upgrades, 1 new, 10 in new slots, 7 reinstalls), Size of downloads: 213 547 KiB
+
+!!! Problems have been detected with your world file
+!!! Please run emaint --check world
+
+
+!!! Ebuilds for the following packages are either all
+!!! masked or don't exist:
+app-misc/evemu games-util/steam-launcher media-fonts/twemoji-color-font net-libs/libcurl-debian www-plugins/rutoken-plugin
+
+ * IMPORTANT: 1 news items need reading for repository 'bentoo'.
+ * IMPORTANT: 9 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+

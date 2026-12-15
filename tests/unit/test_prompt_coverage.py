@@ -34,10 +34,12 @@ from mcp_gentoo import (
     file_tools,
     host_info,
     news,
+    package_build_diagnostics,
     package_dependencies,
     package_documentation,
     package_files,
     package_info,
+    package_install,
     package_keywords,
     package_licenses,
     package_masks,
@@ -83,6 +85,8 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     url_fetch: "url-fetch.md",
     package_source_extraction: "package-source-extraction.md",
     package_documentation: "package-documentation.md",
+    package_install: "package-installation.md",
+    package_build_diagnostics: "package-build-diagnostics.md",
     session_history: "session-history.md",
 }
 """Each tool module and the group file that must cover it (design decision 4)."""
@@ -159,9 +163,16 @@ WRITE_TOOLS = frozenset(
         "start_session",
         "close_session",
         "add_session_comment",
+        # The installation mutators (ADR 0024 in ``add-package-installation``):
+        # the two start tools merge packages onto the host, and the cancel
+        # kills a running process group; install_status is a read and is not
+        # here, and neither are the two build-diagnostics maps.
+        "install_packages",
+        "install_updates",
+        "cancel_install",
     }
 )
-"""The 34 write tools, hardcoded by design decision 4.
+"""The 37 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),
@@ -171,8 +182,9 @@ keyword configuration (the ADR 0009 precedent applied in
 ``add-package-masking``), the license configuration (the same precedent in
 ``add-package-license``), the USE-flag configuration (the make.conf
 write boundary of ADR 0017 in ``add-use-flag-write-tools``), the
-profile switch (ADR 0020 in ``add-profile-management``), and the session
-journal (ADR 0021 in ``add-session-history``). A new write tool breaks C5
+profile switch (ADR 0020 in ``add-profile-management``), the session
+journal (ADR 0021 in ``add-session-history``), and the installation run
+model (ADR 0024 in ``add-package-installation``). A new write tool breaks C5
 until it is classified here — an explicit, visible decision, which is the
 point.
 """

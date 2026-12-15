@@ -1,0 +1,14 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 5.69 s (backtrack: 0/20).
+
+[binary  N g   ] sys-apps/pciutils-3.15.0-1  USE="kmod udev zlib -dns -static-libs -verify-sig" ABI_X86="(64) -32 (-x32)" 
+[ebuild  NS   ~] dev-lang/rust-bin-1.100.0 [1.99.1]
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+

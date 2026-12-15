@@ -31,10 +31,12 @@ from mcp_gentoo import (
     host_info,
     logging_setup,
     news,
+    package_build_diagnostics,
     package_dependencies,
     package_documentation,
     package_files,
     package_info,
+    package_install,
     package_keywords,
     package_licenses,
     package_masks,
@@ -153,6 +155,7 @@ def test_build_server_registers_every_tool() -> None:
     add-news-tools task 3.2, add-toolchain-management task 4.2,
     add-url-fetch task 5.2, add-source-extraction task 4.2,
     add-package-documentation tasks 3.2/4.3,
+    add-package-installation tasks 6.1,
     add-session-history task 3.3)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
@@ -178,6 +181,8 @@ def test_build_server_registers_every_tool() -> None:
         url_fetch.TOOL_NAME,
         package_source_extraction.TOOL_NAME,
         *package_documentation.TOOL_NAMES,
+        *package_install.TOOL_NAMES,
+        *package_build_diagnostics.TOOL_NAMES,
         *session_history.TOOL_NAMES,
     ]
 
@@ -190,6 +195,33 @@ def test_fetch_url_carries_the_read_only_annotation() -> None:
     annotations = tools[url_fetch.TOOL_NAME].annotations
     assert annotations is not None
     assert annotations.read_only_hint is True
+
+
+def test_installation_tools_carry_their_annotations() -> None:
+    """The install tools' annotations state the run model: the starts mutate
+    without destroying, the status is strictly read-only, and the cancel is
+    the destructive one (add-package-installation task 6.1, ADR 0024)."""
+    server = build_server(CONFIG)
+    tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
+    for name in ("install_packages", "install_updates"):
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.read_only_hint is False
+        assert annotations.destructive_hint is False
+    status = tools["install_status"].annotations
+    assert status is not None
+    assert status.read_only_hint is True
+    cancel = tools["cancel_install"].annotations
+    assert cancel is not None
+    assert cancel.read_only_hint is False
+    assert cancel.destructive_hint is True
+    for name in ("package_install_work_files", "package_ebuild"):
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.read_only_hint is True
+    planning = tools["list_packages_updates"].annotations
+    assert planning is not None
+    assert planning.read_only_hint is True
 
 
 def test_documentation_tools_carry_the_read_only_annotations() -> None:

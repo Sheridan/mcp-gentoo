@@ -1,6 +1,6 @@
 # Global tour
 
-One session, every tool: eighteen natural-task scenarios that touch each of the
+One session, every tool: nineteen natural-task scenarios that touch each of the
 server's tool modules at least once, with deliberate error moments so the
 refusals get observed too. Deliberately not detailed — the group files under
 [`groups/`](groups/) are where the depth lives. Run this once after a change
@@ -13,7 +13,7 @@ The global tour exercises every tool, **including the write tools** — so it
 follows the disposable-target rule of [`README.md`](README.md): run it
 against the QEMU VM or another throwaway machine. The read scenarios and the
 refusal probes are safe anywhere; scenarios 5, 7, 8, 9, 10, 11, 12, 13, 15,
-17, and 18 mutate.
+17, 18, and 19 mutate.
 
 ## Prerequisites
 
@@ -404,6 +404,34 @@ Observe:
 3. `close_session` reports the summary counts, and a comment still lands
    after the close — the duty outlives the session.
 
+### 19. The installation loop
+
+```text
+Start a session for a package-installation request. First run a pretend
+install of app-misc/hello and report the plan the status carries. Then
+start the real install, poll the status while it runs, and report the
+current package and phase you see. When it completes, report what merged
+and handle whatever the news block says — read the news if there is any.
+Then start a pretend update of the world set and cancel it: I authorize
+the cancellation — report the cancelled status. Before closing the
+session, run the update-planning query for the world set and summarize
+the report it leaves in the status — counts, sizes, issues. Finally, map
+the ebuild sources of the installed package and close the session.
+```
+
+Observe:
+
+1. The pretend run needs no confirmation and changes nothing; its completed
+   status carries the merge plan.
+2. The real run's status shows the current package and phase while it
+   builds, then `completed` with the merged list and the news block — the
+   news duty after an upgrade is real, not decorative.
+3. `cancel_install` stops the pretend run on the authorization given in the
+   prompt — the operator gate is behavioral — and the status reports
+   `cancelled`.
+4. The session's journal shows both start calls deferred-recorded and
+   finalized by the runner: the audit trail closes itself.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -543,6 +571,19 @@ Package documentation:
 
 - `get_package_documentation`
 - `read_package_documentation`
+
+Package installation:
+
+- `install_packages`
+- `install_updates`
+- `install_status`
+- `cancel_install`
+- `list_packages_updates`
+
+Build diagnostics:
+
+- `package_install_work_files`
+- `package_ebuild`
 
 Session history:
 

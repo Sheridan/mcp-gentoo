@@ -1,0 +1,659 @@
+"""The install runner: spawns ``emerge`` for one install/update/pretend run.
+
+The runner half of the installation run model (design decisions 1, 3, 6, 10,
+11 of ``add-package-installation``; ADR 0024). The handler layer
+(:mod:`mcp_gentoo.package_install`) validates, guards, claims the slot, and
+journals the deferred record; this module owns the subprocess: it spawns
+``emerge`` with a replaceable :func:`_spawn` seam (so no unit test needs
+emerge or a network — the ``repo_sync._spawn`` pattern), reads its output
+**incrementally, line by line** (a full pipe buffer would stall emerge),
+feeds the observations to :mod:`mcp_gentoo.install_state`, classifies a
+failure from emerge's own markers, finalizes the session-journal record at
+the terminal outcome (design decision 6 — runner-side, so
+``install_status`` stays read-only), and carries the post-success news
+snapshot (design decision 12).
+
+The command line is fixed by the contract, not by the caller: ``--color=n``
+(the output is captured, and Portage colors even redirected output — trap
+50), ``--keep-going=n`` always (the fail-fast invariant, and an explicit
+command-line flag beats ``EMERGE_DEFAULT_OPTS``' implied ``-k`` — trap 54,
+design decision 3), never ``--jobs`` and never ``--ignore-default-opts``
+(design decision 4). ``LC_ALL=C`` pins the marker vocabulary against the
+daemon's locale.
+
+The marker vocabulary is the one verified on the QEMU stand against Portage
+3.0.83 and recorded as traps 48–56 of ``docs/portage-api-traps.md``; the
+raw captures live under ``tests/integration/fixtures/emerge-output/``.
+Every parser here degrades honestly: an unrecognized failure classifies as
+``unknown`` with the captured tail, never as a wrong verdict.
+"""
+
+from __future__ import annotations
+
+import collections
+import logging
+import os
+import re
+import signal
+import subprocess
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from mcp_gentoo import install_state, portage_news, session_journal
+from mcp_gentoo.emerge_plan import PlanCapture
+from mcp_gentoo.install_state import BuildPhase, ProblemClass, RunKind, RunOutcome, RunState
+from mcp_gentoo.portage_news import NewsCountStatus
+from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotRow, NewsSnapshotStatus
+
+logger = logging.getLogger(__name__)
+
+EMERGE = "emerge"
+"""The emerge command the runner spawns; resolved on the daemon's PATH."""
+
+_THREAD_NAME = "mcp-gentoo-install"
+"""The background thread's name, for logs and diagnostics."""
+
+_KILL_GRACE_SECONDS = 5.0
+"""How long a cancelled run's process group gets to exit on SIGTERM before SIGKILL."""
+
+_REASON_CAP = 300
+"""The character cap on a classified failure's reason (one marker line)."""
+
+_TAIL_CAP = 500
+"""The character cap on the unrecognized-failure reason's captured tail."""
+
+_TAIL_LINES = 200
+"""The bounded line buffer kept for the unrecognized-failure tail."""
+
+_UNAVAILABLE_REASON = "the unread-news count could not be taken"
+"""The fallback reason when the news facade reports a failure without one."""
+
+_RESOLUTION_CLASSES = frozenset(
+    {
+        ProblemClass.MASK,
+        ProblemClass.UNSTABLE,
+        ProblemClass.BLOCKER,
+        ProblemClass.USE_CHANGE,
+        ProblemClass.SLOT_CONFLICT,
+        ProblemClass.LICENSE,
+    }
+)
+"""Classes that describe a run which never reached a build — no failed package."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunRequest:
+    """One claimed run, as the handler layer hands it to the runner.
+
+    The slot is already claimed and the deferred journal record already
+    written when this arrives; :func:`start_run` only spawns.
+
+    Attributes:
+        kind: Install (explicit atoms) or update (a set).
+        targets: The atoms, or the set name without its ``@``.
+        pretend: Resolve and plan only; nothing merges.
+        noreplace: Install kind — skip already-merged atoms on the command
+            line (design decision 5); ignored for updates, where
+            ``--update`` implies ``--selective``.
+        add_to_world: Install kind — ``False`` maps to ``--oneshot``.
+        deep: Update kind — ``--deep``.
+        changed_use: Update kind — ``--changed-use``.
+        with_bdeps: Update kind — ``--with-bdeps=y``.
+        emptytree: Update kind — ``--emptytree`` (operator-gated upstream).
+    """
+
+    kind: RunKind
+    targets: tuple[str, ...]
+    pretend: bool = False
+    noreplace: bool = True
+    add_to_world: bool = True
+    deep: bool = False
+    changed_use: bool = False
+    with_bdeps: bool = False
+    emptytree: bool = False
+
+
+def build_command(request: RunRequest) -> list[str]:
+    """Map a :class:`RunRequest` onto the emerge argv — pure, contract-fixed.
+
+    The invariants live here and nowhere else: ``--keep-going=n`` always
+    (fail-fast), ``--color=n`` always (captured output, trap 50), no
+    ``--jobs`` and no ``--ignore-default-opts`` ever (the host's parallelism
+    policy is judged by the pre-launch gate, not overridden — design
+    decision 4), ``LC_ALL=C`` in the environment.
+    """
+    command = [EMERGE, "--color=n", "--keep-going=n"]
+    if request.pretend:
+        command.append("--pretend")
+        # Verbosity 3 is the only level that prints the merge list with
+        # slots, repositories, the mask column, sizes, and the USE change
+        # markers the planning report carries (design decision 17, trap 57).
+        command.append("--verbose")
+    if request.kind is RunKind.INSTALL:
+        if request.noreplace:
+            command.append("--noreplace")
+        if not request.add_to_world:
+            command.append("--oneshot")
+        command.extend(request.targets)
+    else:
+        command.append("--update")
+        if request.deep:
+            command.append("--deep")
+        if request.changed_use:
+            command.append("--changed-use")
+        if request.with_bdeps:
+            command.append("--with-bdeps=y")
+        if request.emptytree:
+            command.append("--emptytree")
+        command.extend(f"@{target}" for target in request.targets)
+    return command
+
+
+# --- the marker vocabulary (verified: traps 48–56) --------------------------------
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+"""Portage colors output even when redirected (trap 50); strip it all."""
+
+_EMERGING_RE = re.compile(r">>> Emerging (?:binary )?\((\d+) of (\d+)\) (\S+)")
+"""The current package: ``>>> Emerging (1 of 1) cat/pkg-ver::repo`` (trap 55)."""
+
+_COMPLETED_RE = re.compile(r">>> Completed \((\d+) of (\d+)\) (\S+)")
+"""Per-package success: ``>>> Completed (1 of 1) cat/pkg-ver::repo``."""
+
+_MERGING_RE = re.compile(r">>> Installing \((\d+) of (\d+)\) (\S+)")
+"""The merge step: ``>>> Installing (1 of 1) cat/pkg-ver::repo``."""
+
+_FAILED_TO_EMERGE_RE = re.compile(r">>> Failed to emerge (\S+), Log file:")
+"""The per-package failure summary — names the failed CPV (trap 52)."""
+
+_WORKDIR_RE = re.compile(r"Working directory: '([^']+)'")
+"""The crash-summary work-directory line (trap 53)."""
+
+_BUILD_LOG_RE = re.compile(r"The complete build log is located at '([^']+)'")
+"""The crash-summary build-log line; its grandparent is the work directory."""
+
+_PHASE_ERROR_RE = re.compile(r"\* ERROR: (\S+) failed \((\w+) phase\)")
+"""The build-phase failure marker: ``* ERROR: cpv::repo failed (compile phase)``."""
+
+_PHASE_MARKERS: tuple[tuple[re.Pattern[str], BuildPhase], ...] = (
+    (re.compile(r">>> (?:Unpacking|Source unpacked)"), BuildPhase.UNPACK),
+    (re.compile(r">>> (?:Preparing source|Source prepared)"), BuildPhase.PREPARE),
+    (re.compile(r">>> (?:Configuring source|Source configured)"), BuildPhase.CONFIGURE),
+    (re.compile(r">>> Compiling source"), BuildPhase.COMPILE),
+    (re.compile(r">>> (?:Install \S+ into|Completed installing)"), BuildPhase.INSTALL),
+    (re.compile(r">>> Installing \(\d+ of \d+\)"), BuildPhase.MERGE),
+)
+"""The phase lines, in the order the phases run (verified: trap 52–53, 55)."""
+
+# The ordered problem-marker table: the first class with a match wins, and
+# within a class the LAST matching line is the reason (the failure that ends
+# the run is the last one emerge prints). Order carries two verified rules:
+# the digest markers beat the fetch errors the re-fetch attempt produces
+# (trap 52), and the specific mask reasons beat the generic ``masked by:``.
+_MARKER_TABLE: tuple[tuple[ProblemClass, re.Pattern[str]], ...] = (
+    (
+        ProblemClass.DIGEST,
+        re.compile(r"_checksum_failure_|Refetching\.\.\. File renamed|masked by: corruption"),
+    ),
+    (ProblemClass.SANDBOX, re.compile(r"ACCESS DENIED|[Ss]andbox violation")),
+    (
+        ProblemClass.BLOCKER,
+        re.compile(r"\[blocks B|hard blocking|installed at the same time"),
+    ),
+    (
+        ProblemClass.UNSTABLE,
+        re.compile(r"masked by: missing keyword|keyword changes are necessary|masked by: keyword"),
+    ),
+    (ProblemClass.MASK, re.compile(r"masked by:|have been masked")),
+    (ProblemClass.USE_CHANGE, re.compile(r"USE changes are necessary")),
+    (
+        ProblemClass.LICENSE,
+        re.compile(
+            r"license changes are necessary|licenses? (?:are )?not accepted|unaccepted license"
+        ),
+    ),
+    (ProblemClass.SLOT_CONFLICT, re.compile(r"slot conflict|conflicting slots")),
+    (
+        ProblemClass.FETCH,
+        re.compile(r"Couldn't download|[Ff]ailed to fetch|fetch failed|Connection refused"),
+    ),
+    (ProblemClass.DISK, re.compile(r"No space left on device|disk full")),
+    (
+        ProblemClass.OOM,
+        re.compile(r"virtual memory exhausted|out of memory|Cannot allocate memory|\bKilled\b"),
+    ),
+    (
+        ProblemClass.LOCK,
+        re.compile(r"Another Portage process|Waiting for lock|acquire the lock"),
+    ),
+    (
+        ProblemClass.MERGE_COLLISION,
+        re.compile(r"[Cc]ollision|Refusing to merge|does not belong to"),
+    ),
+)
+"""The failure-marker table, in classification priority (trap 52)."""
+
+_PHASE_CLASS_MAP: dict[str, ProblemClass] = {
+    "compile": ProblemClass.COMPILE,
+    "configure": ProblemClass.CONFIGURE,
+    "test": ProblemClass.TEST,
+}
+"""The ``* ERROR: … failed (<phase> phase)`` phases with a dedicated class.
+
+The other phases (``unpack``, ``install``, ``setup``, …) have no dedicated
+enum value: the reason carries the marker text, and the class stays
+``unknown`` rather than guessing — an unpack failure is a corrupt distfile
+as often as it is a broken ``src_unpack``, and the LLM reads the reason
+either way.
+"""
+
+_LIVE_VERSION_RE = re.compile(r"(?:^|-)(?:9999|_p\d+|\d{8})(?:-r\d+)?$")
+"""The live-ebuild version shapes (``9999``, ``_p20240101``, ``20240101``)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Classification:
+    """The classified outcome of a failed run.
+
+    Attributes:
+        problem_class: The enum value the status reports.
+        failed_package: The failed CPV for build-phase classes, ``None``
+            for resolution-phase classes (the spec) and when no marker
+            names one.
+        reason: The marker line (capped), or for ``unknown`` the exit code
+            with the captured output tail.
+    """
+
+    problem_class: ProblemClass
+    failed_package: str | None
+    reason: str
+
+
+def strip_ansi(text: str) -> str:
+    """Remove the ANSI escape sequences Portage emits even when redirected."""
+    return _ANSI_RE.sub("", text)
+
+
+def _strip_repo(cpv: str) -> str:
+    """``cat/pkg-ver::repo`` → ``cat/pkg-ver`` — the status reports CPVs bare."""
+    return cpv.split("::", 1)[0]
+
+
+def _is_live_cpv(cpv: str) -> bool:
+    """Whether *cpv* carries a live-ebuild version shape (heuristic, trap 52)."""
+    version = cpv.rsplit("-", 1)[-1] if "-" in cpv else ""
+    return bool(version) and bool(_LIVE_VERSION_RE.search(version))
+
+
+def classify(
+    lines: list[str],
+    *,
+    current_package: str | None,
+    failed_to_emerge: str | None,
+    exit_code: int,
+    tail: collections.deque[str],
+) -> Classification:
+    """Classify a failed run from its captured output — pure.
+
+    Scans the ordered :data:`_MARKER_TABLE` (first matching class wins,
+    last matching line is the reason), then the ``* ERROR: … failed
+    (<phase> phase)`` marker for the three phases with a dedicated class.
+    An unrecognized failure is class ``unknown`` with the exit code and the
+    captured tail — the honest degradation the spec demands. The live
+    heuristic reclassifies a fetch/digest failure whose package carries a
+    live version shape as ``live`` (design note: liveness-attributable
+    fetch failure).
+    """
+    for problem, pattern in _MARKER_TABLE:
+        match_line: str | None = None
+        for line in lines:
+            if pattern.search(line):
+                match_line = line
+        if match_line is not None:
+            return _finish_class(problem, match_line, current_package, failed_to_emerge, tail)
+    error_match: re.Match[str] | None = None
+    for line in lines:
+        found = _PHASE_ERROR_RE.search(line)
+        if found:
+            error_match = found
+    if error_match is not None:
+        cpv = _strip_repo(error_match.group(1))
+        phase = error_match.group(2)
+        problem = _PHASE_CLASS_MAP.get(phase, ProblemClass.UNKNOWN)
+        reason = _clip(error_match.group(0), _REASON_CAP)
+        return Classification(
+            problem_class=problem,
+            failed_package=None if problem in _RESOLUTION_CLASSES else cpv,
+            reason=reason,
+        )
+    reason = f"emerge exited {exit_code}; last output: {''.join(tail).strip()[-_TAIL_CAP:]}"
+    return Classification(
+        problem_class=ProblemClass.UNKNOWN,
+        failed_package=failed_to_emerge,
+        reason=_clip(reason, _REASON_CAP + _TAIL_CAP),
+    )
+
+
+def _finish_class(
+    problem: ProblemClass,
+    line: str,
+    current_package: str | None,
+    failed_to_emerge: str | None,
+    tail: collections.deque[str],
+) -> Classification:
+    """Shape one classified marker line into a :class:`Classification`."""
+    if (
+        problem in (ProblemClass.FETCH, ProblemClass.DIGEST)
+        and current_package is not None
+        and _is_live_cpv(current_package)
+    ):
+        problem = ProblemClass.LIVE
+    failed = None
+    if problem not in _RESOLUTION_CLASSES:
+        failed = failed_to_emerge or current_package
+    return Classification(
+        problem_class=problem,
+        failed_package=failed,
+        reason=_clip(line.strip(), _REASON_CAP),
+    )
+
+
+def _clip(text: str, cap: int) -> str:
+    """Clip *text* to *cap* characters, marking the cut."""
+    text = " ".join(text.split())
+    return text if len(text) <= cap else text[: cap - 1] + "…"
+
+
+# --- the seams the unit suite replaces ----------------------------------------------
+
+
+def _spawn(command: list[str], env: dict[str, str]) -> subprocess.Popen[bytes]:
+    """Spawn *command*, merging stderr into stdout; the unit suite replaces this.
+
+    ``start_new_session=True`` makes the child its own process-group leader,
+    which is what lets :func:`cancel_active` kill the whole tree — emerge
+    plus its compilers — and not orphan the children (design decision 11).
+    """
+    return subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+        start_new_session=True,
+    )
+
+
+def _count_news() -> NewsSnapshot:
+    """Build the post-success unread-news snapshot; the unit suite replaces this.
+
+    The ``repo_sync._count_news`` mirror (design decision 12): a thin
+    wrapper over :func:`portage_news.count_news` whose failure never takes
+    the runner thread down — the run's own outcome is already recorded.
+    """
+    try:
+        result = portage_news.count_news(None)
+    except Exception as exc:
+        logger.error("unread-news count failed after an install run: %s", exc)
+        return NewsSnapshot(
+            status=NewsSnapshotStatus.UNAVAILABLE,
+            reason=f"the unread-news count failed: {exc}",
+        )
+    if result.status is not NewsCountStatus.OK:
+        return NewsSnapshot(
+            status=NewsSnapshotStatus.UNAVAILABLE,
+            reason=result.reason or _UNAVAILABLE_REASON,
+        )
+    rows = tuple(
+        NewsSnapshotRow(repository=entry.repository, unread=entry.unread)
+        for entry in result.counts
+        if entry.unread > 0
+    )
+    if result.total_unread > 0:
+        return NewsSnapshot(
+            status=NewsSnapshotStatus.UNREAD_NEWS,
+            unread_total=result.total_unread,
+            rows=rows,
+        )
+    return NewsSnapshot(status=NewsSnapshotStatus.NO_UNREAD_NEWS)
+
+
+def _signal_group(pid: int, sig: signal.Signals) -> None:
+    """Signal the process *group* led by *pid*; the unit suite replaces this."""
+    try:
+        pgid = os.getpgid(pid)
+    except (ProcessLookupError, PermissionError):
+        return
+    try:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError) as exc:
+        logger.warning("could not signal install process group %s: %s", pgid, exc)
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether *pid* still exists; the unit suite replaces this."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+# --- the run body -------------------------------------------------------------------
+
+
+def _kill_sequence(pid: int) -> None:
+    """SIGTERM the group, wait the grace, SIGKILL what is left (decision 11)."""
+    _signal_group(pid, signal.SIGTERM)
+    deadline = time.monotonic() + _KILL_GRACE_SECONDS
+    while time.monotonic() < deadline and _pid_alive(pid):
+        time.sleep(0.1)
+    if _pid_alive(pid):
+        _signal_group(pid, signal.SIGKILL)
+
+
+def _run(request: RunRequest) -> None:
+    """The background body: spawn, read line by line, record the outcome.
+
+    A spawn failure (emerge missing or unrunnable) is recorded as a failed
+    run rather than raised into the void, so ``install_status`` reports the
+    outcome either way. The output is read incrementally — never
+    ``communicate()`` — because a full pipe buffer would stall emerge
+    (design decision 10).
+    """
+    command = build_command(request)
+    env = {**os.environ, "LC_ALL": "C"}
+    try:
+        process = _spawn(command, env)
+    except OSError as exc:
+        logger.error("could not start %s: %s", command[0], exc)
+        install_state.record_outcome(
+            RunOutcome.FAILED,
+            problem_class=ProblemClass.UNKNOWN,
+            reason=f"the emerge subprocess could not be started: {exc}",
+        )
+        _finalize_journal()
+        return
+    install_state.record_spawned(process.pid)
+    run = install_state.status()
+    if run is not None and run.outcome is RunOutcome.CANCELLED:
+        # The cancellation landed between the claim and the spawn record —
+        # kill the child the cancel handler could not see yet.
+        _kill_sequence(process.pid)
+    current_package: str | None = None
+    failed_to_emerge: str | None = None
+    merged: list[str] = []
+    capture = PlanCapture()
+    planned_total: int | None = None
+    tail: collections.deque[str] = collections.deque(maxlen=_TAIL_LINES)
+    assert process.stdout is not None  # _spawn always pipes stdout
+    for raw in process.stdout:
+        line = strip_ansi(raw.decode("utf-8", errors="replace")).rstrip("\n")
+        tail.append(line + "\n")
+        # The capture reads the merge-list grammar on every run: real runs
+        # never print the merge list (trap 57), so their plan stays empty —
+        # the feed costs nothing and the notes/news notices ride along.
+        capture.feed(line)
+        emerging = _EMERGING_RE.search(line)
+        if emerging:
+            current_package = _strip_repo(emerging.group(3))
+            planned_total = int(emerging.group(2))
+            install_state.record_progress(
+                state=RunState.BUILDING, current_package=current_package, clear_phase=True
+            )
+            continue
+        if _MERGING_RE.search(line):
+            install_state.record_progress(state=RunState.BUILDING, phase=BuildPhase.MERGE)
+            continue
+        completed = _COMPLETED_RE.search(line)
+        if completed:
+            cpv = _strip_repo(completed.group(3))
+            merged.append(cpv)
+            state = RunState.BUILDING
+            if planned_total is not None and len(merged) >= planned_total:
+                state = RunState.FINISHING
+            install_state.record_progress(state=state, merged=tuple(merged))
+            continue
+        for pattern, phase in _PHASE_MARKERS:
+            if pattern.search(line):
+                install_state.record_progress(phase=phase)
+                break
+        failed = _FAILED_TO_EMERGE_RE.search(line)
+        if failed:
+            failed_to_emerge = _strip_repo(failed.group(1))
+            continue
+        workdir = _WORKDIR_RE.search(line)
+        if workdir and current_package is not None:
+            install_state.record_progress(work_dir=(current_package, workdir.group(1)))
+            continue
+        build_log = _BUILD_LOG_RE.search(line)
+        if build_log and current_package is not None:
+            parent = os.path.dirname(os.path.dirname(build_log.group(1)))
+            if parent:
+                install_state.record_progress(work_dir=(current_package, parent))
+    exit_code = process.wait() or 0
+    logger.debug("%s exited %s", " ".join(command), exit_code)
+    plan_fields: dict[str, Any] = {
+        "plan": tuple(capture.entries),
+        "blocks": tuple(capture.blocks),
+        "totals": capture.totals,
+        "resolution": capture.resolution,
+        "notes": tuple(capture.notes),
+        "news_notices": tuple(capture.news_notices),
+    }
+    if exit_code == 0:
+        # Only pretend runs print the merge list (trap 57's captures): a
+        # real run's completed list is the Completed markers, and nothing
+        # substitutes for them when the format drifts — empty is honest.
+        install_state.record_outcome(RunOutcome.COMPLETED, merged=tuple(merged), **plan_fields)
+        if not request.pretend:
+            install_state.record_news(_count_news())
+    else:
+        classification = classify(
+            _classified_lines(tail),
+            current_package=current_package,
+            failed_to_emerge=failed_to_emerge,
+            exit_code=exit_code,
+            tail=tail,
+        )
+        install_state.record_outcome(
+            RunOutcome.FAILED,
+            problem_class=classification.problem_class,
+            failed_package=classification.failed_package,
+            reason=classification.reason,
+            merged=tuple(merged),
+            **plan_fields,
+        )
+    _finalize_journal()
+
+
+def _classified_lines(tail: collections.deque[str]) -> list[str]:
+    """The lines the failure classifier scans — the bounded tail, verbatim.
+
+    The full output is not retained (a long build's stdout is megabytes);
+    emerge's failure markers print in the run's closing sections, which the
+    tail holds. The verified captures under
+    ``tests/integration/fixtures/emerge-output/`` confirm marker positions.
+    """
+    return [line.rstrip("\n") for line in tail]
+
+
+def _finalize_journal() -> None:
+    """Finalize the deferred session-journal record at the terminal outcome.
+
+    Design decision 6: runner-side, exactly once (the journal's own
+    ``finished`` flag is the dedup guard), targeting the initiating session
+    even when it has closed, and never reactivating it. A journal that
+    cannot be written never breaks the run's recorded outcome — the gap is
+    logged (ADR 0002) and the record stays ``finished: false``, the
+    documented "outcome unknown" signal.
+    """
+    reference = install_state.journal_reference()
+    run = install_state.status()
+    if reference is None or run is None or run.outcome is None:
+        return
+    session, record_id = reference
+    payload: dict[str, Any] = {
+        "status": str(run.outcome),
+        "kind": str(run.kind),
+        "targets": list(run.targets),
+        "pretend": run.pretend,
+        "elapsed": run.elapsed,
+    }
+    if run.outcome is RunOutcome.COMPLETED:
+        payload["merged"] = list(run.merged)
+        if run.pretend:
+            payload["plan"] = list(run.plan)
+    elif run.outcome is RunOutcome.FAILED:
+        payload["problem_class"] = str(run.problem_class) if run.problem_class else None
+        payload["failed_package"] = run.failed_package
+        payload["reason"] = run.reason
+    try:
+        session_journal.finalize_record(session, record_id, payload)
+    except session_journal.SessionNotFound:
+        logger.warning(
+            "journal session %s is gone; install record %s stays unfinished", session, record_id
+        )
+    except (OSError, TypeError, ValueError) as exc:
+        logger.warning("could not finalize install journal record %s: %s", record_id, exc)
+
+
+def start_run(request: RunRequest) -> None:
+    """Spawn the background thread for an already-claimed run.
+
+    The handler layer has claimed the slot (:func:`install_state.try_begin`)
+    and written the deferred journal record by the time this is called; the
+    thread is a daemon so a stuck emerge never blocks interpreter exit.
+    """
+    thread = threading.Thread(target=_run, args=(request,), name=_THREAD_NAME, daemon=True)
+    thread.start()
+    logger.debug("started async %s run: %s", request.kind, ", ".join(request.targets))
+
+
+def cancel_active() -> tuple[bool, int | None]:
+    """Cancel the tracked run; return ``(cancelled, pid)``.
+
+    Synchronous half: the state moves to ``cancelled`` before this returns,
+    so ``install_status`` reports it immediately (design decision 11).
+    Asynchronous half: a daemon thread signals the process group — SIGTERM,
+    the grace period, SIGKILL — because the kill sequence must not block the
+    caller. ``(False, None)`` when no run is active. A run whose pid is not
+    recorded yet (the spawn window) is still cancelled: the runner checks
+    the state right after recording the pid and kills then.
+    """
+    run = install_state.status()
+    if run is None or not run.running:
+        return (False, None)
+    install_state.record_cancelled()
+    pid = run.pid
+    if pid is not None:
+        thread = threading.Thread(
+            target=_kill_sequence, args=(pid,), name=_THREAD_NAME + "-kill", daemon=True
+        )
+        thread.start()
+    return (True, pid)

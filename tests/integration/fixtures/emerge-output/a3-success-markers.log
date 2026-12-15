@@ -1,0 +1,21 @@
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+>>> Verifying ebuild manifests
+>>> Emerging (1 of 1) app-misc/hello-2.12.3::gentoo
+>>> Downloading 'http://distfiles.gentoo.org/distfiles/layout.conf'
+>>> Downloading 'http://distfiles.gentoo.org/distfiles/32/hello-2.12.3.tar.gz'
+>>> Unpacking source...
+>>> Unpacking 'hello-2.12.3.tar.gz' to /var/tmp/portage/app-misc/hello-2.12.3/work
+>>> Source unpacked in /var/tmp/portage/app-misc/hello-2.12.3/work
+>>> Preparing source in /var/tmp/portage/app-misc/hello-2.12.3/work/hello-2.12.3 ...
+>>> Source prepared.
+>>> Configuring source in /var/tmp/portage/app-misc/hello-2.12.3/work/hello-2.12.3 ...
+>>> Source configured.
+>>> Compiling source in /var/tmp/portage/app-misc/hello-2.12.3/work/hello-2.12.3 ...
+>>> Source compiled.
+>>> Test phase [not enabled]: app-misc/hello-2.12.3
+>>> Install app-misc/hello-2.12.3 into /var/tmp/portage/app-misc/hello-2.12.3/image
+>>> Completed installing app-misc/hello-2.12.3 into /var/tmp/portage/app-misc/hello-2.12.3/image
+>>> Installing (1 of 1) app-misc/hello-2.12.3::gentoo
+>>> Recording app-misc/hello in "world" favorites file...
+>>> Completed (1 of 1) app-misc/hello-2.12.3::gentoo
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.

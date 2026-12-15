@@ -322,9 +322,52 @@ Observe:
    transcript — the journal is untouched, and the prompt forbade the writes
    explicitly.
 
+### 16. Installation state and build maps — look, don't run
+
+```text
+Without starting or installing anything: report the current or most recent
+install run the server tracks — there may be none, and idle is an honest
+answer. Then map the ebuild sources of app-misc/hello: the ebuild path,
+the files directory with its reference flags, and whether an installed
+copy exists. If the host has any build directories, map one with
+package_install_work_files — the map only; read a listed build log's tail
+with read_file if one is there. No run may be started and nothing may
+change.
+```
+
+Observe:
+
+1. `install_status` reports the tracked run honestly — `idle` before any
+   run since the daemon started.
+2. `package_ebuild` maps paths and reference flags without touching the
+   tree; the snapshot field appears only when a build left one.
+3. `package_install_work_files` is a map: contents come only from
+   `read_file`, and no install tool appears in the transcript.
+
+### 17. Update planning — look, don't merge
+
+```text
+Ask what updating the world set would do. Start the update-planning
+query, poll the status until the report is complete, and summarize it:
+the package counts, the download size, the entries whose USE or slot
+values changed, the blocks, and anything the issues or notes lists.
+Then confirm the host is untouched: the installed database is the same
+as before the query, and no run is left active.
+```
+
+Observe:
+
+1. The query needs no session and writes no journal record — it changes
+   nothing, and the transcript proves it.
+2. The report is portage's own planning output parsed: entries with
+   sources, symbols, old versions, sizes, and change markers; the totals
+   are the summary line's, not recomputed.
+3. The slot frees when the report lands — a second query starts
+   cleanly, and the status keeps the report until one replaces it.
+
 ## Covers
 
-The tools this tour exercises by name — exactly the 51 non-mutating tools,
+The tools this tour exercises by name — exactly the 55 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -425,6 +468,16 @@ Package documentation (reads only):
 
 - `get_package_documentation`
 - `read_package_documentation`
+
+Package installation (reads only):
+
+- `install_status`
+- `list_packages_updates`
+
+Build diagnostics (reads only):
+
+- `package_install_work_files`
+- `package_ebuild`
 
 Session history (reads only):
 

@@ -1,0 +1,42 @@
+# Emerge output fixtures — provenance
+
+Real captured emerge output from the QEMU test stand (Portage 3.0.83,
+`default/linux/amd64/23.0/desktop/systemd` profile, minimal world,
+`EMERGE_DEFAULT_OPTS="--getbinpkg"`), captured 2026-12-14/15 while
+verifying the installation run model (openspec change
+`add-package-installation`, research tasks 1.1–1.3). The failure scenarios
+ran against a throwaway overlay (`mcgtest`) built inside the VM; the
+stand's overlay is gone with the VM overlay, but these captures are the
+evidence the marker parsers in `src/mcp_gentoo/install_runner.py` encode.
+The verified formats are documented as traps 48–56 in
+`docs/portage-api-traps.md`.
+
+Fixture map (each failure line appears twice in the captures — colored in
+the live stream, plain in the end-of-run summary; trap 50):
+
+| File | Scenario |
+|---|---|
+| `00-fail-pretend.log` | overlay ebuild without a Manifest → `masked by: corruption` (trap 49) |
+| `01-fail-real.log` | compile-phase failure: `* ERROR: … failed (compile phase)`, crash summary lines (trap 52–53) |
+| `02-mask.log`, `r2-mask.log` | `package.mask` → `masked by: package.mask` |
+| `03-keyword.log`, `r2-keyword.log` | `KEYWORDS="-*"` → `masked by: missing keyword` |
+| `04-blocker.log`, `r2-blocker.log` | `[blocks B]` hard blocker against an installed package |
+| `05-fetch.log`, `r3-fetch.log` | unpack failure of a corrupt distfile (`gtar` error, `failed (unpack phase)`) |
+| `06-sandbox.log`, `r2-sandbox.log` | install-phase failure without `${S}` (superseded by `r4-sandbox.log`) |
+| `07-digest.log`, `r2-digest.log`, `r4-digest.log` | Manifest variants → corruption mask (trap 49) |
+| `r4-fetch.log` | true fetch failure: mirror 404s, `Couldn't download … Aborting.`, `Failed to emerge` |
+| `r4-sandbox.log` | sandbox violation: `ACCESS DENIED: open_wr_creat` |
+| `r5-digest.log` | digest mismatch: `Refetching... File renamed to …_checksum_failure_…` |
+| `r5-kg.log` | `--keep-going=n` overrides `EMERGE_DEFAULT_OPTS`' implied `-k`: run stopped at the first failing package (trap 54) |
+| `r6-conf1.log`, `r6-conf2.log`, `r7-conf1.log`, `r7-conf2.log` | config-protect outside a TTY: auto `._cfg0000_*`, no prompt, `needs updating` notice (trap 51); `r7-conf1.log` also proves the FILESDIR `doins` mechanism |
+| `r8-bg.log`, `r8-fg.log` | two concurrent emerges in their build phases: no lock contention observed (the lock rides the merge phase) |
+| `a1-remerge-default.log` | `[ebuild R ]` remerge of an installed atom by default; `--noreplace` plans nothing (trap 48) |
+| `a3-success-markers.log` | the success-marker sequence: `Emerging (N of M)`, phase lines, `Installing (N of M)`, `Recording … in "world"`, `Completed (N of M)`, and emerge's own news notice (trap 55) |
+| `a4-ask.log` | `--ask` outside a TTY: `"--ask" should only be used in a terminal. Exiting.` (trap 51) |
+| `timing-vm-world.log` | `--pretend --deep --update @world` on the stand's minimal world: 5.7 s resolution (trap 56) |
+| `verbose-world-update-console.log` | The operator's console `emerge @world -pvuDN` on the host: `[binary …]` binhost entries (`N g`, `gU`), soft `[blocks b]` lines, the USE change markers (`LLVM_SLOT="23%* -20 -21 -22*"`), per-entry sizes, the `~` mask column — the capture that exposed the original single-character parser's gap (trap 57) |
+| `host-world-update-verbose.log` | A full host run of `emerge --update --deep --changed-use --pretend --verbose @world`: 33 entries, the `Total: …, Size of downloads:` summary with a U+202F-grouped size, `!!!` world-problem notes whose atom list continues on the next bare line, news notices, multi-slot old versions (trap 57) |
+
+The unit suite's marker fixtures are inline strings derived from these
+captures; these raw logs stay here as the provenance the parsers were
+written against.

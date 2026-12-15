@@ -156,6 +156,33 @@ when to enable it (`systemctl enable mcp-gentoo`) is the administrator's
 decision. No target in this repository installs, enables, or writes anything
 to `/etc/systemd/system/` — the project ships artifacts, it does not deploy.
 
+## Package installation
+
+The installation capability (ADR 0024) has three deployment facts the
+administrator needs before enabling it:
+
+**The daemon runs as root.** Merging packages rewrites the system, and the
+build directories Portage leaves behind are `0700 portage:portage` — only
+the root daemon can read them, which is what the build-diagnostics maps
+(`package_install_work_files`, the `build-info` snapshot of
+`package_ebuild`) report on. The systemd unit's user is the boundary; a
+non-root deployment cannot install or map failed builds.
+
+**The host's `EMERGE_DEFAULT_OPTS` must not enable emerge-level
+parallelism.** The pre-launch gate refuses a real run with
+`parallel_jobs_unsupported` when the option carries `--jobs=N` (N > 1) or
+a bare `--jobs`/`-j` (unbounded): the service runs installs and updates
+with a single build job, and it judges the host's policy rather than
+overriding it. Remove the option or set `--jobs=1` in
+`/etc/portage/make.conf` to use the installation tools; `MAKEOPTS` (compile
+parallelism inside one package) is not affected.
+
+**The run PID file lives beside the sync one** —
+`/run/mcp-gentoo/install.pid` — so a restarted daemon detects an emerge
+orphaned by a crash instead of starting a second run onto the same tree.
+The directory must exist and be writable by the daemon's user (the unit's
+`RuntimeDirectory=` or an equivalent tmpfiles rule covers both PID files).
+
 ## Reverse proxies
 
 Whether a reverse proxy (nginx or anything else) sits in front of the service

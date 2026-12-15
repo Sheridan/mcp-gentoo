@@ -1,0 +1,18 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+
+Calculating dependencies ... * Missing digest for '/var/db/repos/mcgtest/mcgtest/mcgtest-digest/mcgtest-digest-1.0.ebuild'
+ done!
+Dependency resolution took 0.33 s (backtrack: 0/20).
+
+
+!!! All ebuilds that could satisfy "mcgtest/mcgtest-digest" have been masked.
+!!! One of the following masked packages is required to complete your request:
+- mcgtest/mcgtest-digest-1.0::mcgtest (masked by: corruption)
+
+For more information, see the MASKED PACKAGES section in the emerge
+man page or refer to the Gentoo Handbook.
+

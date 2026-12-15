@@ -1,0 +1,55 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+
+Calculating dependencies ... done!
+Dependency resolution took 0.44 s (backtrack: 0/20).
+
+
+>>> Verifying ebuild manifests
+
+>>> Emerging (1 of 1) mcgtest/mcgtest-digest-1.0::mcgtest
+Refetching... File renamed to '/var/cache/distfiles/mcgtest-nothing.tar.gz._checksum_failure_.fylr2e9t'
+
+>>> Downloading 'http://distfiles.gentoo.org/distfiles/bb/mcgtest-nothing.tar.gz'
+--2026-12-14 23:17:08--  http://distfiles.gentoo.org/distfiles/bb/mcgtest-nothing.tar.gz
+Resolving distfiles.gentoo.org... 109.61.92.50, 109.61.92.48, 109.61.92.56, ...
+Connecting to distfiles.gentoo.org|109.61.92.50|:80... connected.
+HTTP request sent, awaiting response... 404 Not Found
+2026-12-14 23:17:09 ERROR 404: Not Found.
+
+>>> Downloading 'https://distfiles.gentoo.org/distfiles/mcgtest-nothing.tar.gz'
+--2026-12-14 23:17:09--  https://distfiles.gentoo.org/distfiles/mcgtest-nothing.tar.gz
+Resolving distfiles.gentoo.org... 109.61.92.48, 109.61.92.53, 109.61.92.50, ...
+Connecting to distfiles.gentoo.org|109.61.92.48|:443... connected.
+HTTP request sent, awaiting response... 404 Not Found
+2026-12-14 23:17:10 ERROR 404: Not Found.
+
+>>> Downloading 'https://gentoo.osuosl.org/distfiles/mcgtest-nothing.tar.gz'
+--2026-12-14 23:17:10--  https://gentoo.osuosl.org/distfiles/mcgtest-nothing.tar.gz
+Resolving gentoo.osuosl.org... 64.50.236.52, 140.211.166.134, 64.50.233.100, ...
+Connecting to gentoo.osuosl.org|64.50.236.52|:443... connected.
+HTTP request sent, awaiting response... 404 Not Found
+2026-12-14 23:17:11 ERROR 404: Not Found.
+
+>>> Downloading 'https://ftp.halifax.rwth-aachen.de/gentoo/distfiles/mcgtest-nothing.tar.gz'
+--2026-12-14 23:17:11--  https://ftp.halifax.rwth-aachen.de/gentoo/distfiles/mcgtest-nothing.tar.gz
+Resolving ftp.halifax.rwth-aachen.de... 137.226.34.46, 2a00:8a60:e012:a00::21
+Connecting to ftp.halifax.rwth-aachen.de|137.226.34.46|:443... connected.
+HTTP request sent, awaiting response... 404 Not Found
+2026-12-14 23:17:11 ERROR 404: Not Found.
+
+>>> Downloading 'https://ftp.fau.de/gentoo/distfiles/mcgtest-nothing.tar.gz'
+--2026-12-14 23:17:11--  https://ftp.fau.de/gentoo/distfiles/mcgtest-nothing.tar.gz
+Resolving ftp.fau.de... 131.188.12.211, 2001:638:a000:1021:21::1
+Connecting to ftp.fau.de|131.188.12.211|:443... connected.
+HTTP request sent, awaiting response... 404 Not Found
+2026-12-14 23:17:11 ERROR 404: Not Found.
+
+!!! Couldn't download 'mcgtest-nothing.tar.gz'. Aborting.
+
+>>> Failed to emerge mcgtest/mcgtest-digest-1.0, Log file:
+
+>>>  '/var/tmp/portage/mcgtest/mcgtest-digest-1.0/temp/build.log'

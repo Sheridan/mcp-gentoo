@@ -1,0 +1,50 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+
+Calculating dependencies ... done!
+Dependency resolution took 0.43 s (backtrack: 0/20).
+
+
+>>> Verifying ebuild manifests
+
+>>> Emerging (1 of 1) mcgtest/mcgtest-sandbox-1.0::mcgtest
+ [31;01m*[0m ERROR: mcgtest/mcgtest-sandbox-1.0::mcgtest failed (install phase):
+ [31;01m*[0m   The source directory '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/work/mcgtest-sandbox-1.0' doesn't exist
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m            ebuild.sh, line  850:  Called __ebuild_main 'install'
+ [31;01m*[0m   phase-functions.sh, line 1164:  Called __dyn_install
+ [31;01m*[0m   phase-functions.sh, line  647:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		die "The source directory '${S}' doesn't exist"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=mcgtest/mcgtest-sandbox-1.0::mcgtest'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=mcgtest/mcgtest-sandbox-1.0::mcgtest'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/temp/environment'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0'
+ [31;01m*[0m S: '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/work/mcgtest-sandbox-1.0'
+
+>>> Failed to emerge mcgtest/mcgtest-sandbox-1.0, Log file:
+
+>>>  '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/temp/build.log'
+
+ * Messages for package mcgtest/mcgtest-sandbox-1.0:
+
+ * ERROR: mcgtest/mcgtest-sandbox-1.0::mcgtest failed (install phase):
+ *   The source directory '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/work/mcgtest-sandbox-1.0' doesn't exist
+ * Call stack:
+ *            ebuild.sh, line  850:  Called __ebuild_main 'install'
+ *   phase-functions.sh, line 1164:  Called __dyn_install
+ *   phase-functions.sh, line  647:  Called die
+ * The specific snippet of code:
+ *   		die "The source directory '${S}' doesn't exist"
+ * If you need support, post the output of `emerge --info '=mcgtest/mcgtest-sandbox-1.0::mcgtest'`,
+ * the complete build log and the output of `emerge -pqv '=mcgtest/mcgtest-sandbox-1.0::mcgtest'`.
+ * The complete build log is located at '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/temp/environment'.
+ * Working directory: '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0'
+ * S: '/var/tmp/portage/mcgtest/mcgtest-sandbox-1.0/work/mcgtest-sandbox-1.0'

@@ -175,11 +175,31 @@ def test_build_command_never_carries_jobs_or_default_opts_overrides() -> None:
             with_bdeps=True,
             emptytree=True,
         ),
+        RunRequest(kind=RunKind.UNINSTALL, targets=("app-text/html2text-2.2.3-r1",)),
     ):
         command = build_command(request)
         assert not any(token.startswith("--jobs") or token == "-j" for token in command)
         assert "--ignore-default-opts" not in command
         assert "--keep-going=n" in command  # the fail-fast invariant, always
+
+
+def test_build_command_unmerge_maps_the_concrete_targets() -> None:
+    """The uninstall argv is `--unmerge` plus the verbatim concrete atoms —
+    the slot-qualified forms the check resolved, so the run acts on exactly
+    what the operator approved (ADR 0025)."""
+    request = RunRequest(
+        kind=RunKind.UNINSTALL,
+        targets=("app-text/html2text-2.2.3-r1", "dev-java/openjdk-bin:25"),
+        pretend=False,
+    )
+    assert build_command(request) == [
+        "emerge",
+        "--color=n",
+        "--keep-going=n",
+        "--unmerge",
+        "app-text/html2text-2.2.3-r1",
+        "dev-java/openjdk-bin:25",
+    ]
 
 
 def test_build_command_install_flag_matrix() -> None:

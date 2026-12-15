@@ -49,26 +49,29 @@ DEFAULT_PID_FILE = "/run/mcp-gentoo/install.pid"
 """The PID file in effect when :data:`PID_FILE_ENV_VAR` is unset."""
 
 INSTALL_IN_PROGRESS = "install_in_progress"
-"""The status a start tool returns while an install run occupies the slot."""
+"""The status a start tool returns while a run occupies the slot."""
 
 INSTALL_IN_PROGRESS_REASON = (
-    "an install, update, or pretend run is already in progress; this daemon "
-    "keeps a single run slot — poll install_status for its progress, or wait "
-    "for it to finish"
+    "an install, update, pretend, or uninstall run is already in progress; "
+    "this daemon keeps a single run slot — poll the status tool of the "
+    "run's kind (install_status, or uninstall_status for an uninstall run) "
+    "for its progress, or wait for it to finish"
 )
 """The LLM-phrased reason carried with the :data:`INSTALL_IN_PROGRESS` refusal."""
 
 
 class RunKind(StrEnum):
-    """What the tracked run merges: explicit atoms, or a set update.
+    """What the tracked run does: merge atoms, update a set, or unmerge.
 
     Pretend is a mode (:attr:`InstallRun.pretend`), not a kind: a pretend
     install and a pretend update keep their kind so the status tells the
-    whole story.
+    whole story. Uninstall runs have no pretend mode — the removal check
+    call is their planning mode (ADR 0025).
     """
 
     INSTALL = "install"
     UPDATE = "update"
+    UNINSTALL = "uninstall"
 
 
 class RunState(StrEnum):
@@ -77,12 +80,14 @@ class RunState(StrEnum):
     ``resolving`` is the dependency calculation (no package is being built
     yet — on a large set this alone can take minutes); ``building`` is a
     package's fetch/compile/merge pipeline; ``finishing`` is the post-merge
-    tail (config protection, cleanup).
+    tail (config protection, cleanup); ``unmerging`` is the unmerge phase of
+    an uninstall run — the only phase it has (ADR 0025).
     """
 
     RESOLVING = "resolving"
     BUILDING = "building"
     FINISHING = "finishing"
+    UNMERGING = "unmerging"
 
 
 class BuildPhase(StrEnum):
@@ -150,8 +155,9 @@ class InstallRun:
     """A snapshot of the tracked run, for ``install_status``.
 
     Attributes:
-        kind: What the run merges.
-        targets: The atoms, or the single ``@set`` name.
+        kind: What the run does — merge atoms, update a set, or unmerge.
+        targets: The atoms, the single ``@set`` name, or the concrete
+            removal targets.
         pretend: Whether the run only resolves and plans.
         started_at: Epoch seconds the run began.
         finished_at: Epoch seconds it ended, ``None`` while running.

@@ -1,0 +1,12 @@
+ * waiting for lock on /var/db/.pkg.portage_lockfile ...                 [ ok ]
+
+Calculating dependencies ... done!
+  app-text/asciidoc-10.2.1 pulled in by:
+    sys-kernel/genkernel-4.3.17-r4 requires app-text/asciidoc
+
+>>> No packages selected for removal by depclean
+Packages installed:   751
+Packages in world:    27
+Packages in system:   50
+Required packages:    751
+Number to remove:     0

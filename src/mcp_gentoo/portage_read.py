@@ -2956,6 +2956,256 @@ def search_orphan_packages(
     return result
 
 
+# --- Removal support: installed resolution, slots, and reverse references ----------------
+
+
+@dataclass(frozen=True, slots=True)
+class ReverseReference:
+    """One installed package's dependency that names a removal target.
+
+    Attributes:
+        source_cpv: The installed package whose dependency declares the
+            target — never the target itself (a self-reference names no
+            reverse dependency).
+        dep_type: The dependency variable the token came from — ``RDEPEND``
+            and ``PDEPEND`` are the runtime references that mark a slot
+            active for the removal report; ``DEPEND``, ``BDEPEND``, and
+            ``IDEPEND`` are build-time context.
+        token: The dependency atom exactly as the host declares it, USE
+            brackets and slot operators included.
+    """
+
+    source_cpv: str
+    dep_type: str
+    token: str
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledTargetFacts:
+    """The per-target facts the removal check's report carries.
+
+    Attributes:
+        cpv: The installed version.
+        slot: Its ``SLOT`` value exactly as the vdb records it.
+        references: Every reverse reference naming the target, sorted by
+            ``(source_cpv, dep_type, token)``; empty when nothing installed
+            depends on it.
+    """
+
+    cpv: str
+    slot: str
+    references: tuple[ReverseReference, ...] = ()
+
+
+def installed_matches(atom: str) -> tuple[str, ...]:
+    """Every installed CPV *atom* matches, in Gentoo version order.
+
+    The resolution the removal check stands on: slot- and operator-aware
+    (``cat/pkg:25`` matches only slot 25, a bare atom every installed slot
+    — verified against Portage 3.0.83, ADR 0025) and vdb-based, so an
+    installed orphan version resolves like any other. It is the matcher
+    ``emerge --unmerge`` acts through, which is what makes the check's
+    target list the list the unmerge acts on. ``Atom.match`` is **not**
+    slot-aware (``:25`` "matches" a 27 cpv) and is never used for this.
+    The caller has validated *atom*.
+
+    Read only: no package state changes and no database lock is held when
+    the call returns.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        vardb = _build_vardb(settings)
+        cpv_sort_key = _build_cp_sort_key()
+        return tuple(sorted((str(cpv) for cpv in vardb.match(atom)), key=cpv_sort_key))
+
+
+_REMOVAL_DEP_KEYS: tuple[str, ...] = tuple(dep.value for dep in DepType)
+"""The five dependency variables the reverse-reference scan reads."""
+
+
+def removal_target_facts(cpvs: Sequence[str]) -> tuple[InstalledTargetFacts, ...]:
+    """Slots and reverse references for installed CPVs — one vdb scan.
+
+    A reverse reference is an installed package's dependency token that
+    matches the target through the vdb's slot-aware matcher (a bare token
+    matches every slot, ``:25`` only slot 25 — the semantics ``emerge``
+    itself uses, ADR 0025). USE conditionals are expanded against the
+    host's USE first — the ``_extract_dependencies`` evaluator — so a
+    reference whose condition is false on this host is not a reference,
+    and package-side USE brackets are stripped before matching.
+    Self-references (a target naming itself) are dropped; a dependency
+    source the vdb cannot read names no reference and is skipped. The scan
+    reads every installed CPV's dependency strings — the cost class of the
+    orphan scope's tree cross-reference.
+
+    Read only: no package state changes and no database lock is held when
+    the call returns.
+
+    Note:
+        Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
+    """
+    targets = tuple(cpvs)
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        vardb = _build_vardb(settings)
+        split = _build_cpv_split()
+        target_cps = frozenset(split(cpv)[0] for cpv in targets)
+        facts = _scan_target_facts(
+            targets,
+            cpv_all=_build_installed_cpv_all(vardb),
+            read_deps=_build_removal_dep_reader(vardb),
+            use_reduce=_build_use_reduce(),
+            uselist=tuple(settings["USE"].split()),
+            reference_matches=_build_removal_matcher(vardb, target_cps),
+            read_slot=_build_removal_slot_reader(vardb),
+        )
+    logger.debug(
+        "removal target facts: %s targets, %s references",
+        len(facts),
+        sum(len(entry.references) for entry in facts),
+    )
+    return facts
+
+
+def _scan_target_facts(
+    targets: Sequence[str],
+    *,
+    cpv_all: Callable[[], Sequence[str]],
+    read_deps: Callable[[str], tuple[Mapping[str, str], str | None] | None],
+    use_reduce: Callable[..., Sequence[Any]],
+    uselist: Sequence[str],
+    reference_matches: Callable[[str], Sequence[str]],
+    read_slot: Callable[[str], str],
+) -> tuple[InstalledTargetFacts, ...]:
+    """The pure scan core, every Portage seam injected (the module's
+    testability pattern — the unit suite feeds it fakes, no Gentoo needed).
+
+    Walks every installed CPV's five dependency variables, reduces each
+    string through ``use_reduce``, and matches every declared-atom token
+    through ``reference_matches`` — the injected slot-aware matcher. A
+    token that matches a target from another installed package is a
+    reference; the target's own declaration (``hit == source``) is not.
+    """
+    target_set = frozenset(targets)
+    references: dict[str, list[ReverseReference]] = {cpv: [] for cpv in targets}
+    for source in (str(cpv) for cpv in cpv_all()):
+        deps = read_deps(source)
+        if deps is None:
+            continue
+        raws, eapi = deps
+        for dep_type, raw in raws.items():
+            if not raw or not raw.strip():
+                continue
+            reduced = use_reduce(raw, uselist=uselist, eapi=eapi, flat=False)
+            for token in _reference_tokens(reduced):
+                for hit in target_set.intersection(reference_matches(token)):
+                    if hit == source:
+                        continue
+                    references[hit].append(
+                        ReverseReference(source_cpv=source, dep_type=dep_type, token=token)
+                    )
+    return tuple(
+        InstalledTargetFacts(
+            cpv=cpv,
+            slot=read_slot(cpv),
+            references=tuple(
+                sorted(
+                    references[cpv],
+                    key=lambda ref: (ref.source_cpv, ref.dep_type, ref.token),
+                )
+            ),
+        )
+        for cpv in sorted(targets)
+    )
+
+
+def _reference_tokens(reduced: Sequence[Any]) -> list[str]:
+    """The declared-atom tokens of one reduced dependency string.
+
+    ``use_reduce(flat=False)`` output carries ``||`` markers with the
+    alternatives as the following nested list; the grammar walk mirrors
+    :func:`_dependency_entries` — every OR alternative is a candidate, so
+    any one of them naming the target makes the target a reference. A
+    blocker (``!``) is not a reference and never matches.
+    """
+    tokens: list[str] = []
+
+    def walk(items: Sequence[Any]) -> None:
+        index = 0
+        while index < len(items):
+            token = items[index]
+            if token == _OR_MARKER:
+                group = items[index + 1]
+                walk(group if isinstance(group, (list, tuple)) else [group])
+                index += 2
+            elif isinstance(token, str) and not token.startswith("!"):
+                tokens.append(token)
+            index += 1
+
+    walk(list(reduced))
+    return tokens
+
+
+def _build_removal_dep_reader(
+    vardb: Any,
+) -> Callable[[str], tuple[Mapping[str, str], str | None] | None]:
+    """Bind the dependency reader: the five dep strings plus the EAPI of one
+    installed CPV, as ``use_reduce`` demands. The vdb carries the same aux
+    cache as the tree — verified on the host: every installed CPV answers
+    the six keys. A CPV that cannot answer is skipped: an unreadable
+    dependency source names no reference, and this scan is about references,
+    not about auditing the vdb (the search core's unreadable convention).
+    """
+
+    def read(cpv: str) -> tuple[Mapping[str, str], str | None] | None:
+        try:
+            values = vardb.aux_get(cpv, (*_REMOVAL_DEP_KEYS, "EAPI"))
+        except KeyError:
+            return None
+        raws = {key: str(value) for key, value in zip(_REMOVAL_DEP_KEYS, values[:-1], strict=True)}
+        return raws, str(values[-1]).strip() or None
+
+    return read
+
+
+def _build_removal_matcher(
+    vardb: Any, target_cps: frozenset[str]
+) -> Callable[[str], Sequence[str]]:
+    """Bind the token matcher: parse the token, keep only the ones whose
+    package is a removal target (the cheap half — ``Atom.cp``, the
+    ``_build_dep_cp`` precedent), strip the package-side USE brackets
+    (``Atom.without_use``, a property returning the Atom without them),
+    and match through the vdb's slot-aware matcher — the verified
+    ``emerge`` semantics. A token ``Atom`` cannot parse names no reference.
+    """
+    from portage.dep import Atom
+
+    def matches(token: str) -> Sequence[str]:
+        try:
+            atom = Atom(token)
+            if atom.cp not in target_cps:
+                return ()
+            cleaned = str(atom.without_use)
+        except Exception as exc:
+            warn_if_drift(exc, "portage_read._build_removal_matcher/Atom")
+            return ()
+        return [str(cpv) for cpv in vardb.match(cleaned)]
+
+    return matches
+
+
+def _build_removal_slot_reader(vardb: Any) -> Callable[[str], str]:
+    """Bind the slot reader: the ``SLOT`` the vdb records for one CPV."""
+
+    def read(cpv: str) -> str:
+        return str(vardb.aux_get(cpv, ("SLOT",))[0])
+
+    return read
+
+
 # --- Package search: Portage wiring ---------------------------------------------------
 
 

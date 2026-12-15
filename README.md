@@ -33,6 +33,7 @@ Regeneration map — domain → registry module → block → docs page:
 | Packages | `package_files` | Package files | `docs/package-files.md` |
 | Package installation | `package_install` | Package installation | `docs/package-installation.md` |
 | Package installation | `package_build_diagnostics` | Build diagnostics | `docs/package-build-diagnostics.md` |
+| Package removal | `package_uninstall` | Package removal | `docs/package-removal.md` |
 | USE flags | `use_flags` | USE flags | `docs/use-flags.md` |
 | USE flags | `package_use_flags` | USE flag configuration | `docs/package-use-flags.md` |
 | Host configuration | `package_sets` | Package sets | `docs/package-sets.md` |
@@ -106,6 +107,17 @@ regeneration never moves or removes it.
 |---|---|
 | `package_install_work_files` | Map the build work directory of a package's most recent build — a map, not the contents. |
 | `package_ebuild` | Map a package's ebuild sources: the tree ebuild, its ``files/`` references, the build snapshot. |
+
+### Package removal
+
+**Package removal** — full contract: [package-removal](docs/package-removal.md)
+
+| Tool | What it does |
+|---|---|
+| `uninstall_packages_check` | Resolve a package-removal request to the exact installed packages it would remove, and record the decision — with every package's full file list — in the session journal. |
+| `uninstall_packages` | Remove the chosen packages by starting an asynchronous ``emerge --unmerge`` run and answering ``started`` immediately. |
+| `uninstall_status` | Report the current or most recent uninstall run — the pull-style window into the removal, and the only status that reads uninstall runs (``install_status`` reports install, update, and pretend runs). |
+
 ### USE flags
 
 **USE flags** — full contract: [use-flags](docs/use-flags.md)

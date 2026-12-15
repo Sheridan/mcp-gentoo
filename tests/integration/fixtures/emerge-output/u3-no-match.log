@@ -1,0 +1,7 @@
+ * This action can remove important packages! In order to be safer, use
+ * `emerge -pv --depclean <atom>` to check for reverse dependencies before
+ * removing packages.
+
+--- Couldn't find 'app-text/nonexistent-probe-xyz' to unmerge.
+
+>>> No packages selected for removal by unmerge

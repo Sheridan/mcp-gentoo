@@ -9,7 +9,12 @@ ran against a throwaway overlay (`mcgtest`) built inside the VM; the
 stand's overlay is gone with the VM overlay, but these captures are the
 evidence the marker parsers in `src/mcp_gentoo/install_runner.py` encode.
 The verified formats are documented as traps 48–56 in
-`docs/portage-api-traps.md`.
+`docs/portage-api-traps.md`. The `u`-series captures were taken 2026-12-15
+while verifying the removal run model (openspec change `add-package-removal`,
+task 1.2) against the curated package `app-text/html2text`; the lock
+contention capture used a holder built on Portage's own mechanism
+(`fcntl.lockf` — a `flock(1)` holder does not contend, the lock namespaces
+are separate on Linux).
 
 Fixture map (each failure line appears twice in the captures — colored in
 the live stream, plain in the end-of-run summary; trap 50):
@@ -36,6 +41,9 @@ the live stream, plain in the end-of-run summary; trap 50):
 | `timing-vm-world.log` | `--pretend --deep --update @world` on the stand's minimal world: 5.7 s resolution (trap 56) |
 | `verbose-world-update-console.log` | The operator's console `emerge @world -pvuDN` on the host: `[binary …]` binhost entries (`N g`, `gU`), soft `[blocks b]` lines, the USE change markers (`LLVM_SLOT="23%* -20 -21 -22*"`), per-entry sizes, the `~` mask column — the capture that exposed the original single-character parser's gap (trap 57) |
 | `host-world-update-verbose.log` | A full host run of `emerge --update --deep --changed-use --pretend --verbose @world`: 33 entries, the `Total: …, Size of downloads:` summary with a U+202F-grouped size, `!!!` world-problem notes whose atom list continues on the next bare line, news notices, multi-slot old versions (trap 57) |
+| `u1-unmerge-success.log` | a real `emerge --unmerge` of one package: the warning banner, the `selected:`/`protected:`/`omitted:` plan block, `All selected packages: …`, the built-in 5-second safety countdown (`>>> Unmerging in: 5 4 3 2 1`, `_emerge/countdown.py`), and the per-package `>>> Unmerging (1 of 1) <cpv>...` marker — with **no completion marker**: the exit code is the outcome |
+| `u2-lock-contention.log` | lock contention captured with an `fcntl.lockf` holder: `* waiting for lock on /var/db/.pkg.portage_lockfile ... [ ok ]` — emerge waits, then proceeds and exits 0; the wait is informational, the `lock` class is for a run that fails on the lock |
+| `u3-no-match.log` | an unmerge atom matching nothing installed: exit 1, `--- Couldn't find '<atom>' to unmerge.` and `>>> No packages selected for removal by unmerge` |
 
 The unit suite's marker fixtures are inline strings derived from these
 captures; these raw logs stay here as the provenance the parsers were

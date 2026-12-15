@@ -431,7 +431,7 @@ MANIFEST: tuple[ContractEntry, ...] = (
         kind=EntryKind.CLASS_MEMBER,
         member="cp",
         purpose="dependency-token normalisation to bare category/package",
-        used_in="portage_files._build_dep_cp",
+        used_in="portage_files._build_dep_cp, portage_read._build_removal_matcher",
     ),
     ContractEntry(
         symbol="portage.dep.Atom",
@@ -439,6 +439,13 @@ MANIFEST: tuple[ContractEntry, ...] = (
         member="package_name",
         purpose="the atom's package name the runtime conventions key on",
         used_in="portage_files._build_package_name",
+    ),
+    ContractEntry(
+        symbol="portage.dep.Atom",
+        kind=EntryKind.CLASS_MEMBER,
+        member="without_use",
+        purpose="the dep atom stripped of package-side USE brackets, for the vdb matcher",
+        used_in="portage_read._build_removal_matcher",
     ),
     # --- exceptions the adapters catch ---
     ContractEntry(

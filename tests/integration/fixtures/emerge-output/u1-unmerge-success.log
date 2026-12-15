@@ -1,0 +1,24 @@
+ * This action can remove important packages! In order to be safer, use
+ * `emerge -pv --depclean <atom>` to check for reverse dependencies before
+ * removing packages.
+
+ app-text/html2text
+    selected: 2.2.3-r1 
+   protected: none 
+     omitted: none 
+
+All selected packages: =app-text/html2text-2.2.3-r1
+
+>>> 'Selected' packages are slated for removal.
+>>> 'Protected' and 'omitted' packages will not be removed.
+
+>>> Waiting 5 seconds before starting...
+>>> (Control-C to abort)...
+>>> Unmerging in: 5 4 3 2 1
+>>> Unmerging (1 of 1) app-text/html2text-2.2.3-r1...
+
+ * GNU info directory index is up-to-date.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+

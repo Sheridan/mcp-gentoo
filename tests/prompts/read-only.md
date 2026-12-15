@@ -474,6 +474,12 @@ Package installation (reads only):
 - `install_status`
 - `list_packages_updates`
 
+Package removal (reads only — the check writes the journal record and the
+uninstall removes packages, so neither belongs here; only the status is a
+read):
+
+- `uninstall_status`
+
 Build diagnostics (reads only):
 
 - `package_install_work_files`

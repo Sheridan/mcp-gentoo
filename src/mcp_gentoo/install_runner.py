@@ -91,8 +91,12 @@ class RunRequest:
     written when this arrives; :func:`start_run` only spawns.
 
     Attributes:
-        kind: Install (explicit atoms) or update (a set).
-        targets: The atoms, or the set name without its ``@``.
+        kind: Install (explicit atoms), update (a set), or uninstall
+            (concrete removal targets — the handler never sends a pretend
+            uninstall: the removal check call is its planning mode, ADR 0025).
+        targets: The atoms, the set name without its ``@``, or for uninstall
+            the concrete package atoms (cpv or slot-qualified) the operator
+            chose from a check report.
         pretend: Resolve and plan only; nothing merges.
         noreplace: Install kind — skip already-merged atoms on the command
             line (design decision 5); ignored for updates, where
@@ -137,6 +141,12 @@ def build_command(request: RunRequest) -> list[str]:
         if not request.add_to_world:
             command.append("--oneshot")
         command.extend(request.targets)
+    elif request.kind is RunKind.UNINSTALL:
+        # The concrete targets go through verbatim: they are the cpvs and
+        # slot-qualified atoms the check resolved and the operator chose, so
+        # the unmerge acts on exactly what the operator approved (ADR 0025).
+        command.append("--unmerge")
+        command.extend(request.targets)
     else:
         command.append("--update")
         if request.deep:
@@ -164,6 +174,20 @@ _COMPLETED_RE = re.compile(r">>> Completed \((\d+) of (\d+)\) (\S+)")
 
 _MERGING_RE = re.compile(r">>> Installing \((\d+) of (\d+)\) (\S+)")
 """The merge step: ``>>> Installing (1 of 1) cat/pkg-ver::repo``."""
+
+_UNMERGING_RE = re.compile(r">>> Unmerging \((\d+) of (\d+)\) (\S+?)\.\.\.")
+"""The per-package unmerge marker: ``>>> Unmerging (1 of 1) <cpv>...``
+(fixture ``u1-unmerge-success.log``). Unmerge has no per-package completion
+marker — the exit code is the outcome — and the ``(N of M)`` grammar mirrors
+``Emerging``, so the same progress bookkeeping carries the run."""
+
+_UNMERGE_LOCK_RE = re.compile(
+    r"waiting for lock|Another Portage process|acquire the lock", re.IGNORECASE
+)
+"""The lock vocabulary of a *failed* unmerge: a run that died on the database
+lock classifies as ``lock``. The wait itself is informational — a run that
+waited and continued exits 0 and never reaches the classifier (fixture
+``u2-lock-contention.log``)."""
 
 _FAILED_TO_EMERGE_RE = re.compile(r">>> Failed to emerge (\S+), Log file:")
 """The per-package failure summary — names the failed CPV (trap 52)."""
@@ -507,6 +531,23 @@ def _run(request: RunRequest) -> None:
                 state=RunState.BUILDING, current_package=current_package, clear_phase=True
             )
             continue
+        unmerging = _UNMERGING_RE.search(line)
+        if unmerging:
+            # Only uninstall output carries this marker. Unmerge has no
+            # per-package completion marker, so the list grows from the start
+            # markers: it is what uninstall_status reports as the unmerged
+            # packages, and on a completed run it is exactly the targets.
+            unmerged = _strip_repo(unmerging.group(3))
+            current_package = unmerged
+            planned_total = int(unmerging.group(2))
+            merged.append(unmerged)
+            install_state.record_progress(
+                state=RunState.UNMERGING,
+                current_package=unmerged,
+                clear_phase=True,
+                merged=tuple(merged),
+            )
+            continue
         if _MERGING_RE.search(line):
             install_state.record_progress(state=RunState.BUILDING, phase=BuildPhase.MERGE)
             continue
@@ -550,17 +591,33 @@ def _run(request: RunRequest) -> None:
         # Only pretend runs print the merge list (trap 57's captures): a
         # real run's completed list is the Completed markers, and nothing
         # substitutes for them when the format drifts — empty is honest.
+        # For an uninstall run the same field carries the unmerged packages.
         install_state.record_outcome(RunOutcome.COMPLETED, merged=tuple(merged), **plan_fields)
-        if not request.pretend:
+        if not request.pretend and request.kind is not RunKind.UNINSTALL:
+            # An uninstall run changes no tree, so it carries no news
+            # snapshot (ADR 0025).
             install_state.record_news(_count_news())
     else:
+        classified = _classified_lines(tail)
         classification = classify(
-            _classified_lines(tail),
+            classified,
             current_package=current_package,
             failed_to_emerge=failed_to_emerge,
             exit_code=exit_code,
             tail=tail,
         )
+        if (
+            request.kind is RunKind.UNINSTALL
+            and classification.problem_class is ProblemClass.UNKNOWN
+            and any(_UNMERGE_LOCK_RE.search(text) for text in classified)
+        ):
+            # A failed unmerge whose closing text names the database lock is
+            # the lock class, not the unknown fallback (spec: uninstall_status).
+            classification = Classification(
+                problem_class=ProblemClass.LOCK,
+                failed_package=classification.failed_package,
+                reason=classification.reason,
+            )
         install_state.record_outcome(
             RunOutcome.FAILED,
             problem_class=classification.problem_class,
@@ -606,9 +663,14 @@ def _finalize_journal() -> None:
         "elapsed": run.elapsed,
     }
     if run.outcome is RunOutcome.COMPLETED:
-        payload["merged"] = list(run.merged)
-        if run.pretend:
-            payload["plan"] = list(run.plan)
+        if run.kind is RunKind.UNINSTALL:
+            # The journal tells the truth about what the run did: an
+            # uninstall run unmerged these packages, never merged (ADR 0025).
+            payload["unmerged"] = list(run.merged)
+        else:
+            payload["merged"] = list(run.merged)
+            if run.pretend:
+                payload["plan"] = list(run.plan)
     elif run.outcome is RunOutcome.FAILED:
         payload["problem_class"] = str(run.problem_class) if run.problem_class else None
         payload["failed_package"] = run.failed_package

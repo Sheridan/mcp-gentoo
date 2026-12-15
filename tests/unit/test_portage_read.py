@@ -39,9 +39,11 @@ from mcp_gentoo.portage_read import (
     InspectionStatus,
     InstalledSearchMatch,
     InstalledSearchResult,
+    InstalledTargetFacts,
     InvalidCpvError,
     PackageFlagDescription,
     PackageInfo,
+    ReverseReference,
     SearchMatch,
     SearchResult,
     SearchStatus,
@@ -65,12 +67,14 @@ from mcp_gentoo.portage_read import (
     _iso_utc,
     _phrase_reasons,
     _ProfileDescriptions,
+    _reference_tokens,
     _references_flag,
     _repo_revisions,
     _require_cpv,
     _resolve_dependencies,
     _scan_package_descriptions,
     _scan_profile_descriptions,
+    _scan_target_facts,
     _scan_tree,
     _ScannedCpv,
     _search_orphans,
@@ -3026,3 +3030,188 @@ def test_atom_validator_stays_quiet_on_invalid_atoms(
         assert validate("dev-libs/*") is False
 
     assert caplog.text == ""
+
+
+# --- Removal support: the reverse-reference scan core (add-package-removal task 3.2) ---
+
+
+def _run_target_facts(
+    *,
+    installed: dict[str, dict[str, str]],
+    targets: list[str],
+    slots: dict[str, str] | None = None,
+    matches: dict[str, list[str]] | None = None,
+    unreadable: set[str] | None = None,
+    reduce_table: dict[str, list[Any]] | None = None,
+) -> tuple[InstalledTargetFacts, ...]:
+    """Run the reverse-reference core against fakes: *installed* maps one
+    source CPV to its raw dependency strings per type, *matches* is the
+    injected slot-aware token matcher (token -> matched CPVs), and
+    *reduce_table* overrides ``use_reduce`` per raw string."""
+    slots = {} if slots is None else slots
+    matches = {} if matches is None else matches
+    unreadable = set() if unreadable is None else unreadable
+    reduce_table = {} if reduce_table is None else reduce_table
+
+    def cpv_all() -> list[str]:
+        return sorted(installed)
+
+    def read_deps(cpv: str) -> tuple[Mapping[str, str], str | None] | None:
+        if cpv in unreadable:
+            return None
+        return installed.get(cpv, {}), "9"
+
+    def use_reduce(raw: str, **kwargs: Any) -> list[Any]:
+        assert kwargs.get("flat") is False, "trap 5: the OR extents stay unambiguous"
+        assert kwargs.get("uselist") == ("test",)
+        assert kwargs.get("eapi") == "9"
+        return reduce_table.get(raw, raw.split())
+
+    def reference_matches(token: str) -> list[str]:
+        return matches.get(token, [])
+
+    def read_slot(cpv: str) -> str:
+        return slots.get(cpv, "0")
+
+    return _scan_target_facts(
+        targets,
+        cpv_all=cpv_all,
+        read_deps=read_deps,
+        use_reduce=use_reduce,
+        uselist=("test",),
+        reference_matches=reference_matches,
+        read_slot=read_slot,
+    )
+
+
+TARGET = "dev-java/openjdk-bin-25.0.5.1_p2"
+SOURCE = "virtual/jdk-25-1"
+TOKEN = "dev-java/openjdk-bin:25"
+
+
+def test_target_facts_records_a_runtime_reference() -> None:
+    """The verified openjdk shape: virtual/jdk's RDEPEND names the slot,
+    the matcher resolves it to the installed CPV, the reference is recorded
+    with its dep type and verbatim token (spec: the check report flags)."""
+    facts = _run_target_facts(
+        installed={SOURCE: {"RDEPEND": TOKEN}},
+        targets=[TARGET],
+        slots={TARGET: "25"},
+        matches={TOKEN: [TARGET]},
+    )
+    assert facts == (
+        InstalledTargetFacts(
+            cpv=TARGET,
+            slot="25",
+            references=(ReverseReference(source_cpv=SOURCE, dep_type="RDEPEND", token=TOKEN),),
+        ),
+    )
+
+
+def test_target_facts_drops_self_references() -> None:
+    """A target naming itself is not a reverse dependency."""
+    facts = _run_target_facts(
+        installed={TARGET: {"RDEPEND": f"={TARGET}:25="}},
+        targets=[TARGET],
+        matches={f"={TARGET}:25=": [TARGET]},
+    )
+    assert facts[0].references == ()
+
+
+def test_target_facts_counts_a_target_that_is_also_a_source() -> None:
+    """Two removal targets, one depending on the other: the dependency is
+    a real reverse reference even though both are targets."""
+    other = "dev-java/openjdk-bin-27.0.1.1_p4"
+    facts = _run_target_facts(
+        installed={other: {"RDEPEND": TOKEN}},
+        targets=[TARGET, other],
+        matches={TOKEN: [TARGET]},
+    )
+    by_cpv = {entry.cpv: entry for entry in facts}
+    assert by_cpv[TARGET].references == (
+        ReverseReference(source_cpv=other, dep_type="RDEPEND", token=TOKEN),
+    )
+    assert by_cpv[other].references == ()
+
+
+def test_target_facts_skips_unreadable_sources_and_empty_strings() -> None:
+    """An unreadable dependency source names no reference and never breaks
+    the scan; an empty string is not reduced at all."""
+    facts = _run_target_facts(
+        installed={"cat/broken-1": {"RDEPEND": TOKEN}, "cat/empty-1": {"RDEPEND": ""}},
+        targets=[TARGET],
+        matches={TOKEN: [TARGET]},
+        unreadable={"cat/broken-1"},
+    )
+    assert facts[0].references == ()
+
+
+def test_target_facts_records_every_or_alternative() -> None:
+    """An OR group's every alternative is a candidate: the one that matches
+    the target makes it a reference."""
+    facts = _run_target_facts(
+        installed={SOURCE: {"RDEPEND": "|| ( other/pkg dev-java/openjdk-bin:25 )"}},
+        targets=[TARGET],
+        matches={TOKEN: [TARGET]},
+        reduce_table={"|| ( other/pkg dev-java/openjdk-bin:25 )": ["||", ["other/pkg", TOKEN]]},
+    )
+    assert facts[0].references == (
+        ReverseReference(source_cpv=SOURCE, dep_type="RDEPEND", token=TOKEN),
+    )
+
+
+def test_target_facts_ignores_matches_outside_the_targets() -> None:
+    """A token matching an installed CPV that is not a target names no
+    reference for the targets."""
+    facts = _run_target_facts(
+        installed={SOURCE: {"RDEPEND": TOKEN}},
+        targets=[TARGET],
+        matches={TOKEN: ["dev-java/openjdk-bin-26.9"]},
+    )
+    assert facts[0].references == ()
+
+
+def test_target_facts_records_build_time_references_with_their_type() -> None:
+    """Build-time references are context, recorded with their variable —
+    the handler derives the active mark from the runtime types only."""
+    facts = _run_target_facts(
+        installed={SOURCE: {"BDEPEND": TOKEN, "PDEPEND": TOKEN}},
+        targets=[TARGET],
+        matches={TOKEN: [TARGET]},
+    )
+    types = [(ref.source_cpv, ref.dep_type) for ref in facts[0].references]
+    assert types == [(SOURCE, "BDEPEND"), (SOURCE, "PDEPEND")]
+
+
+def test_target_facts_sorts_targets_and_references() -> None:
+    """The output is deterministic: targets sorted by cpv, references by
+    ``(source_cpv, dep_type, token)``."""
+    first = "dev-java/openjdk-bin-25.0.5.1_p2"
+    second = "dev-java/openjdk-bin-27.0.1.1_p4"
+    facts = _run_target_facts(
+        installed={
+            "z-source-1": {"RDEPEND": second},
+            "a-source-1": {"RDEPEND": second, "DEPEND": second},
+        },
+        targets=[second, first],
+        matches={second: [second], first: [first]},
+    )
+    assert [entry.cpv for entry in facts] == [first, second]
+    assert [ref.source_cpv for ref in facts[1].references] == [
+        "a-source-1",
+        "a-source-1",
+        "z-source-1",
+    ]
+    assert [ref.dep_type for ref in facts[1].references] == ["DEPEND", "RDEPEND", "RDEPEND"]
+
+
+def test_reference_tokens_walks_the_grammar() -> None:
+    """The token walk mirrors ``_dependency_entries``: OR markers expand to
+    their nested alternatives, blockers are not tokens."""
+    reduced: list[Any] = [
+        "||",
+        ["alpha/pkg", "||", ["beta/pkg", "gamma/pkg"]],
+        "!blocker/pkg",
+        "delta/pkg",
+    ]
+    assert _reference_tokens(reduced) == ["alpha/pkg", "beta/pkg", "gamma/pkg", "delta/pkg"]

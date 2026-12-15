@@ -32,6 +32,7 @@ nav:
   - Source extraction: package-source-extraction.md
   - Package documentation: package-documentation.md
   - Package installation: package-installation.md
+  - Package removal: package-removal.md
   - Build diagnostics: package-build-diagnostics.md
   - Session history: session-history.md
   - Query conventions: query-conventions.md
@@ -65,6 +66,7 @@ nav:
       - "0022 — the data directory and automatic protection": adr/0022-data-directory-and-automatic-protection.md
       - "0023 — the Portage compatibility gate": adr/0023-portage-compat-gate.md
       - "0024 — the installation run model": adr/0024-installation-run-model.md
+      - "0025 — the two-phase package removal contract": adr/0025-two-phase-package-removal.md
 
 markdown_extensions:
   - toc:

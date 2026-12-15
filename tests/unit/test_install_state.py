@@ -67,6 +67,32 @@ def test_try_begin_refuses_while_a_run_is_active(install_env: None) -> None:
     assert busy.pid is None
 
 
+def test_try_begin_claims_an_uninstall_run(install_env: None) -> None:
+    """The uninstall kind rides the same slot machinery (ADR 0025)."""
+    assert (
+        install_state.try_begin(RunKind.UNINSTALL, ("app-text/html2text-2.2.3-r1",), False) is None
+    )
+    run = install_state.status()
+    assert run is not None
+    assert run.kind is RunKind.UNINSTALL
+    assert run.targets == ("app-text/html2text-2.2.3-r1",)
+    assert run.pretend is False
+    assert run.running
+
+
+def test_busy_report_names_an_uninstall_holder(install_env: None) -> None:
+    """A second start's refusal identifies the holding kind — the payload's
+    ``kind`` is what tells the caller whether to poll install_status or
+    uninstall_status."""
+    assert (
+        install_state.try_begin(RunKind.UNINSTALL, ("app-text/html2text-2.2.3-r1",), False) is None
+    )
+    busy = install_state.try_begin(RunKind.INSTALL, ("app-misc/hello",), False)
+    assert busy is not None
+    assert busy.kind is RunKind.UNINSTALL
+    assert busy.targets == ("app-text/html2text-2.2.3-r1",)
+
+
 def test_try_begin_detects_an_orphan_pid_file(install_env: None) -> None:
     Path(install_state.pid_file_path()).write_text(f"{os.getpid()}\n", encoding="utf-8")
     busy = install_state.try_begin(RunKind.INSTALL, ("app-misc/hello",), False)

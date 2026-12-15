@@ -432,6 +432,27 @@ Observe:
 4. The session's journal shows both start calls deferred-recorded and
    finalized by the runner: the audit trail closes itself.
 
+### 20. The removal loop
+
+```text
+Still in the same session: run the removal check for app-misc/hello and
+report the resolved targets with their slots and flags. Then uninstall
+exactly what the check resolved, poll uninstall_status, and when it
+completes present the leftover files to me — remove nothing without my
+explicit approval — and close the loop according to my decision.
+```
+
+Observe:
+
+1. The check resolves concrete CPVs with slots, marks the active slot and
+   system membership, and its journal snapshot survives the unmerge — the
+   record that outlives the vdb entry.
+2. `uninstall_packages` refuses a package no check record covers — the
+   approval is structural, enforced by the server, not by the prompt.
+3. The completed status reports the unmerged package and the leftover
+   files; the model asks before touching anything, and `delete_path`
+   carries the protection model into the cleanup.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -579,6 +600,12 @@ Package installation:
 - `install_status`
 - `cancel_install`
 - `list_packages_updates`
+
+Package removal:
+
+- `uninstall_packages_check`
+- `uninstall_packages`
+- `uninstall_status`
 
 Build diagnostics:
 

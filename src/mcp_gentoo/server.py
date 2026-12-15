@@ -51,6 +51,7 @@ from mcp_gentoo import (
     package_search,
     package_sets,
     package_source_extraction,
+    package_uninstall,
     package_use_flags,
     portage_environment,
     profiles,
@@ -193,6 +194,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_source_extraction.register(server)
     package_documentation.register(server)
     package_install.register(server)
+    package_uninstall.register(server)
     package_build_diagnostics.register(server)
     session_history.register(server)
     logger.info(

@@ -46,6 +46,7 @@ from mcp_gentoo import (
     package_search,
     package_sets,
     package_source_extraction,
+    package_uninstall,
     package_use_flags,
     portage_environment,
     profiles,
@@ -86,6 +87,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     package_source_extraction: "package-source-extraction.md",
     package_documentation: "package-documentation.md",
     package_install: "package-installation.md",
+    package_uninstall: "package-removal.md",
     package_build_diagnostics: "package-build-diagnostics.md",
     session_history: "session-history.md",
 }
@@ -170,9 +172,17 @@ WRITE_TOOLS = frozenset(
         "install_packages",
         "install_updates",
         "cancel_install",
+        # The removal mutators (ADR 0025 in ``add-package-removal``): the
+        # uninstall removes packages and their recorded files from the host;
+        # the check is a journal writer — its record is durable machine
+        # state, the session-journal precedent above — so a read-only run
+        # may not call it either; uninstall_status is a read and is not
+        # here.
+        "uninstall_packages_check",
+        "uninstall_packages",
     }
 )
-"""The 37 write tools, hardcoded by design decision 4.
+"""The 39 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),
@@ -183,8 +193,9 @@ keyword configuration (the ADR 0009 precedent applied in
 ``add-package-license``), the USE-flag configuration (the make.conf
 write boundary of ADR 0017 in ``add-use-flag-write-tools``), the
 profile switch (ADR 0020 in ``add-profile-management``), the session
-journal (ADR 0021 in ``add-session-history``), and the installation run
-model (ADR 0024 in ``add-package-installation``). A new write tool breaks C5
+journal (ADR 0021 in ``add-session-history``), the installation run model
+(ADR 0024 in ``add-package-installation``), and the two-phase removal
+contract (ADR 0025 in ``add-package-removal``). A new write tool breaks C5
 until it is classified here — an explicit, visible decision, which is the
 point.
 """

@@ -33,11 +33,11 @@ SHALL use the recorded file list, not filesystem name guessing.
 
 The map SHALL report the package's homepage, the upstream URLs derivable
 from the metadata.xml `<upstream><remote-id>` entries of known types
-(github, gitlab, sourceforge), and a pointer to the metadata.xml file
-itself. Remote-id entries of unknown types SHALL be reported verbatim
-rather than dropped. The map SHALL NOT inline document text: long
-descriptions and maintainer details are reachable through the metadata
-pointer, not embedded in the map result.
+(github, gitlab, sourceforge), and a pointer to that file itself.
+Remote-ids of unknown types SHALL be reported verbatim, not dropped. The map
+SHALL NOT inline document text: long descriptions are reachable through the
+metadata pointer, not embedded in the result. Maintainer e-mail addresses MAY
+appear in a source entry's detail as configuration metadata.
 
 #### Scenario: remote-id yields an upstream URL
 

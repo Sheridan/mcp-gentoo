@@ -78,12 +78,13 @@ on the host and SHALL NOT synchronize it.
 
 ### Requirement: The server adds a repository by URL
 
-The server SHALL expose a tool that configures a repository from a sync URI
-supplied by the caller. The sync type SHALL come from an explicit parameter or
-be inferred from the URI scheme. An http(s) URI without an explicit sync type
-SHALL be refused with a status recommending the caller clarify the type. Before
-writing configuration the tool SHALL probe the URI to confirm it is a repository
-and SHALL verify the matching VCS tool is present.
+The server SHALL expose a tool configuring a repository from a sync URI.
+The sync type SHALL come from an explicit parameter or be inferred from the
+URI scheme. An http(s) URI without an explicit sync type SHALL be refused,
+recommending the caller clarify the type. Before writing the tool SHALL
+verify the matching VCS tool is present and SHALL probe the URI to confirm
+it is a repository — a sync type without a probe (all but git and rsync) is
+accepted on the tool check alone.
 
 #### Scenario: A git URI is added
 
@@ -99,8 +100,14 @@ and SHALL verify the matching VCS tool is present.
 
 #### Scenario: The URI is not a repository
 
-- **WHEN** the probe of the URI does not confirm a repository
+- **WHEN** the probe of a probed URI does not confirm a repository
 - **THEN** the tool reports a probe-failure status and writes nothing
+
+#### Scenario: A sync type without a probe is accepted on the tool check
+
+- **WHEN** the URI's sync type has no probe implementation and the matching
+  VCS tool is present
+- **THEN** the repository is configured without a probe confirmation
 
 ### Requirement: The server removes a repository's configuration and tree
 

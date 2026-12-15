@@ -178,9 +178,14 @@ instruction that names the next call.
 | Call-level `status` | Tool | When |
 |---|---|---|
 | `ok` | mask/unmask/list | The call did what it asked; per-package detail is in `applied`/`rejected` (writes) or `masks`/`unmasks` (list). |
+| `no_active_session` | mask/unmask | No session is active — call `start_session` first. |
 | `empty_parameter` | mask/unmask | `packages` was empty — or `mask_package`'s `reason` was empty; the reason names it. |
 | `migration_blocked_by_wildcards` | mask/unmask | The migration gate fired; nothing was touched. |
 | `invalid_atom` | list | The filter is not a configuration-entry atom form. |
+
+The write tools are gated by the session journal like every other host
+mutation: they refuse with `no_active_session` outside a session and record
+their payload on success. The listing tool is state-neutral and ungated.
 
 ## `list_configured_masks` — the overview
 

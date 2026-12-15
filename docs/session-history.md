@@ -69,12 +69,13 @@ failed stands — the result reports the audit gap and the server logs a
 warning; a broken trail is visible, never silent.
 
 `finished` means **concluded**, not succeeded. A mutation that returns
-before its work completes (`sync_repository`) records `finished: false`
-with its immediate result; `sync_status` finalizes the record in place —
-exactly once, the flag being the dedup guard — when it first observes the
-outcome. A clean failure concludes too, with the failure in the result; a
-daemon death before any observation leaves `finished: false`, the visible
-crash signal the two failure modes must not share.
+before its work completes records `finished: false` with its immediate
+result, and the component owning the work finalizes it — exactly once, the
+flag being the dedup guard: the runner of an installation or uninstallation
+run at the run's end, polled or not; `sync_status`, when it first observes
+the outcome of a sync. A clean failure concludes too, with the failure in
+the result; a daemon death before finalization leaves `finished: false`,
+the visible crash signal the two failure modes must not share.
 
 Comments are session-level: one reason usually covers a whole request, not
 a single call. `add_session_comment` appends a comment file — a local-time

@@ -66,12 +66,13 @@ failure SHALL be reported with that reason, never retried automatically.
 
 ### Requirement: Extraction is confined to the scratch root and uses safe unpacking
 
-Each archive SHALL be unpacked under the configured scratch root
-(`/tmp/mcp-gentoo/<pf>/` by default), in its own subdirectory named after
-the distfile. Extraction SHALL use the stdlib safe filter for tar
-(`filter='data'`) and an equivalent traversal guard for zip: members with
-absolute paths, parent traversal, or links escaping the target SHALL be
-refused, and no file SHALL be written outside the scratch root.
+Each archive SHALL be unpacked under the configured scratch root (default
+`/tmp/mcp-gentoo/`), in a per-package directory named after the flattened
+CPV (`<category>-<package>-<version>`), within a subdirectory named after the
+distfile. Extraction SHALL use the stdlib safe filter for tar (`filter='data'`)
+and an equivalent traversal guard for zip: members with absolute paths, parent
+traversal, or links escaping the target SHALL be refused, and no file SHALL be
+written outside the scratch root.
 
 #### Scenario: Traversal attack refused
 

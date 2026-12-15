@@ -3,13 +3,13 @@
 MCP server for Gentoo package management.
 
 **Status: under development.** The server is in place — Streamable HTTP
-transport, bearer-token gate, loopback-only deployment — with the package,
-filesystem, host, news, toolchain, fetch, and package-installation
-capabilities landed; see the tools table below. Direct package management
-is half landed: installing and updating packages works
-([ADR 0024](docs/adr/0024-installation-run-model.md)); removing packages
-and cleaning dependencies is **not implemented yet**. This block is removed
-once those tools land.
+transport, bearer-token gate, loopback-only deployment — and every
+capability in the tools table below has landed. Direct package management
+is complete except for dependency cleaning: installing and updating
+([ADR 0024](docs/adr/0024-installation-run-model.md)) and two-phase
+removal ([ADR 0025](docs/adr/0025-two-phase-package-removal.md)) work;
+depclean is **not implemented yet**. This block is removed once that tool
+lands.
 
 ## Tools
 

@@ -175,8 +175,9 @@ special files; listing a path that is not a directory reports
 walks each root — files or directories — **without following symlinked
 directories**, in its own thread while the server keeps serving. The `name`
 pattern is a case-sensitive unanchored regex matched against full paths; the
-`content` pattern matches file lines line by line — when it is empty, only
-names are matched and no content is read; when both are given, both must
+`content` pattern matches file lines line by line — when it is empty, no
+content is read and every entry matches the name pattern alone; when both
+are given, both must
 match. A pattern that cannot compile reports `invalid_pattern`; missing or
 unreadable roots are surfaced with a reason, never silently skipped.
 

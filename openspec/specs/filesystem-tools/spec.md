@@ -140,15 +140,17 @@ expired id SHALL report `not_found`.
 
 A search SHALL take root paths (files or directories) and an optional name
 pattern following the query-conventions grammar — case-sensitive unanchored
-regex, `invalid_pattern` when it cannot compile. An optional content pattern
-SHALL search file contents line by line; when empty, only names are matched
-and no content is read. Missing or unreadable roots SHALL be surfaced with a
-reason, not dropped. A root walk SHALL not follow symlinked directories.
+regex, `invalid_pattern` when it cannot compile. The name pattern SHALL match
+each entry's full path; empty matches all. An optional content pattern SHALL
+search file contents line by line; empty reads nothing. Missing or unreadable
+roots SHALL be surfaced with a reason, not dropped. A root walk SHALL not
+follow symlinked directories.
 
 #### Scenario: A name-only search runs
 
 - **WHEN** a search is launched without a content pattern
-- **THEN** roots are walked and entries are matched by name without reading content
+- **THEN** roots are walked and entries are matched against their full paths
+  without reading content
 
 #### Scenario: A content search runs
 

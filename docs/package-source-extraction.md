@@ -16,6 +16,9 @@ It is the one tool of the documentation-discovery set that **writes to
 disk** — and the only place it writes is the scratch root
 (`/tmp/mcp-gentoo` by default) plus DISTDIR, through Portage. The tree,
 the installed database, and the system configuration are never touched.
+Every archive lands under a per-package directory named after the
+flattened CPV (`<category>-<package>-<version>`), within a subdirectory
+named after the distfile.
 
 ## Calling it
 

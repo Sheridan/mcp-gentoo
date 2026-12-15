@@ -138,10 +138,15 @@ own and every package not applied comes back with a reason.
 | Call-level `status` | Tool | When |
 |---|---|---|
 | `ok` | add/remove/list | The call did what it asked; per-package detail is in `applied`/`rejected` (writes) or `entries` (list). |
+| `no_active_session` | add/remove | No session is active — call `start_session` first. |
 | `empty_parameter` | add/remove | `packages` or `keywords` was empty — the reason names it. |
 | `invalid_keyword` | add/remove | A token broke the grammar — the reason names it and the valid forms. |
 | `migration_blocked_by_wildcards` | add/remove | The migration gate fired; nothing was touched. |
 | `invalid_atom` | list | The filter is not a configuration-entry atom form. |
+
+The write tools are gated by the session journal like every other host
+mutation: they refuse with `no_active_session` outside a session and record
+their payload on success. The listing tool is state-neutral and ungated.
 
 `remove_keywords` preserves the remainder of a line: removing `~amd64` from
 `cat/pkg ~amd64 ~x86` leaves `cat/pkg ~x86`. A record left without tokens is

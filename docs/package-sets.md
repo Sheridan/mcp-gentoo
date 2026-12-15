@@ -189,10 +189,18 @@ Every response carries `status` and `reason` (`null` when the call succeeds);
 |---|---|---|
 | `found` | `get_set` | The set was resolved; `atoms` is one sorted page of its members. |
 | `ok` | create/delete/add/remove | The call did what it asked — for an edit, the valid atoms applied and the rest are listed under `rejected`. |
+| `no_active_session` | create/delete/add/remove | No session is active — call `start_session` first. |
+| `sync_in_progress` | `get_set` | A repository synchronization runs — membership resolves against the tree, which the sync is mutating. |
 | `system_set` | delete/add/remove | The named set is a system set; system sets are read-only, so the write is refused. |
 | `set_not_found` | get/delete/add/remove | No set carries the name. |
 | `set_exists` | `create_set` | The name collides with an existing set or a file at the target path. |
 | `invalid_set_name` | `create_set` | The name breaks the grammar above. |
+
+The write tools are gated by the session journal like every other host
+mutation: they refuse with `no_active_session` outside a session and record
+their payload on success. The reads split by what they touch: `get_set`
+resolves membership against the tree and carries the sync guard; `list_sets`
+reads configuration only and stays callable.
 
 A failure inside Portage itself propagates and fails the call rather than
 guessing.

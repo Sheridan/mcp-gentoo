@@ -41,10 +41,11 @@ reported as `added`.
 ### Requirement: remove_keywords withdraws named tokens and preserves the rest
 
 The server SHALL provide a `remove_keywords` tool that removes exactly the
-named keyword tokens from the targeted package's configuration records,
-preserving every other token on the line. A record left without tokens SHALL
-be removed, returning the package to its tree-defined keywords. An atom with
-no configured record SHALL be reported as `not_found`. Removal SHALL apply
+named tokens from the targeted package's configuration records, preserving
+every other token on the line. A record left without tokens SHALL be removed,
+returning the package to its tree-defined keywords. An atom with no
+configured record, or whose records carry none of the requested tokens,
+SHALL report `not_found`, its reason naming the case. Removal SHALL apply
 partially: one atom's failure SHALL NOT block another.
 
 #### Scenario: Partial removal preserves the remainder
@@ -63,6 +64,14 @@ partially: one atom's failure SHALL NOT block another.
 
 - **WHEN** the client removes tokens for an atom with no configuration record anywhere
 - **THEN** the result reports that atom as `not_found`
+- **AND** no file is modified for it
+
+#### Scenario: Records without the tokens report not_found
+
+- **WHEN** the client removes tokens for an atom whose configured records
+  exist but carry none of the requested tokens
+- **THEN** the result reports that atom as `not_found` with a reason stating
+  that the records carry none of the requested tokens
 - **AND** no file is modified for it
 
 ### Requirement: Keyword tokens are validated call-level before any write
@@ -294,3 +303,23 @@ files. Consolidation SHALL only remove records from other files within
 
 - **WHEN** `add_keywords` succeeds
 - **THEN** the only modified files are within `/etc/portage/package.accept_keywords` and legacy `package.keywords`
+
+### Requirement: Write tools record mutations in the session journal
+
+Every successful keyword write tool SHALL record its mutation in the session
+journal, carrying the request and the resulting payload, consistent with the
+other configuration write tools. A write without an active session SHALL be
+refused with `no_active_session` and SHALL NOT modify the configuration.
+
+#### Scenario: A write is journaled
+
+- **WHEN** `add_keywords` or `remove_keywords` succeeds within an active
+  session
+- **THEN** the session journal carries the mutation with its request and
+  payload
+
+#### Scenario: A write without a session is refused
+
+- **WHEN** a client calls a keyword write tool with no active session
+- **THEN** the result reports `no_active_session`
+- **AND** no configuration file is modified

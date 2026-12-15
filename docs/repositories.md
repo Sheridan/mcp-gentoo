@@ -129,8 +129,11 @@ and takes its sync type and URI from there; `add_repository_from_url` takes a
 URI you supply, with `sync_type` given or inferred from an unambiguous scheme
 (`git://`, `rsync://`, `svn://`). An `http(s)` URI without an explicit type is
 refused rather than guessed (it may be git-over-https or a plain tarball). Both
-check the host has the VCS tool the sync type needs before writing, and the
-by-URL path additionally probes the URI to confirm a repository lives there.
+check the host has the VCS tool the sync type needs before writing. The by-URL
+path additionally probes the URI to confirm a repository lives there whenever
+its sync type has a probe implementation — git and rsync do; a type without
+one (svn) is accepted on the tool check alone. A probe that does not confirm a
+repository refuses with `probe_failed` and writes nothing.
 
 ```json
 {"status": "ok", "repository": "guru", "location": "/var/db/repos/guru",

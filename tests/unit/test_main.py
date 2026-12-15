@@ -134,3 +134,16 @@ def test_gate_sees_the_module_the_server_uses() -> None:
     # point, so doctor and the server cannot drift apart (task 2.2 shares it).
     assert hasattr(portage_compat, "run_gate")
     assert main_module.portage_compat is portage_compat
+
+
+def test_config_short_alias() -> None:
+    # add-token-keygen task 3.1: the server's --config gains the -C short
+    # alias so both entry points accept the same flag (design decision 8);
+    # the default and the parsed value are unchanged.
+    from mcp_gentoo.config import PRODUCTION_CONFIG_PATH
+
+    config_path = Path("/tmp/mcp-gentoo-alias.toml")
+    short = main_module._parse_args(["-C", str(config_path)])
+    long_form = main_module._parse_args(["--config", str(config_path)])
+    assert short.config == long_form.config == config_path
+    assert main_module._parse_args([]).config == PRODUCTION_CONFIG_PATH

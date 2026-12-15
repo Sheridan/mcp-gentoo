@@ -46,6 +46,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         description="MCP server for Gentoo package management, over Streamable HTTP.",
     )
     parser.add_argument(
+        "-C",
         "--config",
         type=Path,
         default=PRODUCTION_CONFIG_PATH,

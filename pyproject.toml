@@ -11,6 +11,7 @@ dependencies = [
 
 [project.scripts]
 mcp-gentoo-server = "mcp_gentoo.__main__:main"
+mcp-gentoo-keygen = "mcp_gentoo_keygen.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -32,7 +33,7 @@ build-backend = "hatchling.build"
 path = "src/mcp_gentoo/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/mcp_gentoo"]
+packages = ["src/mcp_gentoo", "src/mcp_gentoo_keygen"]
 
 [tool.ruff]
 target-version = "py312"

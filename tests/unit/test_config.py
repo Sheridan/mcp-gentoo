@@ -10,6 +10,7 @@ keep the socket closed.
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ from mcp_gentoo.config import (
     DEFAULT_LOG_LEVEL,
     DEFAULT_RANGE_SCAN_MAX_BYTES,
     DEFAULT_REPOS_BASE,
+    DEV_PLACEHOLDER_TOKEN,
     DEVELOPMENT_CONFIG_PATH,
     PATTERN_MAX_LENGTH,
     PRODUCTION_CONFIG_PATH,
@@ -451,6 +453,21 @@ def test_committed_example_config_parses() -> None:
     config = load_config(example)
     assert config.host == "127.0.0.1"
     assert config.fetch == DEFAULT_FETCH_CONFIG
+
+
+# --- add-token-keygen 1.1 the placeholder constant stays reconciled ----------------
+
+
+def test_dev_placeholder_token_matches_the_committed_example() -> None:
+    """``DEV_PLACEHOLDER_TOKEN`` is the example's literal credential: the
+    keygen utility recognizes the placeholder by the constant, so a
+    divergence from ``deployment/config.example.toml`` would silently
+    disable its no-confirmation replacement path."""
+    example = Path(__file__).resolve().parents[2] / "deployment" / "config.example.toml"
+    data: dict[str, object] = tomllib.loads(example.read_text(encoding="utf-8"))
+    server = data["server"]
+    assert isinstance(server, dict)
+    assert server["token"] == DEV_PLACEHOLDER_TOKEN
 
 
 # --- add-source-extraction 5.1 [extraction] ----------------------------------------

@@ -51,6 +51,15 @@ PRODUCTION_CONFIG_PATH = Path("/etc/portage/mcp-gentoo.toml")
 DEVELOPMENT_CONFIG_PATH = Path("deployment/config.example.toml")
 """The committed development configuration, read as-is by ``make run``."""
 
+DEV_PLACEHOLDER_TOKEN = "dev-placeholder-not-a-real-token"
+"""The obviously-non-secret placeholder credential in the committed example.
+
+Safe to commit and to document — it protects nothing on loopback — and it
+must never reach production. ``mcp-gentoo-keygen`` recognizes this exact
+value and replaces it without confirmation; a unit test reconciles the
+constant against ``deployment/config.example.toml`` so the two cannot drift.
+"""
+
 _SUPPORTED_SECTION = "server"
 _SUPPORTED_SERVER_KEYS = frozenset({"host", "port", "token"})
 _REPOS_SECTION = "repositories"

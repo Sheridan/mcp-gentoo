@@ -48,9 +48,16 @@ rather than enforcing it, because enforcing it would break `make run`
 without an escape hatch, and the exposure is local to an operator who chose
 to copy the example into place.
 
-**Rotation** is a file replacement plus a restart: write a new credential to
-`/etc/portage/mcp-gentoo.toml`, then `systemctl restart mcp-gentoo`. The
-credential has no expiry, so there is no revocation short of replacing it.
+**Rotation** goes through `mcp-gentoo-keygen`, which generates a
+cryptographically random credential and saves it into
+`/etc/portage/mcp-gentoo.toml` — or the file `-C` names — after which the
+restart applies it: `systemctl restart mcp-gentoo`. Replacing an existing
+credential asks for confirmation on a terminal; `-f` replaces without asking
+(the scripted form), and the development placeholder is replaced without
+asking. The credential is never printed — it lands in the configuration file
+only — and the utility refuses when the configuration file is missing rather
+than creating it. The credential has no expiry, so there is no revocation
+short of replacing it.
 
 Note the scope of the venv constraint (see `README.md`): it is a
 development-time concern only. When the package is installed by `emerge`, it

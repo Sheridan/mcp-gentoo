@@ -71,10 +71,11 @@ READ_ONLY = ToolAnnotations(read_only_hint=True)
 reader decompresses in memory. The set's only writer is
 ``extract_package_source``."""
 
-DEFAULT_MAP_LIMIT = 100
-"""The map's page size — smaller than the 512 convention default on
-purpose: the readability audit measured oversized default payloads, and
-the map's entries are pointers, not pages (design decision 9)."""
+DEFAULT_MAP_LIMIT = 512
+"""The map's page size — the query-conventions default (512), applied
+uniformly: the map paginates like every other list on the server
+(design decision 10 superseded the audit-era 100, which the spec's
+"per query-conventions" pagination never allowed)."""
 
 CONVERT_TIMEOUT_SECONDS = 30
 """The per-converter subprocess timeout of the reader's HTML conversion.
@@ -642,8 +643,8 @@ async def handle_get_package_documentation(
     Sources are ordered by kind (man, info, doc, data, ebuild-copy,
     ebuild, patches, changelog, metadata, upstream, repo-uri, distfile),
     then CPV, then location, and paginate with ``offset`` and ``limit``
-    (default 100 — smaller than the convention default: the audit
-    measured oversized default payloads). ``total`` counts the full
+    (default 512 — the query-conventions default, applied like every
+    other list on the server). ``total`` counts the full
     list; ``installed`` says whether any version is in the database.
 
     Args:
@@ -651,7 +652,7 @@ async def handle_get_package_documentation(
         version: A version. When named, only that version is mapped;
             when omitted, every version in the tree is.
         offset: How many sources to skip (at least 0).
-        limit: The page size (at least 1, default 100, no hard maximum).
+        limit: The page size (at least 1, default 512, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,

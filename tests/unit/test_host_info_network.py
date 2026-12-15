@@ -11,6 +11,8 @@ helper.
 
 from __future__ import annotations
 
+import socket
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -154,7 +156,7 @@ def test_collect_interfaces_groups_addresses_and_routes(
     _write(proc / "net/if_inet6", IF_INET6)
     _write(proc / "net/route", ROUTE_V4)
     _write(proc / "net/ipv6_route", ROUTE_V6)
-    monkeypatch.setattr(host_info_network, "_ipv4_addresses", lambda name: FAKE_V4)
+    monkeypatch.setattr(host_info_network, "_ipv4_address_table", lambda: {"lo": FAKE_V4})
     interfaces = host_info_network.collect_interfaces(sys, proc)
     by_name = {interface["name"]: interface for interface in interfaces}
     assert set(by_name) == {"lo", "eth0", "internal_0"}
@@ -183,7 +185,7 @@ def test_missing_kernel_tables_yield_empty_entries(
     sys = tmp_path / "sys"
     proc = tmp_path / "proc"
     _net_tree(sys)
-    monkeypatch.setattr(host_info_network, "_ipv4_addresses", lambda name: [])
+    monkeypatch.setattr(host_info_network, "_ipv4_address_table", lambda: {})
     interfaces = host_info_network.collect_interfaces(sys, proc)
     assert interfaces[0]["addresses_ipv6"] == []
     assert interfaces[0]["routes_ipv4"] == []
@@ -204,9 +206,91 @@ def test_collecting_interfaces_probes_no_reachability(
         raise AssertionError("a socket was opened during collection")
 
     monkeypatch.setattr(host_info_network.socket, "socket", no_sockets)
-    monkeypatch.setattr(host_info_network, "_ipv4_addresses", lambda name: [])
+    monkeypatch.setattr(host_info_network, "_ipv4_address_table", lambda: {})
     interfaces = host_info_network.collect_interfaces(sys, proc)
     assert len(interfaces) == 3
+
+
+def _nlmsg(mtype: int, body: bytes) -> bytes:
+    """One netlink message: the 16-byte header plus *body*."""
+    return struct.pack("IHHII", 16 + len(body), mtype, 0, 1, 0) + body
+
+
+def _ifaddr_body(family: int, prefixlen: int, index: int, attrs: list[tuple[int, bytes]]) -> bytes:
+    """An ``ifaddrmsg`` plus its route attributes, 4-byte aligned."""
+    msg = struct.pack("BBBBI", family, prefixlen, 0, 0, index)
+    for rta_type, payload in attrs:
+        rta = struct.pack("HH", 4 + len(payload), rta_type) + payload
+        msg += rta + b"\x00" * ((-(4 + len(payload))) % 4)
+    return msg
+
+
+def test_parse_addr_dump_reads_every_address_of_one_interface() -> None:
+    # The dump's whole purpose: both the primary and a secondary (alias)
+    # address of one interface come back (design decision 9 lifted the
+    # primary-only ioctl limit).
+    chunk = (
+        _nlmsg(20, _ifaddr_body(socket.AF_INET, 8, 7, [(2, socket.inet_aton("10.0.0.10"))]))
+        + _nlmsg(20, _ifaddr_body(socket.AF_INET, 8, 7, [(1, socket.inet_aton("10.0.0.11"))]))
+        + _nlmsg(3, b"")
+    )
+    assert host_info_network.parse_addr_dump([chunk]) == [
+        (7, "10.0.0.10", 8),
+        (7, "10.0.0.11", 8),
+    ]
+
+
+def test_parse_addr_dump_prefers_local_and_skips_non_ipv4() -> None:
+    # On a pointopoint link IFA_ADDRESS is the peer — IFA_LOCAL is the
+    # interface's own address; an AF_INET6 message is not this report's.
+    chunk = (
+        _nlmsg(
+            20,
+            _ifaddr_body(
+                socket.AF_INET,
+                24,
+                3,
+                [(1, socket.inet_aton("10.0.0.1")), (2, socket.inet_aton("10.0.0.2"))],
+            ),
+        )
+        + _nlmsg(20, _ifaddr_body(socket.AF_INET6, 64, 3, [(1, b"\x00" * 16)]))
+        + _nlmsg(3, b"")
+    )
+    assert host_info_network.parse_addr_dump([chunk]) == [(3, "10.0.0.2", 24)]
+
+
+def test_parse_addr_dump_survives_garbage() -> None:
+    # Malformed or truncated datagrams yield nothing rather than raising —
+    # the table degrades; the section never fails on the parser.
+    assert host_info_network.parse_addr_dump([b"\xff" * 64, b"", b"\x10\x00"]) == []
+
+
+def test_a_dump_that_cannot_run_yields_no_addresses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse() -> list[bytes]:
+        raise OSError("no netlink")
+
+    monkeypatch.setattr(host_info_network, "_netlink_addr_dump", refuse)
+    assert host_info_network._ipv4_address_table() == {}
+
+
+def test_two_addresses_on_one_interface_are_both_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The wiring over the enumeration seam: a mocked table carrying two
+    # addresses for one interface reports both.
+    sys = tmp_path / "sys"
+    proc = tmp_path / "proc"
+    _net_tree(sys)
+    two = [
+        {"address": "10.0.0.10", "netmask": "255.0.0.0", "prefix_length": 8},
+        {"address": "10.0.0.11", "netmask": "255.0.0.0", "prefix_length": 8},
+    ]
+    monkeypatch.setattr(host_info_network, "_ipv4_address_table", lambda: {"eth0": two})
+    interfaces = host_info_network.collect_interfaces(sys, proc)
+    eth = next(entry for entry in interfaces if entry["name"] == "eth0")
+    assert eth["addresses_ipv4"] == two
 
 
 def test_the_network_handler_reports_resolver_and_interfaces(
@@ -221,7 +305,7 @@ def test_the_network_handler_reports_resolver_and_interfaces(
     monkeypatch.setattr(host_info, "SYS", sys)
     monkeypatch.setattr(host_info, "PROC", proc)
     monkeypatch.setattr(host_info, "ETC", etc)
-    monkeypatch.setattr(host_info_network, "_ipv4_addresses", lambda name: FAKE_V4)
+    monkeypatch.setattr(host_info_network, "_ipv4_address_table", lambda: {"lo": FAKE_V4})
     report = host_info.handle_get_network_info()
     assert report["resolver"]["status"] == "ok"
     assert report["resolver"]["value"]["nameservers"][0] == "2001:470:70c8:1::1"

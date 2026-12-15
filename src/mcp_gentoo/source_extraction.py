@@ -921,7 +921,7 @@ def _process_entry(
     if os.path.isdir(target):
         if _is_nonempty_dir(target):
             size, count = measure_directory(target)
-            return entry(
+            already = entry(
                 DistfileStatus.ALREADY_EXTRACTED,
                 f"{target} already holds an extraction — nothing was refreshed, "
                 "overwritten, or deleted",
@@ -929,6 +929,10 @@ def _process_entry(
                 size_bytes=size,
                 file_count=count,
             )
+            # The directory occupies the scratch root no matter when it was
+            # made — the cleanup obligation covers it (design decision 12).
+            extracted_entries.append(already)
+            return already
         # An existing empty directory is a clean slate; extraction fills it.
     elif os.path.exists(target):
         return entry(

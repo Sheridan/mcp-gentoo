@@ -94,6 +94,41 @@ def test_is_syncing_ignores_a_dead_orphan(sync_env: None, monkeypatch: pytest.Mo
     assert sync_state.is_syncing() is False
 
 
+def test_is_syncing_repository_refuses_everything_for_a_live_orphan(sync_env: None) -> None:
+    # The remove guard must not delete a tree an orphaned sync is writing:
+    # a live pid with no in-memory phase refuses every repository, because
+    # the PID file names no repositories to attribute the orphan to.
+    Path(sync_state.pid_file_path()).write_text(f"{os.getpid()}\n", encoding="utf-8")
+    assert sync_state.is_syncing_repository("guru") is True
+    assert sync_state.is_syncing_repository("bentoo") is True
+
+
+def test_is_syncing_repository_ignores_a_dead_orphan(
+    sync_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Path(sync_state.pid_file_path()).write_text("999999\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sync_state.os, "kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError(pid))
+    )
+    assert sync_state.is_syncing_repository("guru") is False
+
+
+def test_is_syncing_repository_idle_without_an_orphan(sync_env: None) -> None:
+    assert sync_state.is_syncing_repository("guru") is False
+
+
+def test_is_syncing_repository_named_sync_refuses_only_its_own(sync_env: None) -> None:
+    sync_state.try_begin(("guru",))
+    assert sync_state.is_syncing_repository("guru") is True
+    assert sync_state.is_syncing_repository("bentoo") is False
+
+
+def test_is_syncing_repository_auto_sync_refuses_everything(sync_env: None) -> None:
+    sync_state.try_begin(())
+    assert sync_state.is_syncing_repository("guru") is True
+    assert sync_state.is_syncing_repository("bentoo") is True
+
+
 def test_elapsed_grows_while_running_and_freezes_after(sync_env: None) -> None:
     sync_state.try_begin(("guru",))
     running = sync_state.status().elapsed

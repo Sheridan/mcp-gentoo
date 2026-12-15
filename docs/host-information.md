@@ -116,5 +116,3 @@ container shows.
   are listed, and NFS/CIFS server addresses are extracted, but RAID,
   btrfs, ZFS, LVM, and dm-crypt composition analysis is deferred scope
   (recorded in the change's proposal).
-- **Primary IPv4 addresses only.** The per-interface ioctl reports the
-  primary address; secondary (alias) addresses are not enumerated.

@@ -275,7 +275,7 @@ def _portage_profile_section() -> dict[str, Any]:
         # The facade sits over untyped Portage internals; any failure there
         # degrades this section, never the report (design decision 3).
         return status_section(HostInfoStatus.IO_ERROR, f"could not read the Portage profile: {exc}")
-    return ok_section("portage settings (profile hierarchy)", value=profile)
+    return ok_section("portage settings (selected profile)", value=profile)
 
 
 def handle_get_os_info() -> dict[str, Any]:
@@ -503,8 +503,9 @@ def handle_get_network_info() -> dict[str, Any]:
     carries the nameservers, search domains, and options parsed from
     ``/etc/resolv.conf``. ``interfaces`` lists every interface of the
     server's network namespace with its operational state, MAC address, MTU,
-    rx/tx statistics, IPv4 and IPv6 addresses (the IPv4 query returns the
-    interface's primary address), and the IPv4/IPv6 routing-table entries
+    rx/tx statistics, IPv4 and IPv6 addresses — every address the kernel
+    reports for the interface, primary and secondary alike — and the
+    IPv4/IPv6 routing-table entries
     belonging to it (destination, prefix length, gateway, metric, and the
     raw kernel flags). Inside a container these are the container's
     interfaces — the expected, successful result.

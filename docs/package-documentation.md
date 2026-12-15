@@ -21,7 +21,7 @@ touches the filesystem for anything but reading.
 |---|---|
 | `package` | A package atom in the query-conventions grammar. Works for tree-only packages. |
 | `version` | A version. When omitted, every version in the tree is mapped, oldest first. |
-| `offset`, `limit` | Pagination — default limit **100**, deliberately below the 512 convention default: the entries are pointers, and the readability audit measured oversized default payloads. |
+| `offset`, `limit` | Pagination — default limit **512**, the query-conventions default, applied like every other list on the server. |
 
 The map inventories, for every version:
 

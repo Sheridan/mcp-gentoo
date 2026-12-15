@@ -575,14 +575,17 @@ def add_comment(session: str, text: str) -> str:
 
     The file is ``<id>.md`` — a local-time header line, then the text — one
     file per call, so parallel writers cannot interleave inside one file
-    (design decision 8). Comments are accepted for closed sessions: the tool
-    is not gated by liveness. The caller validates the text; the core stores
-    it exactly as given.
+    (design decision 8). The id comes from the same monotonic guard record
+    ids use, so two comments landing in one microsecond — or a clock
+    stepping backwards — still carry distinct ids and never overwrite one
+    another; the header keeps the wall clock. Comments are accepted for
+    closed sessions: the tool is not gated by liveness. The caller
+    validates the text; the core stores it exactly as given.
     """
     path = _require_session_dir(session)
     with _journal_lock:
         now = _now_us()
-        comment_id = str(now)
+        comment_id = str(_next_id_us())
         header = f"# Comment from {local_time_str(now)}"
         _atomic_write(path / f"{comment_id}{COMMENT_SUFFIX}", f"{header}\n\n{text}\n")
     return comment_id

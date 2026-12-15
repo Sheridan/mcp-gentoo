@@ -117,6 +117,7 @@ def test_the_response_shape_is_json_compatible(adapter: FakeAdapter) -> None:
         DependencyStatus.VERSION_NOT_FOUND,
         DependencyStatus.NO_VERSION_FOR_ARCHITECTURE,
         DependencyStatus.ALL_VERSIONS_MASKED,
+        DependencyStatus.INVALID_ATOM,
     ],
 )
 def test_every_failure_status_passes_through_with_its_reason(
@@ -138,6 +139,22 @@ def test_every_failure_status_passes_through_with_its_reason(
     assert payload["dep_type"] == "RDEPEND"
     assert payload["dependencies"] == []
     assert payload["reason"] == f"why {status} failed"
+
+
+def test_a_form_portage_rejects_is_refused_before_any_portage_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """query-conventions: the five dependency tools share one core, and the
+    facade validates the atom first (design decision 7) — a bare category or
+    a name glob reports ``invalid_atom`` with a reason naming the accepted
+    forms, never ``package_not_found`` and never a silently widened match.
+    The validator is the seam, so the refusal needs no Portage host."""
+    monkeypatch.setattr(portage_read, "is_valid_atom", lambda atom: False)
+    payload = package_dependencies.handle_get_build_dependencies("dev-libs")
+    assert payload["status"] == "invalid_atom"
+    assert "accepted forms" in payload["reason"]
+    assert payload["version"] is None
+    assert payload["dependencies"] == []
 
 
 # --- task 2.1: registration ------------------------------------------------------

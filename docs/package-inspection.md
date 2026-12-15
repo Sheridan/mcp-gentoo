@@ -29,11 +29,12 @@ The tool answers with a JSON object:
 
 ```json
 {
-  "status": "found | package_not_found | version_not_found",
+  "status": "found | package_not_found | version_not_found | invalid_atom",
   "package": "net-misc/ipcalc-ng",
   "version": "1.0.3",
   "sets": ["world"],
-  "versions": [ ... ]
+  "versions": [ ... ],
+  "reason": null
 }
 ```
 
@@ -42,7 +43,10 @@ the status reports a not-found outcome, so "unknown package" is never
 mistaken for "a package with no versions". `package` and `version` echo the
 request (`version` is `null` when none was named). `sets` is present and
 empty for a not-found result — membership is resolved only for a package
-the tree carries.
+the tree carries. `reason` carries the human- and LLM-readable explanation
+for every non-found status — `null` when the result is found; for
+`invalid_atom` (a form Portage rejects, query-conventions) it names the
+accepted forms.
 
 ## Version fields
 

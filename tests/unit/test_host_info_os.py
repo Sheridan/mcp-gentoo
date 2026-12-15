@@ -167,7 +167,7 @@ def test_the_handler_reports_every_os_field(os_roots: tuple[Path, Path]) -> None
     assert report["os_release"]["value"]["fields"]["ID"] == "gentoo"
     assert report["portage_profile"] == {
         "status": "ok",
-        "source": "portage settings (profile hierarchy)",
+        "source": "portage settings (selected profile)",
         "value": "/profiles/default/linux",
     }
 

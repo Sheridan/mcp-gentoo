@@ -260,11 +260,14 @@ def is_syncing_repository(name: str) -> bool:
     The remove guard reads this: deleting a repository whose tree a sync is
     mutating races the write. A named sync tracks its repositories, so only
     those refuse; an auto-sync tracks no specific repository, so any may be
-    mid-write and every refusal is conservative (design decision 7).
+    mid-write and every refusal is conservative (design decision 7). An
+    orphaned subprocess of a previous daemon instance names no repositories
+    either — the PID file carries a pid only — so a live orphan pid refuses
+    every repository the same conservative way.
     """
     with _lock:
         if _status.phase is not SyncPhase.RUNNING:
-            return False
+            return _pid_file_alive()
         return not _status.repositories or name in _status.repositories
 
 

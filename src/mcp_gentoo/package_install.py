@@ -36,7 +36,7 @@ from mcp_gentoo import (
     sync_state,
 )
 from mcp_gentoo.install_runner import RunRequest
-from mcp_gentoo.install_state import ActiveRun
+from mcp_gentoo.install_state import ActiveRun, RunKind
 from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotStatus
 
 if TYPE_CHECKING:
@@ -484,6 +484,9 @@ def _news_payload(snapshot: NewsSnapshot | None) -> dict[str, Any]:
 def handle_install_status() -> dict[str, Any]:
     """Report the current or most recent install, update, or pretend run.
 
+    An uninstall run belongs to ``uninstall_status`` alone: while the slot
+    holds one, this tool reports ``idle`` and points there.
+
     Read only, and the pull-style window into a background run: ``idle``
     before any run since the daemon started; ``running`` with the coarse
     state (``resolving``, ``building``, ``finishing``), the current package
@@ -514,21 +517,29 @@ def handle_install_status() -> dict[str, Any]:
         the state-specific fields.
     """
     run = install_state.status()
-    if run is None:
-        pid = install_state.orphan_pid()
-        if pid is not None:
+    if run is None or run.kind is RunKind.UNINSTALL:
+        if run is None:
+            pid = install_state.orphan_pid()
+            if pid is not None:
+                return {
+                    "status": "orphaned",
+                    "pid": pid,
+                    "reason": (
+                        "the emerge process of a run started by a previous daemon "
+                        f"instance is still alive (pid {pid}); its outcome is unknown "
+                        "— no run can start until that process is stopped"
+                    ),
+                }
             return {
-                "status": "orphaned",
-                "pid": pid,
-                "reason": (
-                    "the emerge process of a run started by a previous daemon "
-                    f"instance is still alive (pid {pid}); its outcome is unknown "
-                    "— no run can start until that process is stopped"
-                ),
+                "status": "idle",
+                "reason": "no install, update, or pretend run has been started since the daemon started",
             }
         return {
             "status": "idle",
-            "reason": "no install, update, or pretend run has been started since the daemon started",
+            "reason": (
+                f"the run slot holds a {run.kind} run — uninstall_status reports it; "
+                "no install, update, or pretend run is active or most recent"
+            ),
         }
     payload: dict[str, Any] = {
         "kind": str(run.kind),

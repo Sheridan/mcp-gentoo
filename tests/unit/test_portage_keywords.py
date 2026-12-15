@@ -672,6 +672,27 @@ class TestGateAndRefusals:
             "dev-ruby/* ~x86\ndev-ruby/foo ~amd64\n"
         )
 
+    def test_a_tokenless_wildcard_record_gates_the_host_tokens(self, tmp_path: Path) -> None:
+        # A tokenless record grants "~" + the host's ACCEPT_KEYWORDS (trap
+        # 32); the gate must materialise them exactly like the merge logic,
+        # or the redundant per-package write slips through.
+        config, legacy = _setup(tmp_path, {"dev-ruby": "dev-ruby/*\n"})
+        result = _apply(config, legacy, ["dev-ruby/foo"], ["~amd64"])
+        assert result.applied == ()
+        (rejected,) = result.rejected
+        assert rejected.reason is Rejection.COVERED_BY_WILDCARD
+        assert rejected.covering[0].atom == "dev-ruby/*"
+        assert (tmp_path / "package.accept_keywords" / "dev-ruby").read_text() == (
+            "dev-ruby/*\n"
+        )  # untouched
+
+    def test_a_tokenless_wildcard_record_gates_only_the_host_tokens(self, tmp_path: Path) -> None:
+        config, legacy = _setup(tmp_path, {"dev-ruby": "dev-ruby/*\n"})
+        result = _apply(config, legacy, ["dev-ruby/foo"], ["~amd64"], accept=("x86",))
+        assert result.rejected == ()
+        (applied,) = result.applied
+        assert applied.added == ("~amd64",)
+
     def test_wildcard_input_is_refused_per_package(self, tmp_path: Path) -> None:
         config, legacy = _setup(tmp_path, {})
         result = _apply(config, legacy, ["dev-libs/*", "dev-libs/openssl"], ["~amd64"])

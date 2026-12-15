@@ -265,6 +265,26 @@ def test_status_orphaned_from_the_pid_file(install_env: None) -> None:
     assert result["pid"] == os.getpid()
 
 
+def test_status_idle_while_an_uninstall_run_holds_the_slot(install_env: None) -> None:
+    # The slot's `merged` field carries the unmerged packages for an
+    # uninstall run — install_status must not report them as a merged list.
+    install_state.try_begin(RunKind.UNINSTALL, ("app-misc/hello",), False)
+    install_state.record_outcome(RunOutcome.COMPLETED, merged=("app-misc/hello-2.12.3",))
+    result = package_install.handle_install_status()
+    assert result["status"] == "idle"
+    assert "uninstall_status" in result["reason"]
+    assert "merged" not in result
+    assert "kind" not in result
+
+
+def test_status_idle_while_an_uninstall_run_is_running(install_env: None) -> None:
+    install_state.try_begin(RunKind.UNINSTALL, ("app-misc/hello",), False)
+    install_state.record_progress(state=RunState.UNMERGING, current_package="app-misc/hello-2.12.3")
+    result = package_install.handle_install_status()
+    assert result["status"] == "idle"
+    assert "state" not in result
+
+
 def test_status_running_reports_package_and_phase(install_env: None) -> None:
     install_state.try_begin(RunKind.INSTALL, ("app-misc/hello",), False)
     install_state.record_progress(

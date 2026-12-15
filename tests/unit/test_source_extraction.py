@@ -381,6 +381,30 @@ def test_existing_extraction_is_reported_not_refreshed(tmp_path: Path) -> None:
     assert entry.path == str(target)
     assert sentinel.read_text(encoding="utf-8") == "old content"
     assert not (target / "fresh.txt").exists()
+    # The directory occupies the scratch root no matter when it was made —
+    # the cleanup obligation covers it (design decision 12).
+    assert outcome.status == "ok"
+    assert outcome.cleanup_hint is not None
+    assert str(target) in outcome.cleanup_hint
+
+
+def test_the_cleanup_hint_mixes_new_and_already_extracted(tmp_path: Path) -> None:
+    distdir = tmp_path / "distfiles"
+    distdir.mkdir()
+    scratch = tmp_path / "scratch"
+    make_tar(distdir / HELLO, {"fresh.txt": b"new"})
+    make_tar(distdir / "hello-extra.tar.gz", {"extra.txt": b"x"})
+    old_target = scratch / "app-misc-hello-2.12.1" / "hello-2.12.1"
+    old_target.mkdir(parents=True)
+    (old_target / "sentinel.txt").write_text("old", encoding="utf-8")
+    outcome = run_engine(
+        [(CPV, HELLO), (CPV, "hello-extra.tar.gz")], distdir, scratch, fetch=refusing_fetch
+    )
+    statuses = [entry.status for version in outcome.versions for entry in version.distfiles]
+    assert statuses == ["already_extracted", "extracted"]
+    assert outcome.cleanup_hint is not None
+    assert str(old_target) in outcome.cleanup_hint
+    assert str(scratch / "app-misc-hello-2.12.1" / "hello-extra") in outcome.cleanup_hint
 
 
 def test_target_that_is_a_file_is_refused(tmp_path: Path) -> None:

@@ -192,18 +192,54 @@ def test_create_with_explicit_mode_and_owner(tmp_path: Path) -> None:
         assert result["notes"] == []  # chown to self always works
 
 
-def test_create_default_ownership_is_the_daemon_own(tmp_path: Path) -> None:
-    # An omitted owner/group keeps the inherited ownership: root:root for
-    # the production daemon, the invoking identity for a dev run.
+def test_create_default_ownership_attempts_root_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The spec default is root:root, attempted explicitly — the result must
+    # not depend on the daemon's inherited identity (design decision 8).
     target = tmp_path / "default"
+    attempts: list[tuple[str, int, int]] = []
+    real_chown = os.chown
+
+    def capture_chown(path_arg: object, uid: int, gid: int, *rest: object, **kw: object) -> None:
+        attempts.append((os.fspath(str(path_arg)), uid, gid))
+        real_chown(path_arg, uid, gid, *rest, **kw)  # type: ignore[call-arg]
+
+    monkeypatch.setattr(file_tools.os, "chown", capture_chown)
     result = create(str(target))
     assert result["status"] == "ok"
-    assert result["notes"] == []
+    assert (str(target), 0, 0) in attempts
     if os.geteuid() == 0:
         assert target.stat().st_uid == 0
         assert target.stat().st_gid == 0
     else:
+        # The dev fallback: chown(0, 0) hits EPERM, the path keeps the
+        # inherited ownership, and no note is raised — the default is not
+        # a request the daemon failed.
         assert target.stat().st_uid == os.geteuid()
+        assert result["notes"] == []
+
+
+def test_create_default_ownership_falls_back_when_chown_is_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A non-root daemon cannot grant root:root: the fallback keeps the
+    # inherited ownership, the call still reports ok, and no note is raised
+    # — the concession is a debug log, not a surfaced failure.
+    target = tmp_path / "fallback"
+    real_chown = os.chown
+
+    def deny_root_chown(path_arg: object, uid: int, gid: int, *rest: object, **kw: object) -> None:
+        if uid == 0 and gid == 0:
+            raise PermissionError(errno.EPERM, os.strerror(errno.EPERM), os.fspath(str(path_arg)))
+        real_chown(path_arg, uid, gid, *rest, **kw)  # type: ignore[call-arg]
+
+    monkeypatch.setattr(file_tools.os, "chown", deny_root_chown)
+    result = create(str(target))
+    assert result["status"] == "ok"
+    assert result["notes"] == []
+    assert target.stat().st_uid == os.geteuid()
+    assert target.stat().st_gid == os.getegid()
 
 
 def test_create_granting_root_to_a_non_root_daemon_is_a_note(tmp_path: Path) -> None:

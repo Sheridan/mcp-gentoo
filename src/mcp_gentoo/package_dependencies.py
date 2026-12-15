@@ -71,7 +71,7 @@ def handle_get_build_dependencies(package: str, version: str | None = None) -> d
     Returns:
         A JSON-compatible dict with ``status`` (``found``,
         ``package_not_found``, ``version_not_found``,
-        ``no_version_for_architecture``, or ``all_versions_masked``), the
+        ``no_version_for_architecture``, ``all_versions_masked``, or ``invalid_atom``), the
         requested ``package``, the resolved ``version`` (``null`` unless
         ``found``), ``dep_type`` (``BDEPEND``), a ``dependencies`` list —
         empty unless ``found`` — and ``reason`` (``null`` when ``found``).
@@ -103,7 +103,7 @@ def handle_get_target_build_dependencies(
     Returns:
         A JSON-compatible dict with ``status`` (``found``,
         ``package_not_found``, ``version_not_found``,
-        ``no_version_for_architecture``, or ``all_versions_masked``), the
+        ``no_version_for_architecture``, ``all_versions_masked``, or ``invalid_atom``), the
         requested ``package``, the resolved ``version`` (``null`` unless
         ``found``), ``dep_type`` (``DEPEND``), a ``dependencies`` list —
         empty unless ``found`` — and ``reason`` (``null`` when ``found``).
@@ -133,7 +133,7 @@ def handle_get_runtime_dependencies(package: str, version: str | None = None) ->
     Returns:
         A JSON-compatible dict with ``status`` (``found``,
         ``package_not_found``, ``version_not_found``,
-        ``no_version_for_architecture``, or ``all_versions_masked``), the
+        ``no_version_for_architecture``, ``all_versions_masked``, or ``invalid_atom``), the
         requested ``package``, the resolved ``version`` (``null`` unless
         ``found``), ``dep_type`` (``RDEPEND``), a ``dependencies`` list —
         empty unless ``found`` — and ``reason`` (``null`` when ``found``).
@@ -165,7 +165,7 @@ def handle_get_post_dependencies(package: str, version: str | None = None) -> di
     Returns:
         A JSON-compatible dict with ``status`` (``found``,
         ``package_not_found``, ``version_not_found``,
-        ``no_version_for_architecture``, or ``all_versions_masked``), the
+        ``no_version_for_architecture``, ``all_versions_masked``, or ``invalid_atom``), the
         requested ``package``, the resolved ``version`` (``null`` unless
         ``found``), ``dep_type`` (``PDEPEND``), a ``dependencies`` list —
         empty unless ``found`` — and ``reason`` (``null`` when ``found``).
@@ -197,7 +197,7 @@ def handle_get_install_phase_dependencies(
     Returns:
         A JSON-compatible dict with ``status`` (``found``,
         ``package_not_found``, ``version_not_found``,
-        ``no_version_for_architecture``, or ``all_versions_masked``), the
+        ``no_version_for_architecture``, ``all_versions_masked``, or ``invalid_atom``), the
         requested ``package``, the resolved ``version`` (``null`` unless
         ``found``), ``dep_type`` (``IDEPEND``), a ``dependencies`` list —
         empty unless ``found`` — and ``reason`` (``null`` when ``found``).

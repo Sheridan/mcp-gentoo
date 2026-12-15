@@ -125,13 +125,19 @@ def _pf_of(cpv: str) -> tuple[str, str] | None:
     return cat, pf
 
 
-def _latest_build_dir(cat: str, pf_prefix: str, tmpdir: str) -> str | None:
-    """The most recently modified ``${PORTAGE_TMPDIR}/portage/<cat>/<pf_prefix>*`` directory.
+def _latest_build_dir(cat: str, pkg: str, tmpdir: str) -> str | None:
+    """The most recently modified ``${PORTAGE_TMPDIR}/portage/<cat>/<pkg>-<pv>`` directory.
 
     The settings-derived fallback of the work-directory map: the temporary
     directory comes from the Portage settings (the host runs a non-default
     one), and the newest matching directory is the most recent build. An
     unreadable base is ``None`` — ``missing`` is an honest answer.
+
+    Membership is decided by the facade's CPV split, not by a prefix: a
+    ``startswith`` match would also claim a longer package name's directory
+    in the same category (``openjdk-`` matches ``openjdk-bin-25.0.5.1_p2``'s
+    work directory). Names the splitter cannot parse are not work
+    directories of this package and are skipped.
     """
     base = os.path.join(tmpdir, "portage", cat)
     try:
@@ -140,8 +146,15 @@ def _latest_build_dir(cat: str, pf_prefix: str, tmpdir: str) -> str | None:
         return None
     best: str | None = None
     best_mtime = -1.0
+    prefix = f"{pkg}-"
     for name in names:
-        if not name.startswith(pf_prefix):
+        if not name.startswith(prefix):
+            continue
+        try:
+            _, owner, _, _ = portage_read.split_cpv(f"{cat}/{name}")
+        except (TypeError, ValueError):
+            continue  # the splitter rejects the name — it is no CPV work directory
+        if owner != pkg:
             continue
         path = os.path.join(base, name)
         try:
@@ -249,7 +262,7 @@ def handle_package_install_work_files(atom: str) -> dict[str, Any]:
                 build_dir, source = path, "run_output"
                 break
     if build_dir is None:
-        build_dir = _latest_build_dir(cat, f"{pkg}-", tmpdir)
+        build_dir = _latest_build_dir(cat, pkg, tmpdir)
     if build_dir is None:
         return {
             "status": "ok",

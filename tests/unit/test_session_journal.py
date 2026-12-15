@@ -258,6 +258,33 @@ def test_comments_accumulate_without_touching_earlier_ones() -> None:
     assert session_journal.comment_ids(session) == sorted([first, second])
 
 
+def test_comment_ids_stay_distinct_when_the_clock_is_pinned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Two comments landing in the same microsecond must still carry distinct
+    # ids and leave the first file untouched — the monotonic guard the
+    # module docstring promises for record *and* comment ids.
+    session = session_journal.start_session()
+    monkeypatch.setattr(session_journal.time, "time_ns", lambda: 1_700_000_000_000_000_000)
+    first = session_journal.add_comment(session, "first")
+    second = session_journal.add_comment(session, "second")
+    assert first != second
+    assert int(second) == int(first) + 1
+    root = session_journal.journal_root() / session
+    assert (root / f"{first}.md").read_text(encoding="utf-8").endswith("first\n")
+    assert (root / f"{second}.md").read_text(encoding="utf-8").endswith("second\n")
+
+
+def test_comment_ids_stay_monotonic_when_the_clock_steps_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = session_journal.start_session()
+    session_journal.add_comment(session, "first")
+    monkeypatch.setattr(session_journal, "_last_id_us", 10**18)
+    late = int(session_journal.add_comment(session, "second"))
+    assert late > 10**18
+
+
 def test_comment_is_accepted_for_a_closed_session() -> None:
     session = session_journal.start_session()
     session_journal.close_session(session)

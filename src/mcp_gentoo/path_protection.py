@@ -368,9 +368,11 @@ def pseudo_filesystem_violation(path: str) -> ProtectionViolation | None:
 
     Under ``/proc``, ``/sys``, and ``/dev`` mutations are allowed only for
     regular text files under ``/proc/sys/`` and ``/sys/`` — the kernel-
-    tunable surface. Anything else under those roots refuses; whether the
-    allowed path is a regular text file is the special-file and content
-    checks' business, not this rule's.
+    tunable surface. Anything else under those roots refuses: a special
+    file — device node, fifo, socket — reports ``special_file``, the
+    requirement's specific clause; every other path reports ``protected_path``
+    naming the pseudo-filesystem rule. Whether the allowed path is a regular
+    text file is the content checks' business, not this rule's.
     """
     normalized = _normalize(path)
     under_pseudo = any(
@@ -380,6 +382,16 @@ def pseudo_filesystem_violation(path: str) -> ProtectionViolation | None:
         return None
     if any(normalized.startswith(prefix) for prefix in _PSEUDO_MUTABLE_PREFIXES):
         return None
+    # The requirement's specific clause: a special file under the pseudo
+    # trees refuses as special_file, not the catch-all below. A path that
+    # does not exist yet (the create case) is no special file — classify
+    # raises OSError and the catch-all refuses it.
+    try:
+        special = special_file_violation(path, follow=False)
+    except OSError:
+        special = None
+    if special is not None:
+        return special
     return ProtectionViolation(
         status=PROTECTED_PATH,
         rule="pseudo_filesystem",

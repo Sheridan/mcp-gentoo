@@ -1,0 +1,40 @@
+# Tasks
+
+## 1. Installation and removal run model
+
+- [x] 1.1 Filter uninstall runs out of `install_status`: in `handle_install_status` (`package_install.py`), a `run.kind is RunKind.UNINSTALL` result takes the idle/orphan path, mirroring `handle_uninstall_status` (`package_uninstall.py:778`). Verification: new unit test in `tests/unit/test_package_install.py` — with the tracked run kind `UNINSTALL` (mocked `install_state.status()`), `install_status` reports `idle` (or `orphaned` with a live pid) and never `running`/`completed` with `merged`; existing uninstall-mirror test stays green; `make test-unit`.
+- [x] 1.2 Detect orphaned syncs in the removal guard: `is_syncing_repository` (`sync_state.py:257`) also consults `_pid_file_alive()` when the phase is not `RUNNING` — any live orphan pid refuses every repository (design decision 2); update the docstring. Verification: new unit test in `tests/unit/test_sync_state.py` — phase `IDLE` + pid file naming a live process (monkeypatched `_pid_file_alive`) → `is_syncing_repository("any")` is `True`, while no pid file → `False`; `tests/unit/test_repositories.py` remove-guard test extended with the orphan case; `make test-unit`.
+
+## 2. Diagnostics and keywords
+
+- [x] 2.1 Exact package-name match in the build-directory scan: `_latest_build_dir` (`package_build_diagnostics.py:144`) parses each candidate as `<cat>/<name>` with `portage.versions.catpkgsplit` (design decision 3; import per ADR 0003) and keeps only entries whose package name equals the requested one, skipping unparseable names. Verification: new unit test in `tests/unit/test_package_build_diagnostics.py` — a `dev-java/openjdk` request with both `openjdk-1.8.0` and `openjdk-bin-25.0.5.1_p2` directories present (newer mtime on the latter) reports the `openjdk-1.8.0` directory; the `openjdk-bin` request reports its own; `make test-unit`.
+- [x] 2.2 Materialise tokenless records in the covering-wildcard gate: the `covered_by_wildcard` test (`portage_keywords.py:552`) runs covering `record.tokens` through `_materialized_tokens(record.tokens, host_accept_keywords)` before the disjointness check (design decision 4). Verification: new unit test in `tests/unit/test_portage_keywords.py` — tokenless `dev-ruby/*` record, host `ACCEPT_KEYWORDS` carrying `amd64`, request `~amd64` for `dev-ruby/foo` → `covered_by_wildcard`; a record carrying `~x86` only still does not trigger the gate; `make test-unit`.
+
+## 3. Session journal
+
+- [x] 3.1 Monotonic comment ids: `add_comment` (`session_journal.py:584`) takes its id from `_next_id_us()` under `_journal_lock`, like `record_call`. Verification: new unit test in `tests/unit/test_session_journal.py` — two comments added with the clock pinned to one microsecond (and one back-stepped, mirroring `test_session_journal.py:185-192`) produce distinct ids and both files exist with the first unchanged; `make test-unit`.
+
+## 4. Filesystem protection and creation
+
+- [x] 4.1 Special files report `special_file` under the pseudo trees: inside `pseudo_filesystem_violation` (`path_protection.py:366`), a mutation target that is a special file returns the `special_file` violation before the `protected_path` catch-all (design decision 6), making `special_file_violation` reachable. Verification: new unit test in `tests/unit/test_path_protection.py` — with `_PSEUDO_FILESYSTEM_ROOTS` monkeypatched to a tmp root containing a fifo (and, when the host allows, a real `/dev` node), `check_mutation` for chmod/edit/create returns status `special_file`, not `protected_path`; existing pseudo-filesystem tests stay green; `make test-unit`.
+- [x] 4.2 `create_path` defaults to `root:root`: omitted owner/group attempt `os.chown(target, 0, 0)` inside the atomic-write path, falling back to inherited ownership on `EPERM` with a debug log (design decision 8). Verification: `tests/unit/test_file_mutations.py` — `test_create_default_ownership_is_the_daemon_own` rewritten to capture the attempted `chown` (monkeypatch) and assert `(path, 0, 0)`; a second test injects `EPERM` and asserts the file keeps inherited ownership and the call still reports `ok`; `make test-unit`.
+
+## 5. Query conventions on the older tools
+
+- [x] 5.1 Validate atoms in `inspect_package` and the five dependency tools: validate through `portage_read.is_valid_atom` before `portdb` access; add `INVALID_ATOM = "invalid_atom"` to `InspectionStatus` (`portage_read.py:118`) and `DependencyStatus` (`portage_read.py:278`); the reason names the accepted forms. Verification: unit tests in `tests/unit/test_package_info.py` and `tests/unit/test_package_dependencies.py` — bare category (`dev-libs`) and name glob (`dev-libs/*`) report `invalid_atom` with a reason (previously `package_not_found`); valid `cat/pkg` forms resolve unchanged; `make test-unit`.
+- [x] 5.2 Remove the stale carve-out from `docs/query-conventions.md` (lines ~37-40, "accepts the narrower `category/package` form and is not retroactively widened") so the docs match the spec and the fixed code. Verification: `make doc` builds; grep confirms no "not retroactively widened" text remains; the sentence is replaced by the general-grammar rule.
+
+## 6. Host information
+
+- [x] 6.1 Enumerate every IPv4 address per interface (`host_info_network.py` `_ipv4_addresses`, design decision 9). Step 1 — verify the mechanism on the target host (QEMU or real host, not this sandboxed shell): try `RTM_GETADDR` netlink dump first, `SIOCGIFCONF` second (this shell returned 0 bytes / no response for both — unconfirmed whether sandbox-caused). Step 2 — wire the working mechanism; keep the per-interface payload shape (list of address entries) and the IPv6 path unchanged. If neither mechanism works on the target host, stop and escalate before writing code. Verification: unit test in `tests/unit/test_host_info_network.py` — mocked enumeration returning two addresses for one interface reports both; QEMU integration run shows `lo`'s 127.0.0.1 among the reported addresses; `make test-unit`.
+- [x] 6.2 Fix the OS report source label: "portage settings (profile hierarchy)" → "portage settings (selected profile)" (`host_info.py:278`, design decision 11). Verification: `tests/unit/test_host_info_os.py:170` updated and green; `make test-unit`.
+
+## 7. Documentation map and extraction hints
+
+- [x] 7.1 Default map limit 512: `DEFAULT_MAP_LIMIT` (`package_documentation.py:74`) becomes 512; update the "smaller than the 512 convention default on purpose" docstring note (design decision 10). Verification: unit test in `tests/unit/test_package_documentation.py` asserts the default `limit` is 512 and any test pinning 100 is updated; `make test-unit`.
+- [x] 7.2 Cleanup hint lists already-extracted directories: the `ALREADY_EXTRACTED` branch (`source_extraction.py:921`) contributes its directory (size, file count) to `cleanup_hint` (design decision 12). Verification: unit test in `tests/unit/test_source_extraction.py` — a call where every distfile is already extracted reports `ok` with a `cleanup_hint` naming the directory; a mixed call lists both new and already-extracted entries; `make test-unit`.
+
+## 8. Contracts and full check
+
+- [x] 8.1 Prompt review for the response-contract changes (D1 `special_file`, D2 `invalid_atom`, D6 limit 512, C1 idle-for-uninstall, D4 ownership, D5 payload): walk `tests/prompts/global.md`, `read-only.md`, and the group files `package-inspection.md`, `package-dependencies.md`, `package-installation.md`, `filesystem-tools.md`, `host-information.md`, `package-documentation.md`; fix any prose that contradicts the fixed behavior (the inspection/dependency prompts already expect `invalid_atom` — confirm, do not rewrite). Verification: `make test-unit` includes `tests/unit/test_prompt_coverage.py` green (C1–C5); manual read of the walked files confirms no stale contract text.
+- [x] 8.2 Full gate: `make check` (install, lint, typecheck, test-unit, doctor) passes with every fix and test in place. Verification: `make check` exits 0; `mypy --strict` clean on all touched modules.

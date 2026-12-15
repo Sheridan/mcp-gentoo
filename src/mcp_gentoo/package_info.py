@@ -74,7 +74,10 @@ def _response(
     outcome — the status field is what tells "unknown package" apart from
     "package with no versions" (spec). ``sets`` is empty for a not-found
     result: membership is only resolved for a package the tree carries, so
-    the expensive half never runs for an unknown atom.
+    the expensive half never runs for an unknown atom. ``reason`` carries
+    the human- and LLM-readable explanation for every non-found status
+    (``null`` when found) — for ``invalid_atom`` it names the accepted
+    forms (query-conventions).
     """
     versions = (
         [_version_payload(info) for info in result.package.versions]
@@ -87,6 +90,7 @@ def _response(
         "version": version,
         "sets": list(sets),
         "versions": versions,
+        "reason": result.reason,
     }
 
 
@@ -109,11 +113,14 @@ def handle_inspect_package(package: str, version: str | None = None) -> dict[str
 
     Returns:
         A JSON-compatible dict with ``status`` (``found``,
-        ``package_not_found``, or ``version_not_found``), the requested
-        ``package`` and ``version`` echoed back, ``sets`` — the sorted
-        names of the whitelisted sets the package belongs to, empty for a
-        not-found result — and a ``versions`` list, empty unless ``status``
-        is ``found``. Each version entry carries ``cpv``, ``description``,
+        ``package_not_found``, ``version_not_found``, or ``invalid_atom``),
+        the requested ``package`` and ``version`` echoed back, ``sets`` —
+        the sorted names of the whitelisted sets the package belongs to,
+        empty for a not-found result — a ``versions`` list, empty unless
+        ``status`` is ``found``, and ``reason`` — the human- and
+        LLM-readable explanation for a non-found status (``null`` when
+        found; for ``invalid_atom`` it names the accepted forms). Each
+        version entry carries ``cpv``, ``description``,
         ``architectures`` (as the tree records them, unstable and masked
         included), ``configured_keywords`` (the keyword tokens the host's
         configuration records for the version, empty when nothing is

@@ -246,7 +246,9 @@ async def handle_extract_package_source(
         echoed back, ``scratch_root``, ``distdir``, ``versions`` — one
         entry per processed version, each with its ``cpv`` and its
         ``distfiles`` list —, ``total_extracted_bytes``, ``total_files``,
-        and ``cleanup_hint`` (``null`` when nothing was extracted). Every
+        and ``cleanup_hint`` (``null`` only when no extracted directory
+        exists under the scratch root — an ``already_extracted`` entry
+        occupies it all the same). Every
         key is present for every status.
     """
     controls = ScanControls()

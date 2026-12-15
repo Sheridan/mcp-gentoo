@@ -121,6 +121,7 @@ class InspectionStatus(StrEnum):
     FOUND = "found"
     PACKAGE_NOT_FOUND = "package_not_found"
     VERSION_NOT_FOUND = "version_not_found"
+    INVALID_ATOM = "invalid_atom"
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,10 +255,14 @@ class InspectionResult:
         status: What happened.
         package: The inspected package, present only when ``status`` is
             :attr:`InspectionStatus.FOUND`.
+        reason: The human- and LLM-readable reason for a non-found
+            status; ``None`` when found. For ``INVALID_ATOM`` it names
+            the accepted forms (query-conventions).
     """
 
     status: InspectionStatus
     package: PackageInfo | None
+    reason: str | None = None
 
 
 class DepType(StrEnum):
@@ -281,7 +286,9 @@ class DependencyStatus(StrEnum):
     The four failure statuses are distinct outcomes the spec separates:
     a package absent from the tree, a package with no version for the
     host architecture, a package whose versions are all masked, and a
-    named version that does not exist.
+    named version that does not exist. ``INVALID_ATOM`` is the
+    query-conventions refusal: a form Portage rejects, reported with a
+    reason and never silently widened.
     """
 
     FOUND = "found"
@@ -289,6 +296,7 @@ class DependencyStatus(StrEnum):
     VERSION_NOT_FOUND = "version_not_found"
     NO_VERSION_FOR_ARCHITECTURE = "no_version_for_architecture"
     ALL_VERSIONS_MASKED = "all_versions_masked"
+    INVALID_ATOM = "invalid_atom"
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,6 +357,15 @@ def inspect_package(atom: str, version: str | None = None) -> InspectionResult:
         Concurrent calls are serialized on :data:`_PORTAGE_LOCK`:
         Portage's lazy global state is not thread-safe (trap 7).
     """
+    if not is_valid_atom(atom):
+        # query-conventions: a form Portage rejects is reported with the
+        # accepted forms, never silently widened. Validation precedes the
+        # lock — is_valid_atom takes the lock itself.
+        return InspectionResult(
+            status=InspectionStatus.INVALID_ATOM,
+            package=None,
+            reason=_invalid_atom_reason(atom),
+        )
     with _PORTAGE_LOCK:
         settings = _build_settings()
         portdb = _build_portdb(settings)
@@ -407,6 +424,15 @@ def get_dependencies(atom: str, version: str | None, dep_type: DepType) -> Depen
         Concurrent calls are serialized on :data:`_PORTAGE_LOCK`:
         Portage's lazy global state is not thread-safe (trap 7).
     """
+    if not is_valid_atom(atom):
+        # query-conventions refusal — see inspect_package; validation
+        # precedes the lock (is_valid_atom takes it itself).
+        return DependencyResult(
+            status=DependencyStatus.INVALID_ATOM,
+            version=None,
+            dependencies=(),
+            reason=_invalid_atom_reason(atom),
+        )
     with _PORTAGE_LOCK:
         settings = _build_settings()
         portdb = _build_portdb(settings)
@@ -564,12 +590,20 @@ def _collect(
     """
     cpvs = tuple(sorted(portdb.cp_list(atom), key=cpv_sort_key))
     if not cpvs:
-        return InspectionResult(status=InspectionStatus.PACKAGE_NOT_FOUND, package=None)
+        return InspectionResult(
+            status=InspectionStatus.PACKAGE_NOT_FOUND,
+            package=None,
+            reason=f"the tree carries no package matching {atom!r}",
+        )
 
     if version is not None:
         cpv = f"{atom}-{version}"
         if cpv not in cpvs:
-            return InspectionResult(status=InspectionStatus.VERSION_NOT_FOUND, package=None)
+            return InspectionResult(
+                status=InspectionStatus.VERSION_NOT_FOUND,
+                package=None,
+                reason=(f"{atom} has no version {version} in the tree; no version was substituted"),
+            )
         selected: Iterable[str] = (cpv,)
     else:
         selected = cpvs
@@ -1592,6 +1626,20 @@ def is_valid_atom(atom: str) -> bool:
     """
     with _PORTAGE_LOCK:
         return _build_atom_validator()(atom)
+
+
+def _invalid_atom_reason(atom: str) -> str:
+    """The refusal reason for an atom Portage rejects (query-conventions).
+
+    The reason names the accepted forms — the wording the manual prompts
+    and the build-diagnostics tool already use, so every refusal speaks
+    alike.
+    """
+    return (
+        f"{atom!r} is not a valid package atom — the accepted forms are "
+        "category/package, =category/package-version, operator forms, slot "
+        "suffixes, and USE-dependency suffixes (query conventions)"
+    )
 
 
 def get_distdir() -> str:

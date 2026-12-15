@@ -273,6 +273,7 @@ def test_unknown_package_is_reported_not_found_with_no_package() -> None:
     result = collect(tree={})
     assert result.status is InspectionStatus.PACKAGE_NOT_FOUND
     assert result.package is None
+    assert result.reason is not None and "no package matching" in result.reason
 
 
 def test_named_version_reports_only_that_version() -> None:
@@ -287,6 +288,7 @@ def test_named_version_absent_from_the_tree_is_reported_not_found() -> None:
     result = collect(version="19990101")
     assert result.status is InspectionStatus.VERSION_NOT_FOUND
     assert result.package is None
+    assert result.reason is not None and "no version" in result.reason
 
 
 # --- task 1.3: metadata retrieval --------------------------------------------

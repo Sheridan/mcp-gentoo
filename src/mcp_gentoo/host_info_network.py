@@ -2,11 +2,11 @@
 (capability: ``host-information``).
 
 Everything here is local configuration: the resolver file, sysfs interface
-facts, the kernel's address and routing tables from procfs, and IPv4
-addresses through the ``SIOCGIFADDR``/``SIOCGIFNETMASK`` ioctls (verified
-on the reference host). No function in this module probes the reachability
-of any address — the spec excludes connectivity checks, and the report
-carries configuration only.
+facts, the kernel's address and routing tables from procfs, and the IPv4
+address table from one netlink ``RTM_GETADDR`` dump (verified on the
+reference host). No function in this module probes the reachability of any
+address — the spec excludes connectivity checks, and the report carries
+configuration only.
 
 The routing parsers follow the kernel's own print formats:
 ``/proc/net/route`` (little-endian 32-bit hex words) and
@@ -18,25 +18,36 @@ addresses as 32 hex digits in network byte order).
 
 from __future__ import annotations
 
-import fcntl
 import ipaddress
 import socket
 import struct
 from pathlib import Path
 from typing import Any
 
-_SIOCGIFADDR = 0x8915
-_SIOCGIFNETMASK = 0x891B
-_IFREQ_SIZE = 256
-"""A generous ``struct ifreq`` buffer: the kernel reads the 16-byte name
-and writes the ``sockaddr`` back."""
+_NETLINK_ROUTE = 0
+_RTM_GETADDR = 22
+_RTM_NEWADDR = 20
+_NLMSG_ERROR = 2
+_NLMSG_DONE = 3
+_NLM_F_REQUEST_DUMP = 0x301
+"""``NLM_F_REQUEST | NLM_F_DUMP`` (root + match)."""
 
-_ADDR_OFFSET = 20
-"""The ``sin_addr`` offset inside the returned buffer: 16 name bytes, the
-2-byte family, the 2-byte port."""
+_IFA_ADDRESS = 1
+_IFA_LOCAL = 2
 
-_IFNAMSIZ_BYTES = 15
-"""Interface names are NUL-terminated in the kernel's 16-byte field."""
+_NETLINK_TIMEOUT_SECONDS = 5
+"""The dump's ceiling: a local kernel read answers in microseconds."""
+
+_ADDR_DUMP_REQUEST = struct.pack(
+    "IHHII", 24, _RTM_GETADDR, _NLM_F_REQUEST_DUMP, 1, 0
+) + struct.pack("BBBBI", socket.AF_INET, 0, 0, 0, 0)
+"""The ``RTM_GETADDR`` dump request: netlink header + zeroed ``ifaddrmsg``.
+
+The 8-byte ``ifaddrmsg`` payload is not optional — a bare 16-byte header
+gets no answer from the reference kernel (verified there: the dump comes
+back only with the payload present). The family asks for IPv4; the IPv6
+table is read from procfs, unchanged.
+"""
 
 
 def collect_resolver(etc: Path) -> dict[str, Any]:
@@ -79,12 +90,13 @@ def collect_interfaces(sys: Path, proc: Path) -> list[dict[str, Any]]:
     routing tables are read once and grouped by interface. A missing
     ``if_inet6``/``route``/``ipv6_route`` file means the kernel exposes no
     such table, and the entries are empty — an unreadable one propagates
-    its ``OSError`` to the section mapping. An interface whose IPv4 query
-    fails (no IPv4 address, or it vanished between listing and query)
-    reports an empty ``addresses_ipv4``: the ioctl is the kernel's answer
-    and it says there is none to report.
+    its ``OSError`` to the section mapping. The IPv4 table is one netlink
+    ``RTM_GETADDR`` dump; a dump that cannot run yields the empty table
+    and every interface reports an empty ``addresses_ipv4`` — the
+    kernel's answer, and it says there is none to report.
     """
     net_root = sys / "class/net"
+    ipv4_table = _ipv4_address_table()
     ipv6_addresses = parse_if_inet6(_read_or_empty(proc / "net" / "if_inet6"))
     routes_v4 = parse_route_v4(_read_or_empty(proc / "net" / "route"))
     routes_v6 = parse_route_v6(_read_or_empty(proc / "net" / "ipv6_route"))
@@ -100,7 +112,7 @@ def collect_interfaces(sys: Path, proc: Path) -> list[dict[str, Any]]:
                 "mac_address": _read_text_or_none(entry / "address"),
                 "mtu": _read_int(entry / "mtu"),
                 "statistics": _read_statistics(entry / "statistics"),
-                "addresses_ipv4": _ipv4_addresses(name),
+                "addresses_ipv4": ipv4_table.get(name, []),
                 "addresses_ipv6": [
                     address for address in ipv6_addresses if address["interface"] == name
                 ],
@@ -243,33 +255,129 @@ def _decode_v6(hex_address: str) -> str:
     return socket.inet_ntop(socket.AF_INET6, raw)
 
 
-def _ipv4_addresses(name: str) -> list[dict[str, Any]]:
-    """The interface's primary IPv4 address and netmask through the
-    ``SIOCGIFADDR``/``SIOCGIFNETMASK`` ioctls.
+def _ipv4_address_table() -> dict[str, list[dict[str, Any]]]:
+    """Every interface's IPv4 addresses, grouped by interface name.
 
-    Empty when the interface has no IPv4 address or the query fails. The
-    ioctl reports the primary address only; secondary (alias) addresses
-    are not enumerated — a documented scope limit, not hidden data: the
-    kernel exposes no stdlib path to them.
+    One netlink ``RTM_GETADDR`` dump enumerates them all — primary and
+    secondary alike, which is the point: the ``SIOCGIFADDR`` ioctl this
+    replaces reported the interface's primary address only. The dump is a
+    configuration read, never a probe. A dump that cannot run — no
+    netlink, a kernel refusal, a timeout — yields the empty table: the
+    report degrades to "no IPv4 addresses", the shape every failed query
+    already had per interface.
     """
-    request = struct.pack("256s", name.encode("utf-8")[:_IFNAMSIZ_BYTES])
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            address = _ioctl_word(sock.fileno(), _SIOCGIFADDR, request)
-            netmask = _ioctl_word(sock.fileno(), _SIOCGIFNETMASK, request)
+        chunks = _netlink_addr_dump()
     except OSError:
-        return []
-    prefix_length: int | None
+        return {}
+    table: dict[str, list[dict[str, Any]]] = {}
+    for index, address, prefix_length in parse_addr_dump(chunks):
+        try:
+            name = socket.if_indextoname(index)
+        except OSError:
+            continue  # the interface vanished or cannot be named
+        table.setdefault(name, []).append(
+            {
+                "address": address,
+                "netmask": _netmask_for(prefix_length),
+                "prefix_length": prefix_length,
+            }
+        )
+    return table
+
+
+def _netlink_addr_dump() -> list[bytes]:
+    """The raw datagrams of one ``RTM_GETADDR`` dump — the socket seam."""
+    chunks: list[bytes] = []
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, _NETLINK_ROUTE) as sock:
+        sock.bind((0, 0))
+        sock.settimeout(_NETLINK_TIMEOUT_SECONDS)
+        sock.send(_ADDR_DUMP_REQUEST)
+        while True:
+            chunk = sock.recv(65536)
+            chunks.append(chunk)
+            if _dump_ended(chunk):
+                break
+    return chunks
+
+
+def _dump_ended(chunk: bytes) -> bool:
+    """Whether *chunk* carries ``NLMSG_DONE`` or ``NLMSG_ERROR`` — the dump's end."""
+    off = 0
+    while off + 16 <= len(chunk):
+        length, mtype = struct.unpack_from("IHH", chunk, off)[:2]
+        if length < 16:
+            return True
+        if mtype in (_NLMSG_DONE, _NLMSG_ERROR):
+            return True
+        off += (length + 3) & ~3
+    return False
+
+
+def parse_addr_dump(chunks: list[bytes]) -> list[tuple[int, str, int]]:
+    """The ``(ifindex, address, prefixlen)`` triples of an address dump.
+
+    Pure — synthetic datagrams exercise the whole walk without a socket.
+    Only ``RTM_NEWADDR`` messages of the ``AF_INET`` family contribute;
+    the walk stops at ``NLMSG_DONE``/``NLMSG_ERROR`` and skips malformed
+    messages rather than failing the table.
+    """
+    triples: list[tuple[int, str, int]] = []
+    for chunk in chunks:
+        off = 0
+        while off + 16 <= len(chunk):
+            length, mtype = struct.unpack_from("IHH", chunk, off)[:2]
+            if length < 16:
+                return triples
+            if mtype in (_NLMSG_DONE, _NLMSG_ERROR):
+                return triples
+            if mtype == _RTM_NEWADDR:
+                triple = _parse_newaddr(chunk[off + 16 : off + length])
+                if triple is not None:
+                    triples.append(triple)
+            off += (length + 3) & ~3
+    return triples
+
+
+def _parse_newaddr(body: bytes) -> tuple[int, str, int] | None:
+    """One ``RTM_NEWADDR`` body (``ifaddrmsg`` + attributes) as a triple.
+
+    ``IFA_LOCAL`` is the interface's own address when present — on a
+    pointopoint link ``IFA_ADDRESS`` is the peer — and the fallback for
+    messages that carry only ``IFA_ADDRESS``. Secondary (alias) addresses
+    are kept: enumerating them is the dump's whole purpose.
+    """
+    if len(body) < 8:
+        return None
+    family, prefix_length = body[0], body[1]
+    if family != socket.AF_INET:
+        return None
+    index = struct.unpack_from("I", body, 4)[0]
+    local: bytes | None = None
+    address: bytes | None = None
+    off = 8
+    while off + 4 <= len(body):
+        rta_len, rta_type = struct.unpack_from("HH", body, off)
+        if rta_len < 4 or off + rta_len > len(body):
+            break
+        payload = body[off + 4 : off + rta_len]
+        if rta_type == _IFA_LOCAL:
+            local = payload
+        elif rta_type == _IFA_ADDRESS:
+            address = payload
+        off += (rta_len + 3) & ~3
+    raw = local if local is not None else address
+    if raw is None or len(raw) < 4:
+        return None
+    return index, socket.inet_ntoa(raw[:4]), prefix_length
+
+
+def _netmask_for(prefix_length: int) -> str | None:
+    """The dotted netmask of a prefix length; ``None`` for an impossible one."""
     try:
-        prefix_length = ipaddress.IPv4Network(f"0.0.0.0/{netmask}").prefixlen
+        return str(ipaddress.IPv4Network(f"0.0.0.0/{prefix_length}").netmask)
     except ValueError:
-        prefix_length = None
-    return [{"address": address, "netmask": netmask, "prefix_length": prefix_length}]
-
-
-def _ioctl_word(fd: int, request_code: int, request: bytes) -> str:
-    response = fcntl.ioctl(fd, request_code, request)
-    return socket.inet_ntoa(response[_ADDR_OFFSET : _ADDR_OFFSET + 4])
+        return None
 
 
 def _read_or_empty(path: Path) -> str:

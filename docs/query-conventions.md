@@ -34,10 +34,10 @@ accept a bare category and silently match nothing, which is a worse
 answer than a rejection (see
 [Portage API traps](portage-api-traps.md), trap 11).
 
-Note: the older tools' `package` parameter (`inspect_package`,
-`get_*_dependencies`) accepts the narrower `category/package` form and
-is not retroactively widened — the general grammar governs the tools
-built on `query-conventions`.
+The general grammar governs every tool with a package-atom parameter —
+including `inspect_package` and the `get_*_dependencies` tools: each
+validates the atom through Portage's parser and reports a rejected form
+as `invalid_atom` with a reason, never silently widened.
 
 ## Search strings
 

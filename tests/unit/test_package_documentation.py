@@ -508,6 +508,9 @@ def test_map_refusals_and_pagination(stubbed_map: dict[str, Any]) -> None:
     missing = map_docs("zzz/nope")
     assert missing["status"] == "package_not_found"
     assert missing["sources"] == []
+    # The default page size is the query-conventions 512, applied
+    # uniformly (design decision 10).
+    assert missing["limit"] == 512
 
     versions = tuple(
         _stub_version(f"app-misc/mc-{i}.0", homepage=f"https://mc{i}.example.org/")

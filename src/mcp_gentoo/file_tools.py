@@ -1241,11 +1241,16 @@ def _create_directories(path: str) -> None:
 def _create_sync(path: str, kind: str, uid: int, gid: int, mode: int | None) -> dict[str, Any]:
     """The blocking core of ``create_path``; returns the notes and the mode.
 
-    ``uid``/``gid`` of ``-1`` mean "keep the inherited ownership" — for the
-    root daemon the inheritance *is* root:root, the spec's default, and a
-    non-root daemon grants only what it may. An explicitly requested owner
-    or group the daemon cannot grant is a note, not a failure: the path
-    exists, and output hides nothing.
+    ``uid``/``gid`` of ``-1`` mark an omitted ownership parameter. When both
+    are omitted the spec's default applies — ``root:root``, attempted
+    explicitly so the result never depends on the daemon's inherited
+    identity: production runs as root and always lands it; a non-root
+    development daemon gets ``PermissionError`` and keeps the inherited
+    ownership, logged at debug level (the default is not a request the
+    daemon failed). When one is given, ``-1`` keeps that field inherited
+    (``os.chown`` semantics). An explicitly requested owner or group the
+    daemon cannot grant is a note, not a failure: the path exists, and
+    output hides nothing.
     """
     if os.path.lexists(path):
         raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), path)
@@ -1268,6 +1273,16 @@ def _create_sync(path: str, kind: str, uid: int, gid: int, mode: int | None) -> 
                 f"ownership {uid}:{gid} could not be set ({exc.strerror}); "
                 "the path keeps its inherited ownership"
             )
+    else:
+        try:
+            os.chown(path, 0, 0)
+        except PermissionError as exc:
+            logger.debug(
+                "the default root:root ownership could not be set for %s "
+                "(%s); a non-root daemon keeps the inherited ownership",
+                path,
+                exc.strerror,
+            )
     return {"notes": notes, "mode": f"{final_mode:04o}"}
 
 
@@ -1283,8 +1298,9 @@ async def handle_create_path(
     A directory is created recursively, together with its missing parents —
     every created level at mode 0755. Created paths default to mode 0644
     (files) or 0755 (directories), set explicitly so the result never
-    depends on the daemon's umask, and to the daemon's own ownership —
-    root:root in production, the spec's default. The optional ``owner``,
+    depends on the daemon's umask, and to root:root ownership — the spec's
+    default, attempted explicitly; a non-root development daemon keeps its
+    own inherited ownership. The optional ``owner``,
     ``group``, and ``mode`` parameters apply to the created target; an
     ownership the daemon cannot grant is reported in ``notes``, not failed.
     An existing target refuses with ``target_exists``; a file's parent
@@ -1347,9 +1363,9 @@ async def handle_create_path(
             _create_sync,
             target,
             kind,
-            # An omitted owner or group keeps the inherited ownership — for
-            # the root daemon the inheritance is root:root, the spec's
-            # default; a non-root daemon grants only what it may.
+            # -1 marks an omitted ownership parameter: both omitted defaults
+            # the new path to root:root, attempted explicitly (design
+            # decision 8); one omitted keeps that field inherited.
             -1 if uid is None else uid,
             -1 if gid is None else gid,
             file_mode,

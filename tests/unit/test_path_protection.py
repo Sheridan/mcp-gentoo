@@ -200,10 +200,47 @@ def test_pseudo_filesystem_scope() -> None:
     assert path_protection.pseudo_filesystem_violation("/proc/sys/kernel/hostname") is None
     assert path_protection.pseudo_filesystem_violation("/sys/kernel/vm") is None
     assert path_protection.pseudo_filesystem_violation("/etc/hosts") is None
-    refusal = path_protection.pseudo_filesystem_violation("/proc/kmsg")
+    # A regular file outside the mutable scope keeps the catch-all rule.
+    # (/proc/version is a regular file on every Linux host; an existing
+    # special file reports special_file — pinned by the tests below.)
+    refusal = path_protection.pseudo_filesystem_violation("/proc/version")
     assert refusal is not None and refusal.rule == "pseudo_filesystem"
     assert path_protection.pseudo_filesystem_violation("/dev/sda") is not None
     assert path_protection.pseudo_filesystem_violation("/dev/shm/x") is not None
+
+
+def test_special_files_under_the_pseudo_roots_report_special_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The requirement's specific clause: a device node, fifo, or socket
+    # under the pseudo trees reports special_file — not the protected_path
+    # catch-all. The monkeypatched root keeps the test host-independent.
+    monkeypatch.setattr(path_protection, "_PSEUDO_FILESYSTEM_ROOTS", (str(tmp_path),))
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    for operation in ("chmod", "edit", "create", "delete"):
+        refusal = check_mutation(MutationRequest(operation=operation, target=str(fifo)))
+        assert refusal is not None, operation
+        assert refusal.status == path_protection.SPECIAL_FILE, operation
+        assert refusal.rule == "special_file", operation
+
+
+def test_the_catch_all_still_refuses_non_special_paths_under_the_pseudo_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(path_protection, "_PSEUDO_FILESYSTEM_ROOTS", (str(tmp_path),))
+    refusal = check_mutation(MutationRequest(operation="create", target=str(tmp_path / "new")))
+    assert refusal is not None
+    assert refusal.status == path_protection.PROTECTED_PATH
+    assert refusal.rule == "pseudo_filesystem"
+
+
+def test_a_real_device_node_under_dev_reports_special_file() -> None:
+    # check_mutation only stats — it never touches the node. /dev/zero is a
+    # character device on every Linux host.
+    refusal = check_mutation(MutationRequest(operation="chmod", target="/dev/zero"))
+    assert refusal is not None
+    assert refusal.status == path_protection.SPECIAL_FILE
 
 
 def test_classify_and_special_file_refusal(tmp_path: Path) -> None:

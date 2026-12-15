@@ -9,6 +9,7 @@ lives in ``tests/integration``.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -562,6 +563,36 @@ def test_remove_repository_refuses_syncing(monkeypatch: pytest.MonkeyPatch, tmp_
     tree = tmp_path / "guru"
     tree.mkdir()
     removed = _patch_remove(monkeypatch, (_repo_entry("guru", location=str(tree)),), syncing=True)
+    result = handle_remove_repository("guru")
+    assert result["status"] == "syncing"
+    assert tree.exists()
+    assert "name" not in removed
+
+
+def test_remove_repository_refuses_an_orphaned_sync(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The real guard state, not a mock: the in-memory phase is idle but the
+    # PID file names a live process — a sync orphaned by a previous daemon
+    # instance. Its tree must not be deleted while that process writes it.
+    monkeypatch.setenv(sync_state.PID_FILE_ENV_VAR, str(tmp_path / "sync.pid"))
+    with sync_state._lock:
+        sync_state._status = sync_state._IDLE
+    Path(sync_state.pid_file_path()).write_text(f"{os.getpid()}\n", encoding="utf-8")
+    tree = tmp_path / "guru"
+    tree.mkdir()
+    monkeypatch.setattr(
+        portage_repositories,
+        "list_repositories",
+        lambda: (_repo_entry("guru", location=str(tree)),),
+    )
+    monkeypatch.setattr(repos_conf, "default_repos_conf_path", lambda: "/tmp/repos.conf")
+    removed: dict[str, Any] = {}
+    monkeypatch.setattr(
+        repos_conf,
+        "remove_section",
+        lambda conf, name: bool(removed.update({"name": name})),
+    )
     result = handle_remove_repository("guru")
     assert result["status"] == "syncing"
     assert tree.exists()

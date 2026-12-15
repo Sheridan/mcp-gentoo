@@ -552,7 +552,13 @@ def apply_keyword_write(
         covering = [
             record
             for record in context.records
-            if _wildcard_covers(record.atom, category) and not set(record.tokens).isdisjoint(tokens)
+            if _wildcard_covers(record.atom, category)
+            # A tokenless record grants "~" + the host's ACCEPT_KEYWORDS
+            # (trap 32) — the gate must see the materialized tokens the
+            # merge logic sees, or a redundant per-package write slips by.
+            and not set(_materialized_tokens(record.tokens, context.accept_keywords)).isdisjoint(
+                tokens
+            )
         ]
         if covering:
             files = sorted({record.file for record in covering})

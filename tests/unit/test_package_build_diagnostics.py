@@ -8,6 +8,8 @@ directories are real temporary trees shaped like the verified layout (trap
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -131,6 +133,31 @@ def test_work_files_maps_a_failed_build(
     assert artifacts["work"]["kind"] == "directory"
     assert result["context"]["installed_in_vdb"] is False
     assert result["context"]["last_attempt"] is not None
+
+
+def test_work_files_scan_attributes_a_directory_to_exactly_one_package(
+    tmp_root: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_split: None,
+    portage_files_stub: Any,
+) -> None:
+    # A prefix match would claim `openjdk-bin-25.0.5.1_p2` for
+    # `dev-java/openjdk` too; the facade split must attribute each work
+    # directory to exactly one package name (design decision 3).
+    older = _build_dir(tmp_root, "dev-java", "openjdk-1.8.0")
+    newer = _build_dir(tmp_root, "dev-java", "openjdk-bin-25.0.5.1_p2")
+    future = time.time() + 100
+    os.utime(newer, (future, future))  # the other package's directory is the newer one
+    monkeypatch.setattr(portage_files_stub, "installed_records", lambda atom: None)
+
+    result = diag.handle_package_install_work_files("dev-java/openjdk")
+    assert result["status"] == "ok"
+    assert result["build_dir"] == str(older)
+    assert result["build_dir_source"] == "settings_scan"
+
+    result_bin = diag.handle_package_install_work_files("dev-java/openjdk-bin")
+    assert result_bin["status"] == "ok"
+    assert result_bin["build_dir"] == str(newer)
 
 
 def test_work_files_stale_when_the_version_is_installed(

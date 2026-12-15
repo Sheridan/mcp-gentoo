@@ -44,7 +44,7 @@ Every tool answers with the same JSON object:
 
 ```json
 {
-  "status": "found | package_not_found | version_not_found | no_version_for_architecture | all_versions_masked",
+  "status": "found | package_not_found | version_not_found | no_version_for_architecture | all_versions_masked | invalid_atom",
   "package": "dev-build/cmake",
   "version": "dev-build/cmake-4.3.5",
   "dep_type": "RDEPEND",
@@ -92,6 +92,7 @@ ebuild declares.
 | `version_not_found` | The named version is not in the tree. No other version is substituted. |
 | `no_version_for_architecture` | The package is in the tree, but none of its versions carries a keyword for the host architecture. |
 | `all_versions_masked` | Versions exist for the host architecture but every one is masked — the `reason` says why (unaccepted testing keyword, `package.mask`, …). |
+| `invalid_atom` | The atom is a form Portage rejects — a name glob (`category/*`) or a bare category name; the `reason` names the accepted forms (query-conventions). |
 
 Every failure carries a `reason` phrased to be understood and relayed by
 an LLM client; the `status` is the stable machine contract. A failure

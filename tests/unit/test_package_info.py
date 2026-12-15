@@ -106,6 +106,7 @@ def test_the_found_response_carries_every_field(adapters: Any) -> None:
     payload = package_info.handle_inspect_package(PACKAGE)
     assert payload == {
         "status": "found",
+        "reason": None,
         "package": PACKAGE,
         "version": None,
         "sets": ["world"],
@@ -194,6 +195,22 @@ def test_a_not_found_result_carries_empty_sets_and_never_resolves_membership(
     assert payload["sets"] == []
     assert payload["versions"] == []
     assert calls == []
+
+
+def test_a_form_portage_rejects_is_reported_invalid_atom(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """query-conventions: a bare category or a name glob is refused with
+    ``invalid_atom`` and a reason naming the accepted forms — never silently
+    widened, never confused with ``package_not_found``. The validator is the
+    seam: the facade answers before any Portage read (design decision 7)."""
+    monkeypatch.setattr(portage_read, "is_valid_atom", lambda atom: False)
+    for form in ("dev-libs", "dev-libs/*"):
+        payload = package_info.handle_inspect_package(form)
+        assert payload["status"] == "invalid_atom", form
+        assert "accepted forms" in payload["reason"]
+        assert payload["versions"] == []
+        assert payload["sets"] == []
 
 
 def test_a_named_version_reaches_the_adapter_and_membership_resolves_once(

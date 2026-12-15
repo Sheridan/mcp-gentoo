@@ -4,14 +4,14 @@ The project ships deployment artifacts; it does not deploy. Nothing in the
 repository or the `Makefile` mutates a host or decides how software is
 installed. What ships lives under `deployment/`:
 
-- `deployment/gentoo/` — the Gentoo packaging, **planned, not yet in the
-  repository**: the directory will hold `mcp-gentoo-9999.ebuild`, tracking
-  the repository as a live ebuild, with `mcp-gentoo-<version>.ebuild`
-  produced for each release. The supporting file the ebuild will install —
-  the systemd unit, which is already there — lives in that directory's
-  `files/` subdirectory, the conventional location for an ebuild's file
-  installs. Until the ebuild lands, the interim installation path is
-  documented in `INSTALL.md` at the repository root.
+- `deployment/gentoo/` — the project's Gentoo overlay: `app-admin/mcp-gentoo`
+  (the live ebuild `mcp-gentoo-9999.ebuild`, tracking the repository as its
+  source) plus the three `dev-python` ebuilds the main tree lacks (`mcp`,
+  `mcp-types`, `sse-starlette`); versioned ebuilds will join it with the
+  release process. The systemd unit the ebuild installs lives at the
+  package's `app-admin/mcp-gentoo/files/mcp-gentoo.service`. The installation
+  path the overlay drives is documented in `INSTALL.md` at the repository
+  root.
 - `deployment/<tool>/` — configuration for any other deployment tool an
   administrator chooses, one subdirectory per tool.
 
@@ -27,26 +27,30 @@ Configuration is a single TOML file with two known locations:
 | Environment | Path | Created by |
 |---|---|---|
 | development | `deployment/config.example.toml` (committed) | the repository |
-| production | `/etc/portage/mcp-gentoo.toml` | the administrator |
+| production | `/etc/portage/mcp-gentoo.toml` | the package's first install; otherwise the administrator |
 
 Same keys, same shape, same loader. The deployed service fails to start when
 its configuration file is absent — that structural guard is what keeps the
 example (with its obviously non-secret placeholder credential) away from
-production. Every key is documented in `deployment/config.example.toml`.
+production. The emerge path removes the manual step and keeps the guard: the
+package's first install creates the file from the example and replaces the
+placeholder credential with a freshly generated one (see `INSTALL.md`). Every
+key is documented in `deployment/config.example.toml`.
 
 ### Credential
 
-The production configuration file is created by the administrator, outside
-the repository, and should be owned by `root:root` (the service runs as root
-and is the only reader that matters); `0600` is a reasonable mode. It carries
-the bearer credential under `server.token`.
+The production configuration file is owned by `root:root` (the service runs as
+root and is the only reader that matters); `0600` is a reasonable mode — the
+mode the package's first install gives it. It carries the bearer credential
+under `server.token`.
 
 The example's placeholder — `dev-placeholder-not-a-real-token` — **must be
 replaced before deploying**. It is committed deliberately, it is not a
-secret, and it must never reach production; the project documents this
-rather than enforcing it, because enforcing it would break `make run`
-without an escape hatch, and the exposure is local to an operator who chose
-to copy the example into place.
+secret, and it must never reach production; the package's first install
+enforces this at install time (its postinst replaces a placeholder
+credential with a freshly generated one), and `make run` keeps working
+because enforcing it in the loader would break development without an escape
+hatch.
 
 **Rotation** goes through `mcp-gentoo-keygen`, which generates a
 cryptographically random credential and saves it into
@@ -139,7 +143,8 @@ at a scratch directory changes nothing about production behavior.
 
 ## Systemd service
 
-The unit ships at `deployment/gentoo/files/mcp-gentoo.service`. It runs as
+The unit ships at `deployment/gentoo/app-admin/mcp-gentoo/files/mcp-gentoo.service`;
+the ebuild installs it to `/usr/lib/systemd/system/`. It runs as
 root — Portage requires it, and the filesystem tools need root's full reach.
 **The unit carries no sandbox**: the `ProtectSystem=strict` /
 `ReadWritePaths` / `PrivateTmp` / capability restrictions recorded for
@@ -156,9 +161,12 @@ configuration source is `/etc/portage/mcp-gentoo.toml`, which the server
 reads itself and refuses to start without. The log level is a key in that
 same file (`[logging] level`) — see [Logging](logging.md).
 
-**Installing and enabling the unit is the administrator's action.** Once the
-ebuild lands, `emerge` installs the package and its unit; until then,
-`INSTALL.md` at the repository root documents the interim path. Whether and
+The unit is ordered after `network-online.target` (`Wants=` + `After=`): the
+server issues outbound fetches and may bind a non-loopback interface, so it
+starts once the network is up.
+
+**Enabling the unit is the administrator's action.** The emerge path installs
+the package and its unit; the merge does not enable the service. Whether and
 when to enable it (`systemctl enable mcp-gentoo`) is the administrator's
 decision. No target in this repository installs, enables, or writes anything
 to `/etc/systemd/system/` — the project ships artifacts, it does not deploy.

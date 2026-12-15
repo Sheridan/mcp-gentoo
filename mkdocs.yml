@@ -67,6 +67,7 @@ nav:
       - "0023 — the Portage compatibility gate": adr/0023-portage-compat-gate.md
       - "0024 — the installation run model": adr/0024-installation-run-model.md
       - "0025 — the two-phase package removal contract": adr/0025-two-phase-package-removal.md
+      - "0026 — the Gentoo packaging path": adr/0026-gentoo-packaging.md
 
 markdown_extensions:
   - toc:

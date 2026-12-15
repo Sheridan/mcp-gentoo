@@ -19,7 +19,7 @@ QEMU := tests/qemu
 .PHONY: install lint format typecheck test test-unit doc \
         clean clean_all release run sudo_run check doctor \
         qemu_create qemu_start qemu_stop qemu_ssh qemu_test qemu_serve \
-        qemu_logs qemu_connect_info qemu_vnc
+        qemu_emerge qemu_logs qemu_connect_info qemu_vnc
 
 ## Create the venv (with --system-site-packages), sync dependencies, and run
 ## the environment preflight so a broken environment fails here, not at runtime.
@@ -135,6 +135,15 @@ qemu_ssh:
 
 qemu_test:
 	$(QEMU)/test.sh
+
+## Verify the emerge installation path in the QEMU VM (openspec change
+## add-gentoo-packaging): connect the project overlay, emerge
+## app-admin/mcp-gentoo, and assert the gentoo-packaging spec's observable
+## behavior — layout, configuration bootstrap, service ordering and opt-in
+## enablement. Success restores the fixture unit and stops the VM; failure
+## leaves it running for debugging.
+qemu_emerge:
+	$(QEMU)/emerge.sh
 
 ## Bring the test VM up as a live mcp-gentoo server session: boot (or reuse
 ## a running VM), sync the current working tree into it, start

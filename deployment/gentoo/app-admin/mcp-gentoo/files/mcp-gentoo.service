@@ -2,6 +2,12 @@
 Description=MCP server for Gentoo package management
 # A daemon: logging goes to a single stderr handler and journald collects it
 # (docs/adr/0018-service-logging.md).
+# Start after the network is up: the server issues outbound fetches, and the
+# administrator may bind a non-loopback interface at their choice. The QEMU
+# fixture unit (tests/qemu/configuration/mcp-gentoo.service) carries the same
+# ordering.
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 # Portage requires root, and the filesystem tools need root's full reach:

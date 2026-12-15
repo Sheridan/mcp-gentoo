@@ -11,6 +11,22 @@ removal ([ADR 0025](docs/adr/0025-two-phase-package-removal.md)) work;
 depclean is **not implemented yet**. This block is removed once that tool
 lands.
 
+## Installation
+
+The project ships a Gentoo overlay at `deployment/gentoo/` — connect it to
+Portage and emerge the package:
+
+```console
+emerge app-admin/mcp-gentoo
+systemctl enable --now mcp-gentoo
+```
+
+The merge installs the server and credential utility (`/usr/bin`), the
+systemd unit, the documentation, and — on a first install — a configuration
+carrying a freshly generated bearer credential. The full procedure (overlay
+connection, keyword acceptance, configuration bootstrap) is
+[INSTALL.md](INSTALL.md).
+
 ## Tools
 
 <!-- tools:start -->

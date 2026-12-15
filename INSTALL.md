@@ -1,141 +1,137 @@
 # Installing mcp-gentoo in production
 
-A step-by-step production-installation guide for a Gentoo host. The project
-ships deployment artifacts — the service unit and the fully documented
-example configuration — and **does not deploy**: nothing here is automated,
-and every action below is the administrator's. The artifact reference
-(credential handling, protected paths, read limits, fetch bounds, egress,
-reverse proxies) is [docs/deployment.md](docs/deployment.md); this guide is
-the procedure.
+A production-installation guide for a Gentoo host. The project ships its
+installation as a Gentoo overlay under `deployment/gentoo/`: one
+`emerge app-admin/mcp-gentoo` installs the server, the credential utility,
+the systemd unit, the documentation, and — on a first install — a working
+configuration carrying a freshly generated bearer credential. The operational
+decisions remain the administrator's: whether and when to enable the service,
+where it binds, and what its protection rules are.
 
 The service is a root daemon serving MCP over Streamable HTTP with a
 bearer-token gate, bound to loopback by default, configured by a single TOML
 file. All of its logging goes to stderr and journald collects it
-([ADR 0002](docs/adr/0002-stderr-only-logging.md)).
+([ADR 0002](docs/adr/0002-stderr-only-logging.md)). The packaging decisions
+themselves are recorded in
+[ADR 0026](docs/adr/0026-gentoo-packaging.md).
 
 ## What you need
 
 | Requirement | Why |
 |---|---|
-| A Gentoo host | The server imports the system `portage` Python library; a PyPI-installed copy resolves its data paths inside a virtualenv where nothing exists ([ADR 0001](docs/adr/0001-portage-system-site-packages.md)). |
-| An interpreter ≥ 3.12 that imports the system `portage` | The server runs on it; `pyproject.toml` requires Python ≥ 3.12, and Portage's library lives in the system site-packages of the Portage python. Verify: `python3 -c "import portage; print(portage.__file__)"` prints a path under `/usr/lib`. |
-| systemd | The shipped unit is `deployment/gentoo/files/mcp-gentoo.service`. |
+| A Gentoo host with a current tree | The server imports the system `portage` Python library; a PyPI-installed copy resolves its data paths inside a virtualenv where nothing exists ([ADR 0001](docs/adr/0001-portage-system-site-packages.md)). The ebuild installs into the system Python that carries `portage` — no virtualenv, no path adjustments. |
+| systemd | The package ships `mcp-gentoo.service` (the source unit lives at `deployment/gentoo/app-admin/mcp-gentoo/files/mcp-gentoo.service`); the ebuild installs it to `/usr/lib/systemd/system/`. |
 | root for the service | Portage requires root, and the filesystem tools need root's full reach — the unit runs as root, without a sandbox ([ADR 0013](docs/adr/0013-filesystem-sandbox-removal.md)). The interim guards are the server's own: the protection model, the hard-coded rules, loopback-only binding, the bearer token. |
-| `uv` (or any Python ≥ 3.12 with `venv` + `pip`) | Builds the package and installs it for the interim path below. |
 
-## Install the package — interim path
+## Install the package
 
-> **Planned: the emerge path.** `deployment/gentoo/` is the Gentoo
-> packaging directory and will hold `mcp-gentoo-9999.ebuild` (a live ebuild
-> tracking the repository) plus a `mcp-gentoo-<version>.ebuild` per release;
-> `make release` is a failing placeholder until the release process is
-> defined. **No ebuild exists in the repository yet.** When one lands, this
-> section is replaced by the emerge path — the change that defines the
-> release process owns that update. Until then, install from a repository
-> build.
+The project's development overlay lives in the project repository at
+`deployment/gentoo/`. It carries `app-admin/mcp-gentoo` (the live ebuild
+tracking the repository) plus the three `dev-python` ebuilds the main tree
+lacks — `mcp`, `mcp-types`, and `sse-starlette` — so the closure resolves
+without any other overlay.
 
-1. **Build the wheel** (on the host or anywhere with the repository and
-   `uv`):
-
-   ```console
-   uv build
-   # dist/mcp_gentoo-<version>-py3-none-any.whl (+ sdist);
-   # the version comes from src/mcp_gentoo/__init__.py
-   ```
-
-2. **Install into a dedicated environment that sees the system `portage`**
-   — the same `--system-site-packages` pattern the repository's own
-   `make install` uses, for the same reason ([ADR 0001](docs/adr/0001-portage-system-site-packages.md)):
-
-   ```console
-   uv venv --system-site-packages /opt/mcp-gentoo
-   uv pip install --python /opt/mcp-gentoo/bin/python dist/mcp_gentoo-*.whl
-   ```
-
-   Any pip-based equivalent works (`python3 -m venv --system-site-packages`
-   followed by that venv's `pip install`). Installing system-wide into the
-   interpreter whose scripts directory is `/usr/bin` also works and needs no
-   step-4 adjustment.
-
-3. **Verify the installation:**
-
-   ```console
-   /opt/mcp-gentoo/bin/python -c "import portage, mcp_gentoo; print(portage.__file__, mcp_gentoo.__version__)"
-   /opt/mcp-gentoo/bin/mcp-gentoo-server --help
-   ```
-
-   Expected: the `portage` path under `/usr/lib`, the package version, and
-   help text showing the default configuration path
-   `/etc/portage/mcp-gentoo.toml`.
-
-4. **Point the unit's `ExecStart` at the entry point.** The shipped unit
-   expects `/usr/bin/mcp-gentoo-server`; with the environment above the
-   entry point is `/opt/mcp-gentoo/bin/mcp-gentoo-server`. A systemd drop-in
-   reconciles the two (the same mechanism `docs/logging.md` uses for the log
-   level):
-
-   ```console
-   systemctl edit mcp-gentoo
-   ```
+1. **Connect the overlay** — `/etc/portage/repos.conf/mcp-gentoo.conf`:
 
    ```ini
-   [Service]
-   ExecStart=
-   ExecStart=/opt/mcp-gentoo/bin/mcp-gentoo-server
+   [mcp-gentoo]
+   location = /path/to/your/mcp-gentoo-checkout/deployment/gentoo
+   auto-sync = no
    ```
 
-   The empty `ExecStart=` clears the shipped one before the override. If you
-   installed system-wide so the script lands in `/usr/bin`, skip this step.
+   `auto-sync = no` because the overlay travels with the project checkout:
+   updating it is a `git pull` in that checkout, not an emerge sync.
+
+2. **Accept the keywords** — the overlay's `dev-python` packages carry
+   unstable keywords (`~amd64 ~arm64`) and the live ebuild is unkeyworded, so
+   a stable host needs `/etc/portage/package.accept_keywords/mcp-gentoo`:
+
+   ```
+   =app-admin/mcp-gentoo-9999 **
+   =dev-python/mcp-2.3.0 ~amd64
+   =dev-python/mcp-types-2.3.0 ~amd64
+   =dev-python/sse-starlette-3.7.1 ~amd64
+   ```
+
+   On arm64, use the `~arm64` pins instead.
+
+3. **Emerge**:
+
+   ```console
+   emerge app-admin/mcp-gentoo
+   ```
+
+   Build note: the main tree's `pydantic` builds `pydantic-core` from Rust
+   source (maturin/cargo) — unless a binhost provides a binary for it, the
+   merge pulls the Rust toolchain and the build takes a while. That is a
+   property of the dependency chain, not of this project's code.
+
+### What the merge installs
+
+| Path | Content |
+|---|---|
+| `/usr/bin/mcp-gentoo-server` | the server entry point — a console script of the system Python carrying `portage` |
+| `/usr/bin/mcp-gentoo-keygen` | the credential-generation utility |
+| `/usr/lib/systemd/system/mcp-gentoo.service` | the service unit |
+| `/usr/share/doc/mcp-gentoo-9999/` | the full documentation set: README, INSTALL, DEVELOPMENT, the `docs/` tree, and `config.example.toml` |
+| `/etc/portage/mcp-gentoo.toml` | the configuration — created on a first install, when no configuration existed before (see below) |
+
+### Configuration and credential bootstrap
+
+When no configuration exists at `/etc/portage/mcp-gentoo.toml`, the merge
+installs the documented example there (mode `0600`, `root:root`) and replaces
+its placeholder credential with a freshly generated 256-bit bearer credential
+— `mcp-gentoo-keygen` performs the replacement. The value is never printed;
+read `server.token` from the file when a client needs it.
+
+A configuration that already exists is never rewritten. The one exception is
+a file that still carries the development placeholder: its credential is
+replaced, because the placeholder must never reach production. An
+administrator-created configuration — real credential or placeholder — keeps
+its ownership and mode.
+
+The configuration is a CONFIG_PROTECT-protected package file. On an upgrade
+whose template changed, a modified configuration stays in place and the new
+template lands beside it as a `.blk` file to reconcile — the `.blk` carries
+the template (with its placeholder), never your credential.
 
 ## Configure the service
 
-The configuration is a single TOML file at **`/etc/portage/mcp-gentoo.toml`**,
-created by the administrator, outside the repository — secrets never live in
-the repository. The server **fails to start when the file is absent** — that
-structural guard is what keeps the committed example (with its obviously
-non-secret placeholder credential) away from production.
+The configuration is a single TOML file at **`/etc/portage/mcp-gentoo.toml`**
+— after a first install it exists, mode `0600`, carrying a real credential.
+The keys worth reviewing:
 
-1. Create the file, owned by `root:root`, mode `0600`.
-2. Start from the documented example: every key the server understands is
-   documented, in comments, in `deployment/config.example.toml` — same keys,
-   same shape, same loader in both environments.
-3. **Replace the placeholder credential.** `server.token` must carry a real
-   bearer credential; the committed `dev-placeholder-not-a-real-token` must
-   never reach production. There is no default credential — startup fails
-   loudly when the file or its token is missing or unsafe.
-4. A minimal production configuration:
+1. `server.host` / `server.port` — keep loopback (`127.0.0.1:1337`) unless
+   you know what you are doing; the localhost-only posture
+   (DNS-rebinding protection) is the secure default.
+2. `server.token` — already a real credential; never re-commit the example's
+   placeholder.
+3. The optional sections — `[repositories]` (where added repositories land),
+   `[protected_paths]` (extra filesystem-protection patterns), `[read_limits]`
+   (the range-mode scan cap), `[fetch]` (bounds for `fetch_url`),
+   `[extraction]` (bounds for `extract_package_source`), `[logging]` — are
+   documented in comments in the installed `config.example.toml` (also under
+   `/usr/share/doc/`). A wrong-typed or invalid value fails startup naming
+   the key.
 
-   ```toml
-   [server]
-   host = "127.0.0.1"   # keep loopback unless you know what you are doing
-   port = 1337
-   token = "<a real credential>"
-   ```
-
-The optional sections — `[repositories]` (where added repositories land),
-`[protected_paths]` (extra filesystem-protection patterns), `[read_limits]`
-(the range-mode scan cap), `[fetch]` (bounds for `fetch_url`), `[extraction]`
-(bounds for `extract_package_source`) — are all documented in the example
-file and in [docs/deployment.md](docs/deployment.md). A wrong-typed or
-invalid value in any of them fails startup naming the key.
-
-The log level **is** a configuration key: `[logging] level` in that same file,
-one of `fatal` / `error` / `warning` / `info` / `debug` (default `info`) — see
+The log level is a configuration key: `[logging] level`, one of `fatal` /
+`error` / `warning` / `info` / `debug` (default `info`) — see
 [docs/logging.md](docs/logging.md).
 
-## Install and start the unit
+## Enable and start the unit
+
+The unit ships with the package; the merge does **not** enable it. Whether
+and when to enable it is your decision:
 
 ```console
-install -Dm644 deployment/gentoo/files/mcp-gentoo.service \
-    /etc/systemd/system/mcp-gentoo.service
-# the ExecStart drop-in from the previous section, if you need it
-systemctl daemon-reload
-systemctl enable --now mcp-gentoo    # boot-enablement is your decision
+systemctl enable --now mcp-gentoo
 ```
 
-The unit runs as root with `Restart=on-failure` (5-second backoff), carries
-no credential and no `EnvironmentFile=` — the single configuration source is
-the TOML file the server reads itself.
+The unit is ordered after `network-online.target` (`Wants=` + `After=`): the
+server issues outbound fetches and may bind a non-loopback interface, so it
+starts once the network is up. `network-online.target` requires a wait-online
+service (systemd-networkd-wait-online, NetworkManager, …) — standard on
+Gentoo.
 
 ## Verify it serves
 
@@ -151,8 +147,9 @@ MCP request is rejected — the gate answers before anything else.
 
 ## Rotate the credential
 
-Rotation is a file replacement plus a restart: write a new credential to
-`/etc/portage/mcp-gentoo.toml`, then `systemctl restart mcp-gentoo`. The
+Rotation is a file replacement plus a restart: run `mcp-gentoo-keygen` (it
+generates a credential and saves it into the configuration), or write the new
+value into `server.token` by hand, then `systemctl restart mcp-gentoo`. The
 credential has no expiry, so replacement is the only revocation.
 
 ## Behind a reverse proxy
@@ -187,4 +184,5 @@ proxy. The `[fetch]` section tunes volume and freshness, not reach.
   key, the five tiers, and per-call tracing.
 - `README.md` — the tools catalog: what the server can do once it runs.
 - ADRs in `docs/adr/` — 0001 (system Portage), 0018 (service logging),
-  0013 (the unit's missing sandbox, interim guards).
+  0013 (the unit's missing sandbox, interim guards), 0026 (the Gentoo
+  packaging path).

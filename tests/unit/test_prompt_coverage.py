@@ -40,6 +40,7 @@ from mcp_gentoo import (
     package_documentation,
     package_env,
     package_files,
+    package_history,
     package_info,
     package_install,
     package_keywords,
@@ -94,6 +95,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     package_build_diagnostics: "package-build-diagnostics.md",
     config_updates: "config-file-updates.md",
     session_history: "session-history.md",
+    package_history: "package-history.md",
 }
 """Each tool module and the group file that must cover it (design decision 4)."""
 

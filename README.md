@@ -69,6 +69,7 @@ Regeneration map — domain → registry module → block → docs page:
 | Fetch & package sources | `package_source_extraction` | Source extraction | `docs/package-source-extraction.md` |
 | Fetch & package sources | `package_documentation` | Package documentation | `docs/package-documentation.md` |
 | History | `session_history` | Session history | `docs/session-history.md` |
+| History | `package_history` | Package history | `docs/package-history.md` |
 
 Regeneration rules: domains appear in the order of the map; within a domain,
 blocks appear in registration order (the order `build_server` registers the
@@ -94,7 +95,7 @@ regeneration never moves or removes it.
 | `get_target_build_dependencies` | Report a package's DEPEND dependencies — what it needs to build for the target (CHOST). |
 | `get_runtime_dependencies` | Report a package's RDEPEND dependencies — what it needs at runtime. |
 | `get_post_dependencies` | Report a package's PDEPEND dependencies — runtime deps not required immediately at install. |
-| `get_install_phase_dependencies` | Report a package's IDEPEND dependencies — what its ``pkg_*`` phase functions need. |
+| `get_install_phase_dependencies` | Report a package's IDEPEND dependencies — what its ``pkg_*`` phase functions need. |``
 
 **Package search** — full contract: [package-search](docs/package-search.md)
 
@@ -326,6 +327,13 @@ regeneration never moves or removes it.
 | `get_session_meta` | Return one recorded call's full stored payload: tool, parameters, and result. |
 | `get_session_comment` | Read one session comment: the whole text, its first or last N lines, or a middle range. |
 | `add_session_comment` | Add a comment to a session, explaining why its changes were made. |
+
+**Package history** — full contract: [package-history](docs/package-history.md)
+
+| Tool | What it does |
+|---|---|
+| `package_install_history` | Report when a package was installed or updated — the merge timeline from the emerge log. |
+| `package_uninstall_history` | Report when a package was removed — the unmerge timeline from the emerge log. |
 
 <!-- tools:end -->
 

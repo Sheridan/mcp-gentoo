@@ -1,0 +1,364 @@
+"""Unit tests for the package-history tools (:mod:`mcp_gentoo.package_history`).
+
+The facade reads (the emerge-log directory, the atom validation and
+matching) are replaced at their module seams, and the logs are real
+temporary files shaped like the verified marker taxonomy — so no test
+needs Portage, a build, or a Gentoo host (the real-Portage matching
+semantics belong to the integration suite).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from mcp_gentoo import package_history as hist
+from mcp_gentoo import portage_read
+
+# --- seams ---------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def log_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
+    """Point the facade's emerge-log directory at a fresh tmp directory."""
+    root = tmp_path / "logs"
+    root.mkdir()
+    monkeypatch.setattr(portage_read, "get_emerge_log_dir", lambda: str(root))
+    return str(root)
+
+
+def write_log(root: str, content: str) -> str:
+    """Write the fixture log and return its path."""
+    path = Path(root) / "emerge.log"
+    path.write_text(content, encoding="utf-8")
+    return str(path)
+
+
+@pytest.fixture
+def fake_atom(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace the facade's atom validation and matching with stdlib stand-ins.
+
+    The stand-in grammar accepts ``category/package`` (operator prefixes,
+    slot/USE suffixes, and trailing version segments stripped) and
+    matches entry CPVs by their category/package pair — enough to
+    exercise the tools' filtering wiring; the real Portage semantics
+    (version operators, revisions) are the integration suite's job.
+    """
+
+    def split(atom: str) -> tuple[str, str] | None:
+        text = re.sub(r"^[<>=~!]+", "", atom).split("[", 1)[0].split(":", 1)[0]
+        if "/" not in text or " " in text:
+            return None
+        cat, _, rest = text.partition("/")
+        if not cat or not rest:
+            return None
+        head, _, tail = rest.rpartition("-")
+        if head and tail[:1].isdigit():
+            rest = head
+        return cat, rest
+
+    def valid(atom: str) -> bool:
+        return split(atom) is not None
+
+    def build(atom: str) -> Callable[[str], bool] | None:
+        pair = split(atom)
+        if pair is None:
+            return None
+        cat, pkg = pair
+
+        def matches(cpv: str) -> bool:
+            entry_cat, _, entry_rest = cpv.partition("/")
+            head, _, tail = entry_rest.rpartition("-")
+            entry_pkg = head if head and tail[:1].isdigit() else entry_rest
+            return entry_cat == cat and entry_pkg == pkg
+
+        return matches
+
+    monkeypatch.setattr(portage_read, "is_valid_atom", valid)
+    monkeypatch.setattr(portage_read, "build_atom_matcher", build)
+
+
+# --- the parser: the install timeline --------------------------------------------------------------
+
+
+def test_completed_merge_is_a_success_entry(log_dir: str) -> None:
+    path = write_log(
+        log_dir,
+        "1700000001:  >>> emerge (1 of 1) app-admin/tool-1.0 to /\n"
+        "1700000002:  === (1 of 1) Compiling/Merging (app-admin/tool-1.0::/var/db/repos/gentoo/x.ebuild)\n"
+        "1700000005:  ::: completed emerge (1 of 1) app-admin/tool-1.0 to /\n",
+    )
+    installs, unmerges = hist._scan(path)
+    assert unmerges == []
+    assert installs == [hist._Entry(1700000005, "app-admin/tool-1.0", False)]
+
+
+def test_start_without_completion_is_failed(log_dir: str) -> None:
+    path = write_log(
+        log_dir,
+        "1700000100:  >>> emerge (1 of 1) dev-python/fail-1.0 to /\n"
+        "1700000101:  === (1 of 1) Compiling/Merging (dev-python/fail-1.0::/x)\n"
+        "1700000102:  *** exiting unsuccessfully with status '1'.\n",
+    )
+    installs, _ = hist._scan(path)
+    assert installs == [hist._Entry(1700000100, "dev-python/fail-1.0", True)]
+
+
+def test_retry_shape_pairs_by_stack(log_dir: str) -> None:
+    # The reference host's shape: a killed start, then a retry that completes.
+    path = write_log(
+        log_dir,
+        "1700000100:  >>> emerge (1 of 1) dev-python/fail-1.0 to /\n"
+        "1700000102:  *** exiting unsuccessfully with status '1'.\n"
+        "1700000200: Started emerge on: Nov 14, 2023 10:03:20\n"
+        "1700000202:  >>> emerge (1 of 1) dev-python/fail-1.0 to /\n"
+        "1700000205:  ::: completed emerge (1 of 1) dev-python/fail-1.0 to /\n",
+    )
+    installs, _ = hist._scan(path)
+    assert sorted(installs, key=lambda e: e.epoch) == [
+        hist._Entry(1700000100, "dev-python/fail-1.0", True),
+        hist._Entry(1700000205, "dev-python/fail-1.0", False),
+    ]
+
+
+def test_concurrent_runs_pair_correctly(log_dir: str) -> None:
+    # The 2022 host shape: two runs interleaving their lines — run-boundary
+    # pairing misattributes these; the per-CPV stack does not.
+    path = write_log(
+        log_dir,
+        "1700000300:  >>> emerge (1 of 2) cat-a/pkg-a-1.0 to /\n"
+        "1700000301:  >>> emerge (1 of 1) cat-b/pkg-b-1.0 to /\n"
+        "1700000302:  ::: completed emerge (1 of 1) cat-b/pkg-b-1.0 to /\n"
+        "1700000303:  ::: completed emerge (1 of 2) cat-a/pkg-a-1.0 to /\n",
+    )
+    installs, _ = hist._scan(path)
+    by_cpv = {entry.cpv: entry for entry in installs}
+    assert by_cpv["cat-a/pkg-a-1.0"].failed is False
+    assert by_cpv["cat-b/pkg-b-1.0"].failed is False
+    assert len(installs) == 2
+
+
+def test_old_format_start_recognized(log_dir: str) -> None:
+    # Portage 2.x wrote ">>> Emerging"; the completion marker is stable.
+    path = write_log(
+        log_dir,
+        "1600000000:  >>> Emerging (1 of 1) cat-old/pkg-old-1.0 to /\n"
+        "1600000005:  ::: completed emerge (1 of 1) cat-old/pkg-old-1.0 to /\n",
+    )
+    installs, _ = hist._scan(path)
+    assert installs == [hist._Entry(1600000005, "cat-old/pkg-old-1.0", False)]
+
+
+def test_orphan_completion_counts_and_is_not_fatal(log_dir: str) -> None:
+    # A completion whose start is gone (a rotated log head) still counts.
+    path = write_log(
+        log_dir,
+        "1600000000:  ::: completed emerge (1 of 1) cat-orphan/pkg-1.0 to /\n",
+    )
+    installs, _ = hist._scan(path)
+    assert installs == [hist._Entry(1600000000, "cat-orphan/pkg-1.0", False)]
+
+
+def test_unknown_lines_are_skipped(log_dir: str) -> None:
+    path = write_log(
+        log_dir,
+        "1700000000: Started emerge on: Nov 14, 2023 22:13:20\n"
+        "1700000000:  *** emerge --color=n app-admin/tool\n"
+        "1700000001:  >>> emerge (1 of 1) app-admin/tool-1.0 to /\n"
+        "1700000002:  === (1 of 1) Compiling/Merging (app-admin/tool-1.0::/x)\n"
+        "1700000003:  >>> AUTOCLEAN: app-admin/tool:0\n"
+        "1700000004:  === (1 of 1) Post-Build Cleaning (app-admin/tool-1.0::/x)\n"
+        "1700000005:  ::: completed emerge (1 of 1) app-admin/tool-1.0 to /\n"
+        "1700000006:  *** exiting successfully.\n"
+        "1700000007:  *** terminating.\n",
+    )
+    installs, unmerges = hist._scan(path)
+    assert unmerges == []
+    assert installs == [hist._Entry(1700000005, "app-admin/tool-1.0", False)]
+
+
+def test_time_rendering() -> None:
+    assert hist._iso(0) == "1970-01-01T00:00:00Z"
+    assert hist._iso(1000000000) == "2001-09-09T01:46:40Z"
+
+
+# --- the parser: the uninstall timeline -------------------------------------------------------------
+
+
+def test_unmerge_markers_are_the_events(log_dir: str) -> None:
+    # The start line carries no event of its own; the markers are the facts.
+    path = write_log(
+        log_dir,
+        "1700000400:  === Unmerging... (cat-x/pkg-x-0.9)\n"
+        "1700000401:  >>> unmerge success: cat-x/pkg-x-0.9\n"
+        "1700000402:  === Unmerging... (cat-y/pkg-y-1.0)\n"
+        "1700000403:  !!! unmerge FAILURE: cat-y/pkg-y-1.0\n",
+    )
+    _, unmerges = hist._scan(path)
+    assert unmerges == [
+        hist._Entry(1700000401, "cat-x/pkg-x-0.9", False),
+        hist._Entry(1700000403, "cat-y/pkg-y-1.0", True),
+    ]
+
+
+def test_unmerge_start_with_no_marker_is_not_reported(log_dir: str) -> None:
+    # The host's libxkbcommon shape: an interrupted unmerge — no fact.
+    path = write_log(log_dir, "1700000400:  === Unmerging... (cat-z/pkg-z-1.0)\n")
+    installs, unmerges = hist._scan(path)
+    assert installs == []
+    assert unmerges == []
+
+
+# --- the handlers ----------------------------------------------------------------------------------
+
+
+def test_install_history_full_timeline(log_dir: str, fake_atom: None) -> None:
+    path = write_log(
+        log_dir,
+        "1700000001:  >>> emerge (1 of 2) app-admin/tool-1.0 to /\n"
+        "1700000002:  >>> emerge (2 of 2) dev-python/fail-1.0 to /\n"
+        "1700000003:  ::: completed emerge (1 of 2) app-admin/tool-1.0 to /\n"
+        "1700000004:  *** exiting unsuccessfully with status '1'.\n",
+    )
+    result = hist.handle_package_install_history()
+    assert result["status"] == "ok"
+    assert result["source"] == path
+    assert result["package"] is None
+    assert result["total"] == 2
+    # Newest first: the completed merge (epoch 3) precedes the failed start (epoch 2).
+    assert result["entries"] == [
+        {"time": "2023-11-14T22:13:23Z", "cpv": "app-admin/tool-1.0"},
+        {"time": "2023-11-14T22:13:22Z", "cpv": "dev-python/fail-1.0", "failed": True},
+    ]
+
+
+def test_install_history_atom_filter(log_dir: str, fake_atom: None) -> None:
+    write_log(
+        log_dir,
+        "1700000001:  >>> emerge (1 of 2) app-admin/tool-1.0 to /\n"
+        "1700000002:  >>> emerge (2 of 2) dev-libs/lib-2.0 to /\n"
+        "1700000003:  ::: completed emerge (1 of 2) app-admin/tool-1.0 to /\n"
+        "1700000004:  ::: completed emerge (2 of 2) dev-libs/lib-2.0 to /\n",
+    )
+    result = hist.handle_package_install_history(package="app-admin/tool")
+    assert result["status"] == "ok"
+    assert result["package"] == "app-admin/tool"
+    assert result["total"] == 1
+    assert result["entries"][0]["cpv"] == "app-admin/tool-1.0"
+
+
+def test_install_history_invalid_atom(log_dir: str, fake_atom: None) -> None:
+    write_log(log_dir, "")
+    result = hist.handle_package_install_history(package="bad atom!")
+    assert result["status"] == "invalid_atom"
+    assert result["package"] == "bad atom!"
+    assert "not a valid package atom" in result["reason"]
+
+
+def test_matcher_drift_is_an_honest_refusal(
+    log_dir: str, fake_atom: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The validator accepts the atom but the matcher cannot parse it — drift.
+    monkeypatch.setattr(portage_read, "build_atom_matcher", lambda atom: None)
+    write_log(log_dir, "")
+    result = hist.handle_package_install_history(package="app-admin/tool")
+    assert result["status"] == "invalid_atom"
+    assert "cannot match log entries" in result["reason"]
+
+
+def test_missing_log_is_log_unavailable(log_dir: str, fake_atom: None) -> None:
+    # The directory exists but carries no log — not an empty success.
+    result = hist.handle_package_install_history()
+    assert result["status"] == "log_unavailable"
+    assert result["source"] == str(Path(log_dir) / "emerge.log")
+    assert "cannot be read" in result["reason"]
+
+
+def test_empty_log_is_ok_with_zero_entries(log_dir: str, fake_atom: None) -> None:
+    write_log(log_dir, "")
+    result = hist.handle_package_install_history()
+    assert result["status"] == "ok"
+    assert result["total"] == 0
+    assert result["entries"] == []
+
+
+def test_install_history_pagination(log_dir: str, fake_atom: None) -> None:
+    write_log(
+        log_dir,
+        "100:  >>> emerge (1 of 3) cat-a/p-1.0 to /\n"
+        "101:  >>> emerge (2 of 3) cat-b/p-1.0 to /\n"
+        "102:  >>> emerge (3 of 3) cat-c/p-1.0 to /\n"
+        "103:  ::: completed emerge (1 of 3) cat-a/p-1.0 to /\n"
+        "104:  ::: completed emerge (2 of 3) cat-b/p-1.0 to /\n"
+        "105:  ::: completed emerge (3 of 3) cat-c/p-1.0 to /\n",
+    )
+    first = hist.handle_package_install_history(limit=2)
+    assert first["total"] == 3
+    assert [entry["cpv"] for entry in first["entries"]] == ["cat-c/p-1.0", "cat-b/p-1.0"]
+    second = hist.handle_package_install_history(offset=2, limit=2)
+    assert second["total"] == 3
+    assert [entry["cpv"] for entry in second["entries"]] == ["cat-a/p-1.0"]
+    past = hist.handle_package_install_history(offset=5)
+    assert past["total"] == 3
+    assert past["entries"] == []
+
+
+@pytest.mark.parametrize("kwargs", [{"offset": -1}, {"limit": 0}])
+def test_bad_pagination_is_a_tool_error(
+    log_dir: str, fake_atom: None, kwargs: dict[str, Any]
+) -> None:
+    write_log(log_dir, "")
+    with pytest.raises(ValueError):
+        hist.handle_package_install_history(**kwargs)  # type: ignore[arg-type]
+
+
+def test_uninstall_history_full_timeline(log_dir: str, fake_atom: None) -> None:
+    path = write_log(
+        log_dir,
+        "1700000400:  === Unmerging... (app-admin/tool-0.9)\n"
+        "1700000401:  >>> unmerge success: app-admin/tool-0.9\n"
+        "1700000402:  === Unmerging... (dev-libs/lib-1.0)\n"
+        "1700000403:  !!! unmerge FAILURE: dev-libs/lib-1.0\n",
+    )
+    result = hist.handle_package_uninstall_history()
+    assert result["status"] == "ok"
+    assert result["source"] == path
+    assert result["total"] == 2
+    assert result["entries"] == [
+        {"time": "2023-11-14T22:20:03Z", "cpv": "dev-libs/lib-1.0", "failed": True},
+        {"time": "2023-11-14T22:20:01Z", "cpv": "app-admin/tool-0.9"},
+    ]
+
+
+def test_uninstall_history_atom_filter(log_dir: str, fake_atom: None) -> None:
+    write_log(
+        log_dir,
+        "1700000401:  >>> unmerge success: app-admin/tool-0.9\n"
+        "1700000403:  >>> unmerge success: dev-libs/lib-1.0\n",
+    )
+    result = hist.handle_package_uninstall_history(package="=app-admin/tool-0.9")
+    assert result["status"] == "ok"
+    assert result["total"] == 1
+    assert result["entries"][0]["cpv"] == "app-admin/tool-0.9"
+
+
+def test_uninstall_history_missing_log(log_dir: str, fake_atom: None) -> None:
+    result = hist.handle_package_uninstall_history(package="app-admin/tool")
+    assert result["status"] == "log_unavailable"
+    assert result["source"] == str(Path(log_dir) / "emerge.log")
+
+
+def test_same_epoch_sorts_deterministically(log_dir: str, fake_atom: None) -> None:
+    write_log(
+        log_dir,
+        "100:  ::: completed emerge (1 of 2) cat-b/p-1.0 to /\n"
+        "100:  ::: completed emerge (2 of 2) cat-a/p-1.0 to /\n",
+    )
+    first = hist.handle_package_install_history()
+    second = hist.handle_package_install_history()
+    assert first["entries"] == second["entries"]
+    assert [entry["cpv"] for entry in first["entries"]] == ["cat-a/p-1.0", "cat-b/p-1.0"]

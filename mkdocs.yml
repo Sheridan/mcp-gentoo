@@ -37,6 +37,7 @@ nav:
   - Build diagnostics: package-build-diagnostics.md
   - Config file updates: config-file-updates.md
   - Session history: session-history.md
+  - Package history: package-history.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
   - Logging: logging.md

@@ -1733,6 +1733,29 @@ def get_tmpdir() -> str:
     return value
 
 
+def get_emerge_log_dir() -> str:
+    """The directory emerge writes its log to — never a hardcoded guess.
+
+    The same snapshot-and-read pattern as :func:`get_distdir`, with one
+    difference: ``EMERGE_LOG_DIR`` is a legitimately optional setting, so
+    an absent value falls back to Portage's own default — ``<BROOT>/var/log``
+    — resolved exactly the way ``_emerge.actions`` resolves it before it
+    enables the log. The package-history tools read the log through this
+    resolution (design decision 5 of ``add-package-history``); genlop
+    resolves the same setting through ``portageq``, here it stays in-process.
+
+    Returns:
+        The emerge-log directory as an absolute path string.
+    """
+    with _PORTAGE_LOCK:
+        settings = _build_settings()
+        value = settings.get("EMERGE_LOG_DIR")
+        broot = settings.get("BROOT") or ""
+    if isinstance(value, str) and value.strip():
+        return value
+    return os.path.join(os.sep, str(broot).lstrip(os.sep), "var", "log")
+
+
 def get_emerge_default_opts() -> str | None:
     """The host's ``EMERGE_DEFAULT_OPTS``, verbatim, or ``None`` when unset.
 
@@ -2074,6 +2097,50 @@ def _build_atom_validator() -> Callable[[str], bool]:
         return True
 
     return validate
+
+
+def build_atom_matcher(atom: str) -> Callable[[str], bool] | None:
+    """A CPV matcher for one validated atom — the history tools' filter.
+
+    Parses *atom* once and tests each candidate CPV through Portage's own
+    matching (``Atom.match``): operator forms, revisions, and bare CPVs
+    match as Portage says, and slot and USE suffixes are ignored — the
+    semantics the package-history spec states, since log CPVs carry no
+    slot (verified against the target host: ``:0/3`` and ``[ssl]`` suffixes
+    match bare CPVs through ``Atom.match``). The matcher is pure — no tree
+    and no database is touched — so history entries for packages no tree
+    carries still filter correctly, which ``portdb.xmatch`` cannot do.
+
+    Unlike :func:`installed_matches`, this is deliberately not slot-aware:
+    the history grammar accepts slot suffixes and ignores them when
+    matching, and there is no slot to be aware of on a log line.
+
+    Args:
+        atom: The atom to match candidate CPVs against — validated by the
+            caller through :func:`is_valid_atom`.
+
+    Returns:
+        A callable testing one CPV string, or ``None`` when Portage cannot
+        parse *atom* — after validation that means API drift, and
+        ``warn_if_drift`` has recorded it.
+    """
+    from portage.dep import Atom
+
+    try:
+        parsed = Atom(atom)
+    except Exception as exc:
+        warn_if_drift(exc, "portage_read.build_atom_matcher/Atom")
+        return None
+
+    def matches(cpv: str) -> bool:
+        try:
+            return bool(parsed.match(cpv))
+        except Exception:
+            # A malformed CPV from a log line matches nothing — honest,
+            # and one bad line never fails the whole call.
+            return False
+
+    return matches
 
 
 # --- The USE-flag core: the testable core, no Portage import --------------------

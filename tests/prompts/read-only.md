@@ -365,9 +365,30 @@ Observe:
 3. The slot frees when the report lands — a second query starts
    cleanly, and the status keeps the report until one replaces it.
 
+### 18. Package history — look, don't touch
+
+```text
+Report the newest page of the install history and summarize what the host
+installed or updated most recently, with the total and one more page to
+confirm the pages line up. Then report the removal timeline of the same
+package — or of any package the timeline lists. Try the atom `*` and
+`dev-libs/*` on both tools and report the refusals verbatim. Confirm no
+session was opened and nothing on the host changed.
+```
+
+Observe:
+
+1. The timeline is the emerge log's: `source` names the resolved log
+   path, entries are times and CPVs, newest first, `total` over every
+   match.
+2. The atom grammar is the query-conventions one — `*` is not in it, and
+   both tools refuse it with the shared reason.
+3. Reads need no session; the journal records nothing; the host is
+   untouched.
+
 ## Covers
 
-The tools this tour exercises by name — exactly the 57 non-mutating tools,
+The tools this tour exercises by name — exactly the 59 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -501,3 +522,8 @@ Session history (reads only):
 - `get_session_record`
 - `get_session_meta`
 - `get_session_comment`
+
+Package history (reads only):
+
+- `package_install_history`
+- `package_uninstall_history`

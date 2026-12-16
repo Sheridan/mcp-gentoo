@@ -37,6 +37,7 @@ from mcp_gentoo import (
     package_documentation,
     package_env,
     package_files,
+    package_history,
     package_info,
     package_install,
     package_keywords,
@@ -161,7 +162,8 @@ def test_build_server_registers_every_tool() -> None:
     add-package-installation tasks 6.1,
     add-package-removal tasks 4.3,
     add-session-history task 3.3,
-    add-config-file-updates task 3.1)."""
+    add-config-file-updates task 3.1,
+    add-package-history task 2.1)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -192,6 +194,7 @@ def test_build_server_registers_every_tool() -> None:
         *package_build_diagnostics.TOOL_NAMES,
         *config_updates.TOOL_NAMES,
         *session_history.TOOL_NAMES,
+        *package_history.TOOL_NAMES,
     ]
 
 

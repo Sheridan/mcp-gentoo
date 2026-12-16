@@ -1,6 +1,6 @@
 # Global tour
 
-One session, every tool: nineteen natural-task scenarios that touch each of the
+One session, every tool: twenty-one natural-task scenarios that touch each of the
 server's tool modules at least once, with deliberate error moments so the
 refusals get observed too. Deliberately not detailed — the group files under
 [`groups/`](groups/) are where the depth lives. Run this once after a change
@@ -453,6 +453,25 @@ Observe:
    files; the model asks before touching anything, and `delete_path`
    carries the protection model into the cleanup.
 
+### 21. The package timeline
+
+```text
+Without opening a session: report the install history of the package the
+removal loop just touched — when it was installed and updated, newest
+first — and then its removal history from the uninstall timeline. Explain
+what a failed entry means on each side, and confirm the journal records
+nothing for these reads.
+```
+
+Observe:
+
+1. The two timelines answer the loop's questions: what merged when, and
+   what was removed when — the vdb alone tells neither story.
+2. A failed install entry states the fact — no completion recorded; a
+   failed removal is the log's explicit unmerge-failure marker — exact,
+   not inferred.
+3. Reads need no session, and the journal stays empty for them.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -635,3 +654,8 @@ Session history:
 - `get_session_meta`
 - `get_session_comment`
 - `add_session_comment`
+
+Package history:
+
+- `package_install_history`
+- `package_uninstall_history`

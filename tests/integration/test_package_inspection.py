@@ -246,6 +246,12 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "inspect_env",
         "add_package_env",
         "remove_package_env",
+        # Registered after the config-file-update and package-env tools:
+        # the package-history tools (add-package-history). The canary
+        # asserts the complete registered set, so every tool-adding change
+        # pins them here.
+        "package_install_history",
+        "package_uninstall_history",
     }
     schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"

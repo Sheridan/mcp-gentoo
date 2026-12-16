@@ -73,6 +73,7 @@ nav:
       - "0026 — the Gentoo packaging path": adr/0026-gentoo-packaging.md
       - "0027 — the config-update write boundary": adr/0027-config-update-write-boundary.md
       - "0028 — the package-env write boundary": adr/0028-package-env-write-boundary.md
+      - "0029 — shutdown drain: end idle streams, wait for active tools": adr/0029-shutdown-drain.md
 
 markdown_extensions:
   - toc:

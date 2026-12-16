@@ -22,6 +22,7 @@ for while keeping every byte of output on stderr.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 from typing import Any
@@ -67,6 +68,7 @@ from mcp_gentoo import (
 from mcp_gentoo.auth import AuthRejectionLogger, StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.message_log import log_inbound_messages
+from mcp_gentoo.shutdown_drain import DrainController, DrainServer, ShutdownDrain
 
 logger = logging.getLogger(__name__)
 
@@ -234,16 +236,23 @@ def _register_health_route(server: MCPServer[None]) -> None:
     server.custom_route(HEALTH_PATH, methods=["GET"])(_health)
 
 
-def build_http_app(server: MCPServer[None]) -> ASGIApp:
-    """Assemble the ASGI application: MCP endpoint, health route, rejection logging.
+def build_http_app(server: MCPServer[None], drain: DrainController) -> ASGIApp:
+    """Assemble the ASGI application: MCP endpoint, health route, rejection logging, drain.
 
     The SDK consults its ``host`` parameter only when transport security is
     not configured; the pinned :data:`TRANSPORT_SECURITY` is always passed
     here, so the bind address comes solely from the uvicorn configuration in
     :func:`serve`, which takes it from the validated configuration.
 
+    The drain middleware (ADR 0029) sits outermost, above the rejection
+    logging and the SDK's auth layer: a draining server answers new ``/mcp``
+    work with ``503`` without spending an auth check on it, and every other
+    path — ``/health`` included — passes through untouched.
+
     Args:
         server: The server from :func:`build_server`.
+        drain: The controller for this serving run; :func:`serve` creates it
+            and wires it into the uvicorn signal hook.
 
     Returns:
         The application to hand to uvicorn.
@@ -252,7 +261,7 @@ def build_http_app(server: MCPServer[None]) -> ASGIApp:
         streamable_http_path=MCP_PATH,
         transport_security=TRANSPORT_SECURITY,
     )
-    return AuthRejectionLogger(app)
+    return ShutdownDrain(AuthRejectionLogger(app), drain, MCP_PATH)
 
 
 def _uvicorn_log_config() -> dict[str, Any]:
@@ -282,7 +291,13 @@ async def serve(server: MCPServer[None], config: ServerConfig) -> None:
     """Run the server until interrupted, on exactly one worker (design decision 7).
 
     uvicorn's ``serve()`` captures SIGTERM/SIGINT and shuts down
-    gracefully, which is what the systemd service expects.
+    gracefully, which is what the systemd service expects. The
+    :class:`~mcp_gentoo.shutdown_drain.DrainServer` subclass hooks those
+    signals to start the shutdown drain (ADR 0029): the open GET SSE streams
+    end at once, new ``/mcp`` work is rejected with ``503``, and uvicorn's
+    graceful connection wait then covers exactly the in-flight tool calls —
+    an idle server exits immediately, a busy one when its last call has
+    delivered.
 
     Args:
         server: The server from :func:`build_server`.
@@ -290,7 +305,8 @@ async def serve(server: MCPServer[None], config: ServerConfig) -> None:
             *config.port* are the bind address — loopback, as the loader
             guarantees.
     """
-    app = build_http_app(server)
+    drain = DrainController()
+    app = build_http_app(server, drain)
     uvicorn_config = uvicorn.Config(
         app,
         host=config.host,
@@ -298,4 +314,5 @@ async def serve(server: MCPServer[None], config: ServerConfig) -> None:
         log_level=_uvicorn_log_level(config.log_level),
         log_config=_uvicorn_log_config(),
     )
-    await uvicorn.Server(uvicorn_config).serve()
+    uvicorn_server = DrainServer(uvicorn_config, drain=drain, loop=asyncio.get_running_loop())
+    await uvicorn_server.serve()

@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from mcp_gentoo import portage_read, portage_repositories, session_journal
+from mcp_gentoo import portage_read, portage_repositories, session_journal, sync_state
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_read import CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT
 from mcp_gentoo.sync_guard import guard_during_sync
@@ -1115,8 +1115,12 @@ def handle_set_profile(profile: str, repository: str | None = None) -> dict[str,
     a target whose profile directory exists and whose repository's
     ``profiles/profiles.desc`` declares it for the host architecture is
     accepted; anything else is refused with a reason and changes nothing —
-    there is no force override. The profile link path passes the server's
-    protected-path rules before anything is touched. On success the result
+    there is no force override. The validation reads repository tree data, so
+    like the listing and the description the switch refuses with
+    ``sync_in_progress`` while a repository synchronization runs
+    (query-conventions), after the session gate and before the management tool
+    is spawned. The profile link path passes the server's protected-path rules
+    before anything is touched. On success the result
     carries the selection re-read after the switch, plus warnings the server
     itself computed when the target is recorded as experimental or its
     profile directory carries a ``deprecated`` file (naming the recommended
@@ -1133,7 +1137,7 @@ def handle_set_profile(profile: str, repository: str | None = None) -> dict[str,
 
     Returns:
         A JSON-compatible dict with ``status`` (``switched``,
-        ``no_active_session``, ``invalid_target``,
+        ``no_active_session``, ``sync_in_progress``, ``invalid_target``,
         ``architecture_undetermined``,
         ``link_not_a_symlink``, ``protected_path``, ``unavailable`` (with
         ``suggested_package``), ``switch_failed``, ``confirmation_failed``,
@@ -1145,6 +1149,9 @@ def handle_set_profile(profile: str, repository: str | None = None) -> dict[str,
     session = session_journal.current_session()
     if session is None:
         return session_journal.refusal()
+    guard = sync_state.guard_response()
+    if guard is not None:
+        return guard
     payload = _switch(profile, repository)
     session_journal.record_mutation(
         "set_profile",

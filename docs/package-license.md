@@ -170,13 +170,21 @@ never deleted, even when it empties.
 |---|---|---|
 | `ok` | all | The call did what it asked; the detail is in the payload. |
 | `no_active_session` | the four write tools | No session is active — call `start_session` first. |
+| `sync_in_progress` | the eight tree-reading or tree-validating tools | A repository synchronization runs — the inventory, the group definitions, and the license texts are tree data, and the writes validate the name against that inventory. |
 | `invalid_atom` | writes + `list_configured_licenses` | The atom is not one the loader grammar accepts. |
 | `license_not_found` | license writes + `show_license` | No repository's `licenses/` carries the name. |
 | `group_not_found` | group writes + `show_license_group` | No repository's `license_groups` defines the name. |
 
 The write tools are gated by the session journal like every other host
-mutation: they refuse with `no_active_session` outside a session and record
-their payload on success. The five read tools are state-neutral and ungated.
+mutation: they refuse with `no_active_session` outside a session, then — in the
+session → sync gate order — with `sync_in_progress` while a repository
+synchronization runs, because the name validation reads the repositories' tree
+inventory; a refused write modifies no configuration. Of the five read tools,
+the four that report tree data (`list_licenses`, `list_license_groups`,
+`show_license`, `show_license_group`) refuse with `sync_in_progress` likewise,
+per the shared [query conventions](query-conventions.md) sync-guard rule. Only
+`list_configured_licenses`, which reads `/etc/portage/package.license` and the
+atom grammar, is state-neutral and stays callable mid-sync.
 
 ## The read tools
 

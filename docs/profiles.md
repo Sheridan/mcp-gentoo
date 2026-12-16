@@ -202,6 +202,7 @@ re-read at the end of the call — on a refusal it is the unchanged selection.
 | `status` | Meaning |
 |---|---|
 | `switched` | The target is now selected; `selected` carries the re-read result. |
+| `sync_in_progress` | A repository synchronization runs — the target validation reads tree data; nothing ran and the selection is unchanged. |
 | `profile_not_found` / `repository_not_found` | The target does not resolve; nothing ran. |
 | `invalid_target` | The directory exists but no descriptor declares it for the host architecture. |
 | `architecture_undetermined` | No usable `ARCH` — the target cannot be validated. |
@@ -215,6 +216,14 @@ Authorization is the existing single-credential model — a valid credential
 grants the whole API — so the safety here is the validation, the fixed command
 form, and the protected-path check, not a separate gate.
 
-Like the other writes, the switch is not guarded during synchronization: its
-mutation target sits outside the repository base, and switching profiles does
-not touch tree data.
+Like the listing and the description, the switch refuses with
+`sync_in_progress` while a repository synchronization runs: the target
+validation reads repository tree data — the `profiles/profiles.desc`
+declaration for the host architecture, the profile directory's existence, and
+the `deprecated` marker — that the synchronization is modifying, and a verdict
+taken mid-sync could accept a target the new tree does not declare or reject
+one it adds. The refusal comes after the session gate and before
+`eselect profile set` is spawned, leaving the selected profile unchanged. The
+mutation target itself sits outside the repository base, but the validation
+that gates it reads the tree, and the tree-read refusal follows the read
+([query conventions](query-conventions.md)).

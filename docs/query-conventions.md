@@ -103,7 +103,12 @@ being modified, so a tool that reads it would report an inconsistent
 view. The tree-reading tools — package inspection, search, dependencies,
 USE-flag listing, and tree-resolving set membership — refuse such a call
 with a `sync_in_progress` status and a reason rather than read the tree.
-A tool that reads only configuration or the network — the environment
+Reading the tree to validate a call's input counts as reading it: a tool
+that decides against tree data refuses likewise, even when its mutation
+target is configuration — a license write validated against the
+repositories' license inventory, a profile switch validated against the
+tree's declarations. A tool that reads only configuration or the network —
+the environment
 report, the repository listing, the available catalog, `list_sets`, and
 `sync_status` — stays callable. The refusal is one convention, checked
 through a single predicate, not restated per tool; see

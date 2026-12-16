@@ -12,7 +12,14 @@ this module outside the adapter set.
 
 The four write tools are gated by the session journal like every other host
 mutation: they refuse with ``no_active_session`` outside a session and record
-their payload on success. The five read tools are state-neutral and ungated.
+their payload on success. The tools that read or validate against the
+repositories' tree data — the four tree-reading tools, and the four write
+tools through their name validation — refuse with ``sync_in_progress`` while
+a repository synchronization runs (query-conventions, via
+:func:`mcp_gentoo.sync_guard.guard_during_sync` and the sync guard in the
+shared write pipeline, gate order session → sync). ``list_configured_licenses``
+reads only configuration and, like the other configuration-only tools, stays
+callable mid-sync.
 """
 
 from __future__ import annotations
@@ -21,7 +28,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from mcp_gentoo import portage_licenses, session_journal
+from mcp_gentoo import portage_licenses, session_journal, sync_state
 from mcp_gentoo.config_files import ConfigRecord, ConsolidatedRecord
 from mcp_gentoo.portage_licenses import (
     GroupInventory,
@@ -31,6 +38,7 @@ from mcp_gentoo.portage_licenses import (
     ShowLicenseResult,
     WriteStatus,
 )
+from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -81,15 +89,22 @@ def _write_license(
     group: bool,
     accepting: bool,
 ) -> dict[str, Any]:
-    """The shared write pipeline: session gate, adapter call, shape, journal.
+    """The shared write pipeline: session gate, sync guard, adapter, shape, journal.
 
     Every write tool runs the same steps — the session gate first (a mutation
     outside a session is refused before any filesystem or Portage access),
-    then the adapter, then the shaping, then the journal record on success.
+    then the sync guard (the adapter validates the name against the
+    repositories' tree inventory, so a call during a synchronization refuses
+    ``sync_in_progress`` before that read — the session → sync gate order of
+    ``package_uninstall``), then the adapter, then the shaping, then the
+    journal record on success.
     """
     session = session_journal.current_session()
     if session is None:
         return session_journal.refusal()
+    guard = sync_state.guard_response()
+    if guard is not None:
+        return guard
     if group:
         result = (
             portage_licenses.accept_license_group(name, atom)
@@ -153,11 +168,14 @@ def handle_accept_license(license: str, atom: str = _ATOM_DEFAULT) -> dict[str, 
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``no_active_session``,
-        ``invalid_atom``, or ``license_not_found``), ``reason`` (``null`` when
-        ``ok``; otherwise the instruction), the echoed ``license`` and ``atom``,
-        the recorded ``token``, ``added`` / ``already_present``,
-        ``removed_opposite`` and ``consolidated_from`` (provenance with file
-        and line).
+        ``sync_in_progress``, ``invalid_atom``, or ``license_not_found``),
+        ``reason`` (``null`` when ``ok``; otherwise the instruction), the
+        echoed ``license`` and ``atom``, the recorded ``token``, ``added`` /
+        ``already_present``, ``removed_opposite`` and ``consolidated_from``
+        (provenance with file and line). The sync refusal comes after the
+        session gate: the name validation reads the repositories' tree
+        inventory, so a call during a synchronization refuses before any
+        configuration write.
     """
     return _write_license("accept_license", license, atom, group=False, accepting=True)
 
@@ -252,6 +270,7 @@ def handle_decline_license_group(group: str, atom: str = _ATOM_DEFAULT) -> dict[
 # --- The read tools -------------------------------------------------------------------
 
 
+@guard_during_sync
 def handle_list_licenses() -> dict[str, Any]:
     """List every license the host's repositories carry, with its acceptance status.
 
@@ -263,7 +282,9 @@ def handle_list_licenses() -> dict[str, Any]:
     ``ACCEPT_LICENSE``, the ``*/*`` records in ``package.license``, and the
     license groups exactly as Portage evaluates them.
 
-    Read only: nothing is modified.
+    Read only: nothing is modified. Like every tree reader, the call refuses
+    with ``sync_in_progress`` while a repository synchronization runs: the
+    inventory is tree data.
 
     Returns:
         A JSON-compatible dict with ``licenses`` — every license sorted by
@@ -280,6 +301,7 @@ def handle_list_licenses() -> dict[str, Any]:
     return payload
 
 
+@guard_during_sync
 def handle_list_license_groups() -> dict[str, Any]:
     """List every license group the host's repositories define, with its members.
 
@@ -288,7 +310,9 @@ def handle_list_license_groups() -> dict[str, Any]:
     nested group reference (``@NAME``); ``show_license_group`` expands a group
     to its concrete licenses.
 
-    Read only: nothing is modified.
+    Read only: nothing is modified. Like every tree reader, the call refuses
+    with ``sync_in_progress`` while a repository synchronization runs: the
+    group definitions are tree data.
 
     Returns:
         A JSON-compatible dict with ``groups`` — every group sorted by name,
@@ -345,13 +369,16 @@ def handle_list_configured_licenses(atom: str | None = None) -> dict[str, Any]:
     return payload
 
 
+@guard_during_sync
 def handle_show_license(license: str) -> dict[str, Any]:
     """Show the text of one license.
 
     The text is read from the host's base repository (the main repository,
     gentoo) when it carries the license, and otherwise from the first overlay
     that does; the result names the repository it came from. A license no
-    repository carries is refused ``license_not_found``.
+    repository carries is refused ``license_not_found``. Like every tree
+    reader, the call refuses with ``sync_in_progress`` while a repository
+    synchronization runs: the texts are tree data.
 
     Read only: nothing is modified.
 
@@ -359,10 +386,10 @@ def handle_show_license(license: str) -> dict[str, Any]:
         license: The license name. Validated against the license inventory.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok`` or ``license_not_found``),
-        ``reason`` (``null`` when ``ok``; otherwise the instruction), the
-        echoed ``license``, its ``text``, and the ``repository`` the text was
-        read from.
+        A JSON-compatible dict with ``status`` (``ok``, ``license_not_found``,
+        or ``sync_in_progress``), ``reason`` (``null`` when ``ok``; otherwise
+        the instruction), the echoed ``license``, its ``text``, and the
+        ``repository`` the text was read from.
     """
     result: ShowLicenseResult = portage_licenses.resolve_license_text(license)
     payload: dict[str, Any] = {
@@ -376,6 +403,7 @@ def handle_show_license(license: str) -> dict[str, Any]:
     return payload
 
 
+@guard_during_sync
 def handle_show_license_group(group: str) -> dict[str, Any]:
     """Show one license group's membership and its expanded concrete licenses.
 
@@ -383,7 +411,9 @@ def handle_show_license_group(group: str) -> dict[str, Any]:
     define them, licenses and nested ``@GROUP`` references alike — and the
     fully expanded list of concrete licenses, with the nested references
     resolved the way Portage resolves them. A group no repository defines is
-    refused ``group_not_found``.
+    refused ``group_not_found``. Like every tree reader, the call refuses
+    with ``sync_in_progress`` while a repository synchronization runs: the
+    group definitions are tree data.
 
     Read only: nothing is modified.
 
@@ -392,9 +422,10 @@ def handle_show_license_group(group: str) -> dict[str, Any]:
             against the group inventory.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok`` or ``group_not_found``),
-        ``reason`` (``null`` when ``ok``; otherwise the instruction), the
-        echoed ``group``, its raw ``members``, and its expanded ``licenses``.
+        A JSON-compatible dict with ``status`` (``ok``, ``group_not_found``,
+        or ``sync_in_progress``), ``reason`` (``null`` when ``ok``; otherwise
+        the instruction), the echoed ``group``, its raw ``members``, and its
+        expanded ``licenses``.
     """
     result: ShowGroupResult = portage_licenses.show_license_group(group)
     payload: dict[str, Any] = {

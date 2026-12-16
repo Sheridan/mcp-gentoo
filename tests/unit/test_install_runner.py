@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 from mcp_gentoo import install_runner, install_state, session_journal
+from mcp_gentoo.config_updates import ConfigUpdateSnapshot, ConfigUpdateSnapshotStatus
 from mcp_gentoo.install_runner import RunRequest, build_command, classify, strip_ansi
 from mcp_gentoo.install_state import (
     ProblemClass,
@@ -30,6 +31,7 @@ from mcp_gentoo.install_state import (
 from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotStatus
 
 _NO_NEWS = NewsSnapshot(status=NewsSnapshotStatus.NO_UNREAD_NEWS)
+_NO_CONFIGS = ConfigUpdateSnapshot(status=ConfigUpdateSnapshotStatus.NO_UPDATES_PENDING)
 
 # --- captured output fragments (fixtures/emerge-output, ANSI stripped) -------------
 
@@ -120,10 +122,11 @@ class FakeProcess:
 
 @pytest.fixture
 def install_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    """PID-file redirect, tracker reset, and the news stub for every test."""
+    """PID-file redirect, tracker reset, and the news/config stubs for every test."""
     monkeypatch.setenv(install_state.PID_FILE_ENV_VAR, str(tmp_path / "install.pid"))
     install_state.reset()
     monkeypatch.setattr(install_runner, "_count_news", lambda: _NO_NEWS)
+    monkeypatch.setattr(install_runner, "_scan_config_updates", lambda: _NO_CONFIGS)
     yield
     install_state.reset()
 
@@ -272,6 +275,7 @@ def test_run_completed_records_merged_plan_and_news(
     assert entry["cpv"] == "app-misc/hello-2.12.3"
     assert entry["variables"]["USE"] == "nls"
     assert run.news is _NO_NEWS
+    assert run.config_updates is _NO_CONFIGS
     assert not Path(install_state.pid_file_path()).exists()
 
 
@@ -336,6 +340,7 @@ def test_run_pretend_completed_carries_no_news(
     assert run is not None
     assert run.outcome is RunOutcome.COMPLETED
     assert run.news is None  # pretend never counts news
+    assert run.config_updates is None  # pretend never scans config updates
 
 
 # --- the run body: classified failures ----------------------------------------------

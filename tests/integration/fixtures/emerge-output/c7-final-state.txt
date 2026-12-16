@@ -1,0 +1,20 @@
+total 20
+drwxr-xr-x  2 root root 4096 Dec 15 23:16 .
+drwxr-xr-x 62 1024 1024 4096 Dec 15 23:16 ..
+-rw-r--r--  1 root root   33 Dec 15 23:15 ._cfg0000_sub.conf
+-rw-r--r--  1 root root   33 Dec 15 23:16 ._cfg0001_sub.conf
+-rw-r--r--  1 root root   33 Dec 15 23:16 ._cfg0002_sub.conf
+lrwxrwxrwx  1 root root   17 Dec 15 23:16 sub.conf -> /etc/mcgtest.conf
+
+-rw-r--r-- 1 root root 73 Dec 15 23:15 /etc/mcgtest.conf
+
+/etc/mcgtest.conf
+
+521885fc40e2bc2db3126674117b140d  /etc/mcgtest.conf
+521885fc40e2bc2db3126674117b140d  /etc/mcgtest/sub.conf
+278ae74883f42820d89c65e36d814a89  /etc/._cfg0000_mcgtest.conf
+3de5ba412925ccea1a57ee75bc1bab1e  /etc/._cfg0001_mcgtest.conf
+4fb2b52a1fb4b07bec5518709cd19e1f  /etc/._cfg0002_mcgtest.conf
+dd29fed3c02e7988824ae119426e83cd  /etc/mcgtest/._cfg0000_sub.conf
+f5e2ce2c1cd60836c665d4fee02e5098  /etc/mcgtest/._cfg0001_sub.conf
+4a5320ab65b338463ee636db948016f3  /etc/mcgtest/._cfg0002_sub.conf

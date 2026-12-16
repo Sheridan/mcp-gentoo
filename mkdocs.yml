@@ -34,6 +34,7 @@ nav:
   - Package installation: package-installation.md
   - Package removal: package-removal.md
   - Build diagnostics: package-build-diagnostics.md
+  - Config file updates: config-file-updates.md
   - Session history: session-history.md
   - Query conventions: query-conventions.md
   - Deployment: deployment.md
@@ -68,6 +69,7 @@ nav:
       - "0024 — the installation run model": adr/0024-installation-run-model.md
       - "0025 — the two-phase package removal contract": adr/0025-two-phase-package-removal.md
       - "0026 — the Gentoo packaging path": adr/0026-gentoo-packaging.md
+      - "0027 — the config-update write boundary": adr/0027-config-update-write-boundary.md
 
 markdown_extensions:
   - toc:

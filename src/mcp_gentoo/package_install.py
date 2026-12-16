@@ -35,6 +35,7 @@ from mcp_gentoo import (
     session_journal,
     sync_state,
 )
+from mcp_gentoo.config_updates import ConfigUpdateSnapshot, ConfigUpdateSnapshotStatus
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import ActiveRun, RunKind
 from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotStatus
@@ -481,6 +482,53 @@ def _news_payload(snapshot: NewsSnapshot | None) -> dict[str, Any]:
     }
 
 
+def _config_payload(snapshot: ConfigUpdateSnapshot | None) -> dict[str, Any]:
+    """The completed result's config-updates block — the ``news`` block's shape."""
+    if snapshot is None:
+        return {
+            "status": str(ConfigUpdateSnapshotStatus.UNAVAILABLE),
+            "pending_total": 0,
+            "by_path": [],
+            "reason": (
+                "no config-updates snapshot was recorded for this run; poll "
+                "install_status again or call list_config_files_updates"
+            ),
+        }
+    if snapshot.status is ConfigUpdateSnapshotStatus.UPDATES_PENDING:
+        reason = (
+            "the run left config files needing a merge decision — the "
+            "correct values are the ones from before the update while the "
+            "format is always the new one; use list_config_files_updates to "
+            "see them, get_config_update_diff to inspect one, "
+            "get_config_update_draft to draft a merge, and "
+            "update_package_configuration to resolve"
+        )
+        if snapshot.problems:
+            reason += "; " + "; ".join(snapshot.problems)
+        return {
+            "status": str(snapshot.status),
+            "pending_total": sum(row.pending for row in snapshot.rows),
+            "by_path": [{"path": row.path, "pending": row.pending} for row in snapshot.rows],
+            "reason": reason,
+        }
+    reason = "the run brought no pending config updates"
+    if snapshot.problems:
+        reason += "; " + "; ".join(snapshot.problems)
+    if snapshot.status is ConfigUpdateSnapshotStatus.NO_UPDATES_PENDING:
+        return {
+            "status": str(snapshot.status),
+            "pending_total": 0,
+            "by_path": [],
+            "reason": reason,
+        }
+    return {
+        "status": str(snapshot.status),
+        "pending_total": 0,
+        "by_path": [],
+        "reason": snapshot.reason or "the config-updates scan could not be taken",
+    }
+
+
 def handle_install_status() -> dict[str, Any]:
     """Report the current or most recent install, update, or pretend run.
 
@@ -493,8 +541,10 @@ def handle_install_status() -> dict[str, Any]:
     and build phase when emerge's output markers are recognized (``unknown``
     when they are not), and the elapsed time; ``completed`` with the merged
     packages — or, for a pretend run, the merge ``plan`` — plus the
-    unread-news snapshot of a real run, because upgrades often carry
-    post-upgrade instructions; ``failed`` with the classified ``problem_class``
+    unread-news and config-updates snapshots of a real run, because upgrades
+    often carry post-upgrade instructions and leave modified CONFIG_PROTECT
+    files waiting for a merge decision; ``failed`` with the classified
+    ``problem_class``
     (the stable enum: fetch, digest, mask, unstable, live, blocker,
     use-change, slot-conflict, license, compile, configure, sandbox, test,
     disk, oom, lock, merge-collision, unknown), the failed package (null for
@@ -567,6 +617,7 @@ def handle_install_status() -> dict[str, Any]:
         else:
             payload["merged"] = list(run.merged)
             payload["news"] = _news_payload(run.news)
+            payload["config_updates"] = _config_payload(run.config_updates)
     elif run.outcome is install_state.RunOutcome.FAILED:
         payload["status"] = "failed"
         payload["finished_at"] = _iso(run.finished_at)

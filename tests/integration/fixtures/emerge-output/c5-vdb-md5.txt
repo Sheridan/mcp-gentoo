@@ -1,0 +1,7 @@
+obj /etc/mcgtest.conf 278ae74883f42820d89c65e36d814a89 1797376557
+dir /etc/mcgtest
+obj /etc/mcgtest/sub.conf dd29fed3c02e7988824ae119426e83cd 1797376557
+521885fc40e2bc2db3126674117b140d  /etc/mcgtest.conf
+278ae74883f42820d89c65e36d814a89  /etc/._cfg0000_mcgtest.conf
+6e7e92fc758c66e2a29a6d3c266c0656  /etc/mcgtest/sub.conf
+dd29fed3c02e7988824ae119426e83cd  /etc/mcgtest/._cfg0000_sub.conf

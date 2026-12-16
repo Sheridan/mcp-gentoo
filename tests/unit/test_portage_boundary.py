@@ -153,6 +153,53 @@ def test_only_the_writer_module_references_a_make_conf_path() -> None:
     )
 
 
+CONFIG_UPDATES_WRITER = "config_updates.py"
+"""The one sanctioned conflict-resolution writer (ADR 0027 of
+add-config-file-updates)."""
+
+
+def _references_cfg_pattern(source: str) -> bool:
+    """Whether the code (docstrings excluded) names the ``._cfg`` family.
+
+    The boundary heuristic of ADR 0027: a string constant containing the
+    ``._cfg`` prefix is a reference to Portage's conflict-file family —
+    either the scanner's glob or a resolution write. Docstrings are prose;
+    tool descriptions and module docs legitimately name the files.
+    """
+    tree = ast.parse(source)
+    docstrings = _docstring_constants(tree)
+    for node in ast.walk(tree):
+        if id(node) in docstrings:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if "._cfg" in node.value:
+                return True
+    return False
+
+
+def test_only_the_writer_module_references_a_cfg_pattern() -> None:
+    """The conflict-resolution write boundary is enforced by the suite (ADR 0027).
+
+    Any code-level ``._cfg`` reference outside the sanctioned writer module
+    fails: every such reference is either a resolution write — the
+    boundary's subject — or a scan that would duplicate the capability's
+    semantics. The permitted-tool list (exactly the capability's four
+    tools) lives in the ADR; a future tool that needs the conflict family
+    joins the list through its own change.
+    """
+    offenders = sorted(
+        path.name
+        for path in PACKAGE_DIR.rglob("*.py")
+        if path.name != CONFIG_UPDATES_WRITER
+        and _references_cfg_pattern(path.read_text(encoding="utf-8"))
+    )
+    assert offenders == [], (
+        f"modules other than {CONFIG_UPDATES_WRITER} reference ._cfg paths "
+        f"in code: {offenders}; route every conflict resolution through the "
+        "sanctioned writer (ADR 0027)"
+    )
+
+
 def _imports_portage(source: str) -> bool:
     """Whether the source contains an ``import portage...`` anywhere."""
     tree = ast.parse(source)

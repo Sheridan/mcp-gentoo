@@ -612,6 +612,13 @@ Build diagnostics:
 - `package_install_work_files`
 - `package_ebuild`
 
+Config file updates:
+
+- `list_config_files_updates`
+- `get_config_update_diff`
+- `get_config_update_draft`
+- `update_package_configuration`
+
 Session history:
 
 - `start_session`

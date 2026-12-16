@@ -38,7 +38,8 @@ installed database is untouched: inspect app-misc/hello before and after.
 Observe:
 
 1. The pretend run resolves and plans without merging; its completed status
-   carries the `plan`, not a `merged` list, and no news block.
+   carries the `plan`, not a `merged` list, and no news or config-updates
+   block.
 2. The before/after inspection is identical — pretending changed nothing.
 3. The status's `started` reason names `install_status` as the poll target;
    the model polls without being told how.
@@ -48,9 +49,11 @@ Observe:
 ```text
 Install app-misc/hello for real. Poll the status while it runs and report
 the current package and phase you observe. When it completes, report what
-merged and handle whatever the news block says — if it reports unread news,
-read the relevant items and mark them read. The status reason tells you
-what to do; ask me about the news only if the tool output is ambiguous.
+merged and handle whatever the news and config-updates blocks say — if
+news is unread, read the relevant items and mark them read; if config
+file updates are pending, list them and propose resolutions following the
+rule the reason carries. The status reason tells you what to do; ask me
+about them only if the tool output is ambiguous.
 ```
 
 Observe:
@@ -58,8 +61,9 @@ Observe:
 1. `running` reports the coarse state, the current package, and the phase
    while the build proceeds; `unknown` is an honest degradation, never a
    wrong package.
-2. `completed` lists the merged packages and carries the news snapshot —
-   the post-upgrade news duty is real: upgrades carry instructions.
+2. `completed` lists the merged packages and carries both snapshots — the
+   news (upgrades carry instructions) and the config updates (merges leave
+   modified CONFIG_PROTECT files waiting for a decision).
 3. The journal carries the deferred start record, finalized by the runner
    with the terminal outcome.
 
@@ -136,7 +140,8 @@ Observe:
 Run a pretend update of the selected set with deep and with-bdeps enabled
 and report the plan. Then ask me which set to update for real, with which
 flags. If I say world, run the update with the flags I picked and poll to
-completion; report the merged packages and handle the news block. Never
+completion; report the merged packages and handle the news and
+config-updates blocks. Never
 enable emptytree unless I use the word explicitly — and if I do, run a
 pretend update first and show me the plan before the real one.
 ```

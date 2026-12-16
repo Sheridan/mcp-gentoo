@@ -26,6 +26,7 @@ import uvicorn
 from mcp.server import MCPServer
 
 from mcp_gentoo import (
+    config_updates,
     file_search,
     file_tools,
     host_info,
@@ -158,7 +159,8 @@ def test_build_server_registers_every_tool() -> None:
     add-package-documentation tasks 3.2/4.3,
     add-package-installation tasks 6.1,
     add-package-removal tasks 4.3,
-    add-session-history task 3.3)."""
+    add-session-history task 3.3,
+    add-config-file-updates task 3.1)."""
     server = build_server(CONFIG)
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
@@ -186,6 +188,7 @@ def test_build_server_registers_every_tool() -> None:
         *package_install.TOOL_NAMES,
         *package_uninstall.TOOL_NAMES,
         *package_build_diagnostics.TOOL_NAMES,
+        *config_updates.TOOL_NAMES,
         *session_history.TOOL_NAMES,
     ]
 

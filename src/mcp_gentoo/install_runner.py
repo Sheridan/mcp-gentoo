@@ -41,7 +41,8 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from mcp_gentoo import install_state, portage_news, session_journal
+from mcp_gentoo import config_updates, install_state, portage_news, session_journal
+from mcp_gentoo.config_updates import ConfigUpdateSnapshot
 from mcp_gentoo.emerge_plan import PlanCapture
 from mcp_gentoo.install_state import BuildPhase, ProblemClass, RunKind, RunOutcome, RunState
 from mcp_gentoo.portage_news import NewsCountStatus
@@ -443,6 +444,17 @@ def _count_news() -> NewsSnapshot:
     return NewsSnapshot(status=NewsSnapshotStatus.NO_UNREAD_NEWS)
 
 
+def _scan_config_updates() -> ConfigUpdateSnapshot:
+    """Build the post-success config-updates snapshot; the unit suite replaces this.
+
+    The ``_count_news`` mirror (design decision 12's pattern): a thin wrapper
+    over :func:`mcp_gentoo.config_updates.build_config_update_snapshot` —
+    the state-based scan of design decision 1 — whose failure never takes the
+    run down: the builder degrades to ``unavailable`` with the reason itself.
+    """
+    return config_updates.build_config_update_snapshot()
+
+
 def _signal_group(pid: int, sig: signal.Signals) -> None:
     """Signal the process *group* led by *pid*; the unit suite replaces this."""
     try:
@@ -595,8 +607,11 @@ def _run(request: RunRequest) -> None:
         install_state.record_outcome(RunOutcome.COMPLETED, merged=tuple(merged), **plan_fields)
         if not request.pretend and request.kind is not RunKind.UNINSTALL:
             # An uninstall run changes no tree, so it carries no news
-            # snapshot (ADR 0025).
+            # snapshot (ADR 0025). The config-updates snapshot rides the
+            # same condition: pretend runs merge nothing, and the operator
+            # decision scopes it to completed runs (design decision 1).
             install_state.record_news(_count_news())
+            install_state.record_config_updates(_scan_config_updates())
     else:
         classified = _classified_lines(tail)
         classification = classify(

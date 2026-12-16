@@ -1,0 +1,4 @@
+/etc/._cfg0000_mcgtest.conf
+/etc/._cfg0001_mcgtest.conf
+/etc/mcgtest/._cfg0000_sub.conf
+/etc/mcgtest/._cfg0001_sub.conf

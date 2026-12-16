@@ -1155,6 +1155,90 @@ runner passes `--verbose` for every pretend run so the full grammar
 prints. The captures live under `tests/integration/fixtures/emerge-output/`
 (`verbose-world-update-console.log`, `host-world-update-verbose.log`).
 
+## 58. The config-conflict notice has two shapes, and it is a state scan
+
+`chk_updated_cfg_files` runs at the end of **every** emerge invocation and
+scans the CONFIG_PROTECT state (`portage.util.find_updated_config_files` — a
+recursive `find` per protected directory). Its output depends on what it
+finds, not on what the run did:
+
+- exactly one pending file under a protected entry → `* IMPORTANT: config file
+  '<live path>' needs updating.` — the live path is the pending name minus its
+  `._cfgNNNN_` prefix (`r7-conf1.log`);
+- several pending files under one protected directory → `* IMPORTANT: N config
+  files in '<dir>' need updating.` — files in subdirectories are counted and
+  attributed to the **parent** protected directory (`c1-conf-basic.log`: two
+  conflicts, one aggregated line for `/etc`);
+- conflicts left by earlier runs are re-noticed on every run: the `c2`
+  remerge produced no new `._cfg` file yet still printed "2 config files in
+  '/etc' need updating" — the notice reports state, not the run's doing.
+
+**Resolution:** never parse the notice — it is ambiguous (two shapes,
+parent-directory attribution, cross-run reporting). The state glob scan of
+`._cfg????_*` under CONFIG_PROTECT minus CONFIG_PROTECT_MASK is the source of
+truth (`add-config-file-updates`, design decision 1; trap 51 captured the
+non-TTY behavior). Captures: the `c0`–`c4` logs and `c1`/`c3`/`c4` layouts
+under `tests/integration/fixtures/emerge-output/`.
+
+## 59. After a conflict merge the vdb records the *new* default, and confmem rejects identical updates
+
+Verified (`c5-vdb-md5.txt`, `c7-final-state.txt`): when a merge protects a
+modified config, the new version's vdb CONTENTS entry carries the md5 of the
+**new default** — the `._cfg` file's content — not of the kept live file:
+`obj /etc/mcgtest.conf 278ae748…` equals `md5sum /etc/._cfg0000_mcgtest.conf`
+while the live file hashes to `521885fc…`. A live-vs-vdb comparison therefore
+cannot mean "the admin modified it": it is true of every unresolved conflict.
+confmem (`/var/lib/portage/config`, `CONFIG_MEMORY_FILE`) holds the md5 of the
+last produced update per path, and a remerge whose content matches it is
+silently rejected — no new `._cfg`, live untouched (`c2-conf-remerge.log`: the
+merge ran to completion and the file list grew nothing).
+
+**Resolution:** the `list_config_files_updates` live-vs-vdb flag is documented
+as what it is — "the live file differs from the package's record", i.e.
+unresolved — and the diff of the live file against the pending one stays the
+primary merge signal. Resolution tooling never writes confmem; Portage owns it.
+
+## 60. Version numbering, symlink forcing, and the `.blk` myth
+
+One live path can carry several pending versions: each distinct update content
+gets the next `._cfgNNNN_` number (`c7-final-state.txt`: `0000`/`0001`/`0002`
+after the 1.1→1.2→1.3 upgrades, all three kept), while identical content
+reuses the existing file (`new_protect_filename` re-offers it on an md5
+match). A symlinked live file against a regular-file update **forces**
+protection (`c4`: the live `sub.conf` was a symlink by then, and the 1.3 merge
+still produced `._cfg0002_sub.conf` — bug #523684's path). And no `.blk` file
+appears anywhere: `find / -xdev -name '*.blk'` after four conflict merges
+returns nothing (`c6-blk.txt`) — the `.blk` claim in INSTALL.md and ADR 0026
+was wrong and is corrected in both.
+
+**Resolution:** resolvers key on the live path and treat every `._cfg????_*`
+sibling as pending; `accept_new` takes the highest number; diff and draft
+tools accept an explicit pending selection. Symlinked live configs are an
+honest `unsupported_file_type` refusal in v1 (`add-config-file-updates`).
+
+## 61. Building a throwaway conflict-test overlay — four gotchas
+
+The `mcgtest` recipe (rebuilt 2026-12-16 for this research; the old stand's
+overlay is gone with the VM overlay) cost an hour of debugging. What works:
+
+- the layout is `<repo-location>/<category>/<package>/` — the category
+  directory is **required** (`/usr/local/portage/mcgtest/mcgtest/mcgtest-conf/`);
+  packages directly under the repo root are invisible to `cp_list`;
+- the category must be listed in **`/etc/portage/categories`** — categories
+  are read from `profile_and_user_locations` (the profile chain plus
+  `/etc/portage`), the repo's own `profiles/categories` is not consulted for
+  validity, and an unlisted category silently empties `cp_list`;
+- the repo needs `metadata/layout.conf` with `masters = gentoo` and
+  `profiles/repo_name`; every ebuild needs a `Manifest` (`ebuild … manifest`)
+  or it is corruption-masked (trap 49), and a source-less ebuild needs
+  `S="${WORKDIR}"` or the install phase dies;
+- `insinto` applies to the **following** `doins` — two `insinto` before two
+  `doins` install both files into the last directory.
+
+**Resolution:** these traps plus the `c*` captures are the fixture for the
+scanner semantics; task 10.1 of `add-config-file-updates` rebuilds the overlay
+the same way for the end-to-end run.
+
 ## When the traps resurface
 
 A routine `emerge -u sys-apps/portage` can move this API. The typed adapter

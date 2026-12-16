@@ -22,6 +22,7 @@ import pytest
 from conftest import read_journal_entries
 
 from mcp_gentoo import install_runner, install_state, session_journal
+from mcp_gentoo.config_updates import ConfigUpdateSnapshot, ConfigUpdateSnapshotStatus
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import ProblemClass, RunKind, RunOutcome
 from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotStatus
@@ -159,8 +160,9 @@ class FakeProcess:
 
 @pytest.fixture
 def run_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[int]]:
-    """PID-file redirect, tracker reset, and a counting news stub — the
-    counter is what proves an uninstall run takes no news snapshot."""
+    """PID-file redirect, tracker reset, and the counting stubs — the
+    counters are what prove an uninstall run takes no news and no
+    config-updates snapshot."""
     monkeypatch.setenv(install_state.PID_FILE_ENV_VAR, str(tmp_path / "install.pid"))
     install_state.reset()
     calls: list[int] = []
@@ -169,7 +171,12 @@ def run_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[in
         calls.append(1)
         return _NO_NEWS
 
+    def counting_config_scan() -> ConfigUpdateSnapshot:
+        calls.append(1)
+        return ConfigUpdateSnapshot(status=ConfigUpdateSnapshotStatus.NO_UPDATES_PENDING)
+
     monkeypatch.setattr(install_runner, "_count_news", counting_news)
+    monkeypatch.setattr(install_runner, "_scan_config_updates", counting_config_scan)
     yield calls
     install_state.reset()
 
@@ -204,6 +211,7 @@ def test_run_completed_unmerge_records_the_unmerged_list_and_no_news(
     assert run.outcome is RunOutcome.COMPLETED
     assert run.merged == ("app-text/html2text-2.2.3-r1",)
     assert run.news is None
+    assert run.config_updates is None
     assert run_env == []
     assert not Path(install_state.pid_file_path()).exists()
 

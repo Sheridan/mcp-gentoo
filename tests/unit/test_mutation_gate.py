@@ -5,7 +5,7 @@ mutation tool refuses ``no_active_session`` before any side effect when no
 session is active, and the mutations that succeed inside a session record
 their full payload — parameters and result as returned.
 
-The sweep calls all 28 gated tools. The refusal direction is safe without
+The sweep calls all 29 gated tools. The refusal direction is safe without
 fakes only because the gate is the first statement of every handler — so
 every facade the tools call sits behind a tripwire here: a gate-ordering
 regression fails the sweep loudly instead of writing configuration. The
@@ -27,12 +27,14 @@ import anyio
 import pytest
 
 from mcp_gentoo import (
+    config_updates,
     file_tools,
     package_keywords,
     package_licenses,
     package_masks,
     package_sets,
     package_use_flags,
+    portage_config_updates,
     portage_keywords,
     portage_licenses,
     portage_masks,
@@ -76,6 +78,7 @@ GATED_TOOLS: tuple[str, ...] = (
     "add_repository_from_url",
     "remove_repository",
     "sync_repository",
+    "update_package_configuration",
 )
 
 #: The filesystem tools among them — the ones the sweep can drive for real.
@@ -140,6 +143,9 @@ def _cases(tmp_path: Path) -> dict[str, Callable[[], dict[str, Any]]]:
         ),
         "remove_repository": lambda: repositories.handle_remove_repository("sweep-repo"),
         "sync_repository": lambda: repositories.handle_sync_repository(["sweep"]),
+        "update_package_configuration": lambda: config_updates.handle_update_package_configuration(
+            str(t / "sweep-x.conf"), action="keep_existing"
+        ),
     }
 
 
@@ -182,6 +188,12 @@ def tripwires(monkeypatch: pytest.MonkeyPatch) -> None:
         portage_repositories, "list_repositories", trip("portage_repositories.list_repositories")
     )
     monkeypatch.setattr(repo_sync, "start_sync", trip("repo_sync.start_sync"))
+    monkeypatch.setattr(
+        portage_config_updates,
+        "config_protect_snapshot",
+        trip("portage_config_updates.config_protect_snapshot"),
+    )
+    monkeypatch.setattr(config_updates, "check_mutation", trip("config_updates.check_mutation"))
 
 
 @pytest.fixture(autouse=True)
@@ -223,9 +235,9 @@ def test_gate_refuses_without_a_session(tool: str, tmp_path: Path, tripwires: No
 
 
 def test_the_sweep_covers_all_gated_tools() -> None:
-    """The case table and the gated-tool list are the same 28 names."""
+    """The case table and the gated-tool list are the same 29 names."""
     assert set(_cases(Path("/tmp"))) == set(GATED_TOOLS)
-    assert len(GATED_TOOLS) == 28
+    assert len(GATED_TOOLS) == 29
 
 
 def test_refused_fs_mutations_touch_nothing(tmp_path: Path, tripwires: None) -> None:

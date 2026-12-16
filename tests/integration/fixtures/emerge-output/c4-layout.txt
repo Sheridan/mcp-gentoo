@@ -1,0 +1,6 @@
+-rw-r--r-- 1 root root 33 Dec 15 23:15 /etc/mcgtest/._cfg0000_sub.conf
+-rw-r--r-- 1 root root 33 Dec 15 23:16 /etc/mcgtest/._cfg0001_sub.conf
+-rw-r--r-- 1 root root 33 Dec 15 23:16 /etc/mcgtest/._cfg0002_sub.conf
+-rw-r--r-- 1 root root 54 Dec 15 23:15 /etc/._cfg0000_mcgtest.conf
+-rw-r--r-- 1 root root 54 Dec 15 23:16 /etc/._cfg0001_mcgtest.conf
+-rw-r--r-- 1 root root 54 Dec 15 23:16 /etc/._cfg0002_mcgtest.conf

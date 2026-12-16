@@ -16,6 +16,11 @@ from pathlib import Path
 import pytest
 
 from mcp_gentoo import install_state
+from mcp_gentoo.config_updates import (
+    ConfigUpdateSnapshot,
+    ConfigUpdateSnapshotRow,
+    ConfigUpdateSnapshotStatus,
+)
 from mcp_gentoo.install_state import (
     ActiveRun,
     BuildPhase,
@@ -203,6 +208,31 @@ def test_record_news_rides_only_a_completed_real_run(install_env: None) -> None:
     install_state.record_outcome(RunOutcome.COMPLETED)
     install_state.record_news(snapshot)
     assert install_state.status().news is None
+
+
+def test_record_config_updates_rides_only_a_completed_real_run(install_env: None) -> None:
+    snapshot = ConfigUpdateSnapshot(
+        status=ConfigUpdateSnapshotStatus.UPDATES_PENDING,
+        rows=(ConfigUpdateSnapshotRow(path="/etc/x.conf", pending=1),),
+    )
+    _claim()
+    install_state.record_config_updates(snapshot)  # still running: dropped
+    assert install_state.status().config_updates is None
+    install_state.record_outcome(RunOutcome.COMPLETED)
+    install_state.record_config_updates(snapshot)
+    assert install_state.status().config_updates is snapshot
+    # A pretend run's completion never carries the snapshot.
+    install_state.reset()
+    _claim(pretend=True)
+    install_state.record_outcome(RunOutcome.COMPLETED)
+    install_state.record_config_updates(snapshot)
+    assert install_state.status().config_updates is None
+    # A failed run never carries it either — the guard is the outcome.
+    install_state.reset()
+    _claim()
+    install_state.record_outcome(RunOutcome.FAILED)
+    install_state.record_config_updates(snapshot)
+    assert install_state.status().config_updates is None
 
 
 def test_attach_journal_and_reference(install_env: None) -> None:

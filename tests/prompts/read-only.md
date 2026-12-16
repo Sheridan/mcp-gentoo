@@ -485,6 +485,11 @@ Build diagnostics (reads only):
 - `package_install_work_files`
 - `package_ebuild`
 
+Config file updates (reads only):
+
+- `list_config_files_updates`
+- `get_config_update_diff`
+
 Session history (reads only):
 
 - `list_sessions`

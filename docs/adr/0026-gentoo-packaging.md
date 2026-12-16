@@ -61,9 +61,10 @@ What this commits to:
   (the `credential-generation` capability): the ebuild creates the file,
   keygen only edits the token line. A
   postinst-only creation (no tracked file) was rejected: the tracked template
-  gives administrators template changes through `.blk` on upgrade; the
-  accepted cost is `.blk` noise once the generated credential makes the file
-  differ from the template.
+  gives administrators template changes through a pending `._cfgNNNN_` file on
+  upgrade; the accepted cost is that pending-file noise once the generated
+  credential makes the file differ from the template. (Originally recorded as
+  `.blk` — a factual error; see Errata.)
 - **Keywords: `~amd64 ~arm64` on the versioned ebuilds.** The architecture
   chain is set by the transitive native dependencies (Rust-built
   `pydantic-core`, `cryptography`, `rpds-py`) plus Python ≥ 3.12 and
@@ -72,3 +73,10 @@ What this commits to:
   weak architectures lack the chain. The consequence — an `accept_keywords`
   block is a required part of the installation procedure — is documented in
   `INSTALL.md`.
+## Errata
+
+- 2026-12-16 (`add-config-file-updates`): the `.blk` filename above is wrong —
+  stand verification (traps 58–60; capture `c6-blk.txt`) shows CONFIG_PROTECT
+  lands the new template beside the modified file as `._cfgNNNN_<name>`, and no
+  `.blk` file exists anywhere in the Portage tree. The decision and its cost
+  analysis are unchanged; `INSTALL.md` is corrected.

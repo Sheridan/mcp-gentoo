@@ -17,6 +17,11 @@ from typing import Any
 import pytest
 
 from mcp_gentoo import install_runner, install_state, package_install, session_journal, sync_state
+from mcp_gentoo.config_updates import (
+    ConfigUpdateSnapshot,
+    ConfigUpdateSnapshotRow,
+    ConfigUpdateSnapshotStatus,
+)
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import (
     BuildPhase,
@@ -318,7 +323,72 @@ def test_status_completed_carries_merged_and_news(install_env: None) -> None:
     assert result["merged"] == ["app-misc/hello-2.12.3"]
     assert result["news"]["status"] == "unread_news"
     assert result["news"]["unread_total"] == 2
+    # A run whose snapshot was never recorded degrades honestly.
+    assert result["config_updates"]["status"] == "unavailable"
+    assert "no config-updates snapshot" in result["config_updates"]["reason"]
     assert result["started_at"].endswith("Z")
+
+
+def test_status_completed_carries_the_config_updates_snapshot(install_env: None) -> None:
+    install_state.try_begin(RunKind.INSTALL, ("app-misc/hello",), False)
+    install_state.record_outcome(RunOutcome.COMPLETED, merged=("app-misc/hello-2.12.3",))
+    install_state.record_config_updates(
+        ConfigUpdateSnapshot(
+            status=ConfigUpdateSnapshotStatus.UPDATES_PENDING,
+            rows=(
+                ConfigUpdateSnapshotRow(path="/etc/ssh/sshd_config", pending=1),
+                ConfigUpdateSnapshotRow(path="/etc/mcgtest.conf", pending=2),
+            ),
+        )
+    )
+
+    result = package_install.handle_install_status()
+
+    assert result["status"] == "completed"
+    block = result["config_updates"]
+    assert block["status"] == "updates_pending"
+    assert block["pending_total"] == 3
+    assert block["by_path"] == [
+        {"path": "/etc/ssh/sshd_config", "pending": 1},
+        {"path": "/etc/mcgtest.conf", "pending": 2},
+    ]
+    # The reason carries the values-vs-format rule and points at the tools.
+    assert "before the update" in block["reason"]
+    assert "list_config_files_updates" in block["reason"]
+    assert "update_package_configuration" in block["reason"]
+
+
+def test_status_completed_config_updates_quiet_and_unavailable(install_env: None) -> None:
+    install_state.try_begin(RunKind.INSTALL, ("app-misc/hello",), False)
+    install_state.record_outcome(RunOutcome.COMPLETED, merged=("app-misc/hello-2.12.3",))
+    install_state.record_config_updates(
+        ConfigUpdateSnapshot(status=ConfigUpdateSnapshotStatus.NO_UPDATES_PENDING)
+    )
+
+    result = package_install.handle_install_status()
+
+    block = result["config_updates"]
+    assert block["status"] == "no_updates_pending"
+    assert block["pending_total"] == 0
+    assert block["by_path"] == []
+    assert "no pending config updates" in block["reason"]
+
+    # An unavailable snapshot degrades with its reason; the run stays completed.
+    install_state.reset()
+    install_state.try_begin(RunKind.INSTALL, ("app-misc/hello",), False)
+    install_state.record_outcome(RunOutcome.COMPLETED, merged=("app-misc/hello-2.12.3",))
+    install_state.record_config_updates(
+        ConfigUpdateSnapshot(
+            status=ConfigUpdateSnapshotStatus.UNAVAILABLE, reason="the scan failed"
+        )
+    )
+
+    result = package_install.handle_install_status()
+
+    assert result["status"] == "completed"
+    block = result["config_updates"]
+    assert block["status"] == "unavailable"
+    assert block["reason"] == "the scan failed"
 
 
 def test_status_completed_pretend_carries_the_plan(install_env: None) -> None:
@@ -353,6 +423,7 @@ def test_status_completed_pretend_carries_the_plan(install_env: None) -> None:
     assert result["notes"] == ["!!! Problems have been detected with your world file"]
     assert result["news_notices"]
     assert "news" not in result
+    assert "config_updates" not in result
 
 
 def test_status_failed_classifies_with_next_steps(install_env: None) -> None:

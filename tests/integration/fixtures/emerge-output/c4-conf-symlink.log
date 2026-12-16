@@ -1,0 +1,34 @@
+[gentoo] Local copy of remote index is within TTL and will be used.
+[gentoo-binhost] Local copy of remote index is within TTL and will be used.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+
+Calculating dependencies ... done!
+Dependency resolution took 0.75 s (backtrack: 0/20).
+
+
+>>> Verifying ebuild manifests
+
+>>> Emerging (1 of 1) mcgtest/mcgtest-conf-1.3::mcgtest
+
+>>> Install mcgtest/mcgtest-conf-1.3 into /var/tmp/portage/mcgtest/mcgtest-conf-1.3/image
+>>> Completed installing mcgtest/mcgtest-conf-1.3 into /var/tmp/portage/mcgtest/mcgtest-conf-1.3/image
+
+ [32m*[0m Final size of build directory:  4 KiB
+ [32m*[0m Final size of installed tree:  20 KiB
+
+
+>>> Installing (1 of 1) mcgtest/mcgtest-conf-1.3::mcgtest
+
+>>> Completed (1 of 1) mcgtest/mcgtest-conf-1.3::mcgtest
+
+ * GNU info directory index is up-to-date.
+
+ * IMPORTANT: 6 config files in '/etc' need updating.
+ * See the CONFIGURATION FILES and CONFIGURATION FILES UPDATE TOOLS
+ * sections of the emerge man page to learn how to update config files.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+

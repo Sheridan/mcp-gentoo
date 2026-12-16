@@ -49,6 +49,7 @@ Regeneration map — domain → registry module → block → docs page:
 | Packages | `package_files` | Package files | `docs/package-files.md` |
 | Package installation | `package_install` | Package installation | `docs/package-installation.md` |
 | Package installation | `package_build_diagnostics` | Build diagnostics | `docs/package-build-diagnostics.md` |
+| Package installation | `config_updates` | Config file updates | `docs/config-file-updates.md` |
 | Package removal | `package_uninstall` | Package removal | `docs/package-removal.md` |
 | USE flags | `use_flags` | USE flags | `docs/use-flags.md` |
 | USE flags | `package_use_flags` | USE flag configuration | `docs/package-use-flags.md` |
@@ -123,6 +124,15 @@ regeneration never moves or removes it.
 |---|---|
 | `package_install_work_files` | Map the build work directory of a package's most recent build — a map, not the contents. |
 | `package_ebuild` | Map a package's ebuild sources: the tree ebuild, its ``files/`` references, the build snapshot. |
+
+**Config file updates** — full contract: [config-file-updates](docs/config-file-updates.md)
+
+| Tool | What it does |
+|---|---|
+| `list_config_files_updates` | List the config files waiting for a merge decision after updates. |
+| `get_config_update_diff` | Diff a live config file against its pending update. |
+| `get_config_update_draft` | Draft a marker merge of a live config file against its pending update. |
+| `update_package_configuration` | Resolve one config-file conflict after an update. |
 
 ### Package removal
 

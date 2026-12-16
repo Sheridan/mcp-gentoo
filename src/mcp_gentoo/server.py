@@ -35,6 +35,7 @@ from starlette.types import ASGIApp
 
 from mcp_gentoo import (
     __version__,
+    config_updates,
     file_search,
     file_tools,
     host_info,
@@ -196,6 +197,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_install.register(server)
     package_uninstall.register(server)
     package_build_diagnostics.register(server)
+    config_updates.register(server)
     session_history.register(server)
     logger.info(
         "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",

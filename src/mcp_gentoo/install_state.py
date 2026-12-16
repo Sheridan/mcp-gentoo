@@ -36,9 +36,12 @@ import time
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from mcp_gentoo.sync_state import NewsSnapshot
+
+if TYPE_CHECKING:
+    from mcp_gentoo.config_updates import ConfigUpdateSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -193,6 +196,9 @@ class InstallRun:
             (the crash-summary lines), for the diagnostics tool.
         news: The post-success unread-news snapshot once recorded, ``None``
             until then (or for a run that never completed for real).
+        config_updates: The post-success config-updates snapshot once
+            recorded, ``None`` until then (or for a run that never completed
+            for real).
         journal: The ``(session, record_id)`` of the deferred session-journal
             record of the start call, or ``None`` for a pretend run or a
             start whose record could not be written. The runner finalizes it
@@ -221,6 +227,7 @@ class InstallRun:
     reason: str | None
     work_dirs: MappingProxyType[str, str] = MappingProxyType({})
     news: NewsSnapshot | None = None
+    config_updates: ConfigUpdateSnapshot | None = None
     journal: tuple[str, str] | None = None
 
     @property
@@ -555,6 +562,28 @@ def record_news(snapshot: NewsSnapshot) -> None:
             return
         _idle = replace(_idle, news=snapshot)
     logger.debug("recorded news snapshot: %s", snapshot.status)
+
+
+def record_config_updates(snapshot: ConfigUpdateSnapshot) -> None:
+    """Attach the post-success config-updates *snapshot* to the tracked run.
+
+    The mirror of :func:`record_news`, same guards: the runner scans after a
+    successful real run and hands the result here; this module stays
+    Portage-free, so the snapshot arrives as plain data. A no-op unless the
+    tracked run completed — config updates never ride a failure, a
+    cancellation, or a pretend run — which also makes a stray call from a
+    restarted daemon harmless.
+    """
+    global _idle
+    with _lock:
+        if _idle is None or _idle.outcome is not RunOutcome.COMPLETED or _idle.pretend:
+            logger.debug(
+                "dropped config-updates snapshot: run outcome is %s",
+                _idle.outcome if _idle else None,
+            )
+            return
+        _idle = replace(_idle, config_updates=snapshot)
+    logger.debug("recorded config-updates snapshot: %s", snapshot.status)
 
 
 def attach_journal(session: str, record_id: str) -> None:

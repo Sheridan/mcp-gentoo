@@ -30,6 +30,7 @@ from types import ModuleType
 import pytest
 
 from mcp_gentoo import (
+    config_updates,
     file_search,
     file_tools,
     host_info,
@@ -89,6 +90,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     package_install: "package-installation.md",
     package_uninstall: "package-removal.md",
     package_build_diagnostics: "package-build-diagnostics.md",
+    config_updates: "config-file-updates.md",
     session_history: "session-history.md",
 }
 """Each tool module and the group file that must cover it (design decision 4)."""
@@ -180,9 +182,18 @@ WRITE_TOOLS = frozenset(
         # here.
         "uninstall_packages_check",
         "uninstall_packages",
+        # The config-update resolver and its draft generator (ADR 0027 in
+        # ``add-config-file-updates``): the resolver rewrites the live
+        # config and deletes the pending ``._cfg`` files inside a session;
+        # the draft generator writes under the scratch root — a write tool
+        # by the source-extraction precedent above, though its
+        # destructive_hint annotation is False. The listing and the diff
+        # are reads and are not here.
+        "get_config_update_draft",
+        "update_package_configuration",
     }
 )
-"""The 39 write tools, hardcoded by design decision 4.
+"""The 41 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),
@@ -194,8 +205,9 @@ keyword configuration (the ADR 0009 precedent applied in
 write boundary of ADR 0017 in ``add-use-flag-write-tools``), the
 profile switch (ADR 0020 in ``add-profile-management``), the session
 journal (ADR 0021 in ``add-session-history``), the installation run model
-(ADR 0024 in ``add-package-installation``), and the two-phase removal
-contract (ADR 0025 in ``add-package-removal``). A new write tool breaks C5
+(ADR 0024 in ``add-package-installation``), the two-phase removal contract
+(ADR 0025 in ``add-package-removal``), and the config-update resolution
+(ADR 0027 in ``add-config-file-updates``). A new write tool breaks C5
 until it is classified here — an explicit, visible decision, which is the
 point.
 """

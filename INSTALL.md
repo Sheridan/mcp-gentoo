@@ -92,8 +92,9 @@ its ownership and mode.
 
 The configuration is a CONFIG_PROTECT-protected package file. On an upgrade
 whose template changed, a modified configuration stays in place and the new
-template lands beside it as a `.blk` file to reconcile — the `.blk` carries
-the template (with its placeholder), never your credential.
+template lands beside it as a pending `._cfgNNNN_` file (for example
+`._cfg0000_mcp-gentoo.toml`) to reconcile — the pending file carries the
+template (with its placeholder), never your credential.
 
 ## Configure the service
 

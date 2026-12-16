@@ -38,6 +38,7 @@ from mcp_gentoo import (
     package_build_diagnostics,
     package_dependencies,
     package_documentation,
+    package_env,
     package_files,
     package_info,
     package_install,
@@ -78,6 +79,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     package_keywords: "package-keywords.md",
     package_masks: "package-masking.md",
     package_licenses: "package-license.md",
+    package_env: "package-env.md",
     package_use_flags: "package-use-flags.md",
     repositories: "repositories.md",
     file_tools: "filesystem-tools.md",
@@ -121,6 +123,13 @@ WRITE_TOOLS = frozenset(
         "decline_license",
         "accept_license_group",
         "decline_license_group",
+        # The env-configuration mutators (the ADR 0028 write boundary —
+        # add-package-env-write): add_package_env and remove_package_env
+        # write package.env and create / delete the /etc/portage/env files it
+        # references; list_configured_envs and inspect_env are reads and are
+        # not here.
+        "add_package_env",
+        "remove_package_env",
         # The USE-flag mutators (ADR 0017: the make.conf write boundary —
         # add-use-flag-write-tools): flag_on/flag_off/flag_rm write
         # package.use per package and make.conf globally; the capability
@@ -193,7 +202,7 @@ WRITE_TOOLS = frozenset(
         "update_package_configuration",
     }
 )
-"""The 41 write tools, hardcoded by design decision 4.
+"""The 43 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),

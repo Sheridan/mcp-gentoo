@@ -119,8 +119,10 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
     (add-source-extraction task 4.2), the package documentation tools
     (add-package-documentation tasks 3.2/4.3), the installation tools and
     the build-diagnostics maps (add-package-installation task 6.5), the
-    three removal tools (add-package-removal task 4.3), and the three
-    profile tools (add-profile-management task 5.1) ride on the same
+    three removal tools (add-package-removal task 4.3), the three
+    profile tools (add-profile-management task 5.1), the config-file-update
+    tools (add-config-file-updates task 3.1), and the package-env tools
+    (add-package-env-read and add-package-env-write) ride on the same
     server; the list is pinned so a tool that silently disappears — or
     appears — is caught here.
     """
@@ -232,6 +234,18 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "get_session_meta",
         "get_session_comment",
         "add_session_comment",
+        # Registered after this list was first pinned: the config-file-update
+        # tools (add-config-file-updates) and the package-env tools
+        # (add-package-env-read / add-package-env-write). The canary asserts the
+        # complete registered set, so every tool-adding change pins them here.
+        "list_config_files_updates",
+        "get_config_update_diff",
+        "get_config_update_draft",
+        "update_package_configuration",
+        "list_configured_envs",
+        "inspect_env",
+        "add_package_env",
+        "remove_package_env",
     }
     schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"

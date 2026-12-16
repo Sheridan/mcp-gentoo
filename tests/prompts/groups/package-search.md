@@ -1,6 +1,6 @@
 # Package search
 
-The `search_packages` tool in depth: regex semantics, the four scopes,
+The `search_packages` tool in depth: regex semantics, the five scopes,
 pagination, and every refusal the search surface has. Read-only module —
 safe on any server.
 
@@ -36,18 +36,19 @@ Observe:
 
 ```text
 Run the same search over the other scopes: what is installed here, what is
-orphanned (installed but absent from every configured tree), and what the
-@world set resolves to. Then ask for a scope that does not exist and show me
-the refusal.
+orphanned (installed but absent from every configured tree), which package.env
+records the host carries, and what the @world set resolves to. Then ask for a
+scope that does not exist and show me the refusal.
 ```
 
 Observe:
 
 1. `installed` includes orphans; `orphans` is the installed versions absent
-   from every tree; `@world` resolves the set reference.
+   from every tree; `env` lists the configured `package.env` records — each
+   the atom as written and its env names; `@world` resolves the set reference.
 2. An unrecognized scope returns `invalid_scope` with the `valid_scopes`
    list — never silently corrected to a default.
-3. Each scope's answer reflects the tree as of its own call.
+3. Each scope's answer reflects the tree/configuration as of its own call.
 
 ### 3. Bad pattern, empty result
 

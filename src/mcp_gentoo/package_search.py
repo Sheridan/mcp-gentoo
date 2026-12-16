@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp.server.mcpserver import Context
 
-from mcp_gentoo import portage_read, portage_sets
+from mcp_gentoo import portage_env, portage_read, portage_sets
 from mcp_gentoo.portage_read import (
     InstalledSearchResult,
     SearchMatch,
@@ -49,7 +49,7 @@ DEFAULT_LIMIT = 512
 TOOL_NAME = "search_packages"
 """The MCP tool name clients see."""
 
-VALID_SCOPES: tuple[str, ...] = ("tree", "installed", "orphans")
+VALID_SCOPES: tuple[str, ...] = ("tree", "installed", "orphans", "env")
 """The accepted plain ``scope`` values; ``tree`` is the default (design
 decision 1). A ``scope`` beginning with ``@`` is a package-set reference and
 never lands here (design decision 1 of ``extend-package-search-to-sets``)."""
@@ -195,6 +195,38 @@ def _shape_vdb_response(
     }
 
 
+def _search_env_scope(
+    compiled: re.Pattern[str] | None, pattern: str | None, scope: str, offset: int, limit: int
+) -> dict[str, Any]:
+    """The env-scope response: the ``package.env`` records the pattern matches.
+
+    A pure scan over the configuration — no package database, no tree lock, no
+    sync involvement. Entries carry the atom as written and its env names,
+    ordered by atom then env name. Empty is never an error: a pattern that
+    matches nothing carries a reason (the env-scope spec).
+    """
+    ordered = sorted(portage_env.search_records(compiled), key=lambda r: (r.atom, r.envs))
+    reason = (
+        f"no package.env record matches {pattern!r}"
+        if pattern is not None and not ordered
+        else None
+    )
+    return {
+        "status": str(SearchStatus.FOUND),
+        "pattern": pattern,
+        "scope": scope,
+        "reason": reason,
+        "packages": [
+            {"atom": record.atom, "envs": list(record.envs)}
+            for record in ordered[offset : offset + limit]
+        ],
+        "unreadable": [],
+        "total": len(ordered),
+        "offset": offset,
+        "limit": limit,
+    }
+
+
 def _scan_message(scope: str, pattern: str | None) -> str:
     """The progress message for one scan — a list-all or a search."""
     if pattern is None:
@@ -332,8 +364,8 @@ async def handle_search_packages(
     *,
     ctx: Context,
 ) -> dict[str, Any]:
-    """Search packages for a regular expression, in the tree, the installed
-    database, the orphans, or a package set.
+    """Search for a regular expression in the tree, the installed database,
+    the orphans, a package set, or the host's env configuration.
 
     ``pattern`` is an optional case-sensitive regular expression with search
     (substring) semantics (query-conventions). When omitted, every package in
@@ -345,9 +377,10 @@ async def handle_search_packages(
     ``scope`` selects where to search: ``tree`` (the default) — the
     configured repositories; ``installed`` — the installed database, every
     installed package orphans included; ``orphans`` — installed versions
-    absent from every configured tree. An unrecognized ``scope`` is reported
-    as ``invalid_scope`` with a ``valid_scopes`` list, never silently
-    corrected.
+    absent from every configured tree; ``env`` — the host's configured
+    ``package.env`` records, the pattern matching each record's atom or its
+    env names. An unrecognized ``scope`` is reported as ``invalid_scope``
+    with a ``valid_scopes`` list, never silently corrected.
 
     A ``scope`` beginning with ``@`` is a package-set reference — ``@world``
     names the set ``world``, Portage's own set syntax; call ``list_sets`` to
@@ -369,9 +402,12 @@ async def handle_search_packages(
     and ``orphans`` report ``{package, versions}`` — the installed database
     attributes no repository, and ``versions`` are the package's installed
     versions (``installed``) or exactly its orphan versions (``orphans``).
+    ``env`` reports the matching ``package.env`` records — ``packages``
+    entries are ``{atom, envs}``, the atom as written and its env names.
     Results are ordered deterministically — by package atom, then repository
-    for ``tree`` and the set scope — and paginate with ``offset`` and
-    ``limit`` (default 512); ``total`` counts every matching entry.
+    for ``tree`` and the set scope, and by atom then env name for ``env`` —
+    and paginate with ``offset`` and ``limit`` (default 512); ``total``
+    counts every matching entry.
 
     Versions whose metadata cannot be read are listed under ``unreadable``
     with a reason, never silently dropped; a name match never depends on
@@ -380,10 +416,10 @@ async def handle_search_packages(
     Statuses: ``found`` (a ``reason`` accompanies a pattern that matches
     nothing — empty is never an error), ``invalid_pattern`` (the pattern
     cannot compile), ``invalid_scope`` (the scope is not ``tree``,
-    ``installed``, ``orphans``, or an ``@``-prefixed set reference), and
-    ``set_not_found`` (an ``@``-scope names no set on this host; the reason
-    points at ``list_sets``). The response echoes ``pattern`` and ``scope``;
-    set-scope responses additionally carry ``not_in_tree``.
+    ``installed``, ``orphans``, ``env``, or an ``@``-prefixed set reference),
+    and ``set_not_found`` (an ``@``-scope names no set on this host; the
+    reason points at ``list_sets``). The response echoes ``pattern`` and
+    ``scope``; set-scope responses additionally carry ``not_in_tree``.
 
     Read only: nothing is installed, removed, merged, unmerged, or synced,
     and no package database lock is held when the call returns.
@@ -393,8 +429,8 @@ async def handle_search_packages(
             semantics) matched against package atoms and version
             descriptions; omitted to list every package in the scope.
         scope: Where to search — ``tree`` (default), ``installed``,
-            ``orphans``, or an ``@``-prefixed package-set reference such as
-            ``@world`` (see ``list_sets``).
+            ``orphans``, ``env``, or an ``@``-prefixed package-set reference
+            such as ``@world`` (see ``list_sets``).
         offset: How many entries to skip (at least 0).
         limit: The page size (at least 1, default 512, no hard maximum).
 
@@ -419,6 +455,10 @@ async def handle_search_packages(
         except re.error as exc:
             return _invalid_pattern_response(pattern, exc, scope, offset, limit)
     _require_page(offset, limit)
+    if scope == "env":
+        # The env scope reads configuration files only — no tree scan, no
+        # run_scan progress machinery, no package-database lock.
+        return _search_env_scope(compiled, pattern, scope, offset, limit)
     controls = ScanControls()
     message = _scan_message(scope, pattern)
     if scope == "tree":

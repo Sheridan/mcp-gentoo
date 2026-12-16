@@ -206,6 +206,7 @@ def collect(
     use: str = "doc livecd",
     masking_replies: dict[str, list[str]] | None = None,
     keyword_facts_replies: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] | None = None,
+    env_facts_replies: dict[str, tuple[str, ...]] | None = None,
     sort_key: Any = str,
     repos: dict[str, dict[str, list[str]]] | None = None,
     vdb_records: dict[str, dict[str, str]] | None = None,
@@ -217,6 +218,7 @@ def collect(
     vardb = FakeVarDb(set() if installed is None else installed, vdb_records)
     replies = {} if masking_replies is None else masking_replies
     facts = {} if keyword_facts_replies is None else keyword_facts_replies
+    env_facts_map = {} if env_facts_replies is None else env_facts_replies
 
     def masking_lookup(cpv: str) -> list[str]:
         return replies.get(cpv, [])
@@ -226,6 +228,9 @@ def collect(
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
         return facts.get(cpv, ((), ()))
 
+    def env_facts(cpv: str, slot: str, repository: str | None) -> tuple[str, ...]:
+        return env_facts_map.get(cpv, ())
+
     return _collect(
         atom,
         version,
@@ -234,6 +239,7 @@ def collect(
         vardb=vardb,
         masking_lookup=masking_lookup,
         keyword_facts=keyword_facts,
+        env_facts=env_facts,
         cpv_sort_key=sort_key,
     )
 
@@ -309,6 +315,7 @@ def test_aux_get_is_always_called_with_a_full_cpv() -> None:
         vardb=vardb,
         masking_lookup=lambda cpv: [],
         keyword_facts=lambda cpv, slot, keywords, repository: ((), ()),
+        env_facts=lambda cpv, slot, repository: (),
         cpv_sort_key=str,
     )
     assert portdb.aux_get_calls, "the fake should have been asked"
@@ -440,6 +447,7 @@ def test_masking_lookup_failure_propagates_rather_than_guessing_a_flag() -> None
             vardb=vardb,
             masking_lookup=exploding_masking,
             keyword_facts=lambda cpv, slot, keywords, repository: ((), ()),
+            env_facts=lambda cpv, slot, repository: (),
             cpv_sort_key=str,
         )
 
@@ -618,6 +626,7 @@ def test_the_walk_asks_each_repository_with_mytree() -> None:
         vardb=FakeVarDb(set()),
         masking_lookup=lambda cpv: [],
         keyword_facts=lambda cpv, slot, keywords, repository: ((), ()),
+        env_facts=lambda cpv, slot, repository: (),
         cpv_sort_key=str,
     )
     walks = [(cp, tree) for cp, tree in portdb.cp_list_calls if tree is not None]
@@ -702,6 +711,7 @@ def test_the_vdb_is_asked_only_for_installed_versions() -> None:
         vardb=vardb,
         masking_lookup=lambda cpv: [],
         keyword_facts=lambda cpv, slot, keywords, repository: ((), ()),
+        env_facts=lambda cpv, slot, repository: (),
         cpv_sort_key=str,
     )
     assert vardb.aux_get_calls == [(CPV_OLD, portage_read._VDB_KEYS)]
@@ -746,6 +756,7 @@ def test_keyword_facts_receive_the_version_and_the_tree_repository() -> None:
         vardb=FakeVarDb(set()),
         masking_lookup=lambda cpv: [],
         keyword_facts=keyword_facts,
+        env_facts=lambda cpv, slot, repository: (),
         cpv_sort_key=str,
     )
     by_cpv = {call[0]: call for call in calls}
@@ -775,6 +786,52 @@ def test_keyword_facts_land_in_the_version_fields() -> None:
     assert by_cpv[CPV_NEW].effective_keywords == ()
     assert by_cpv[CPV_EMPTY].configured_keywords == ()
     assert by_cpv[CPV_EMPTY].effective_keywords == ()
+
+
+# --- add-package-env-inspection task 1.1: the env-facts wiring --------------------
+
+
+def test_env_facts_receive_the_version_slot_and_tree_repository() -> None:
+    """The env-facts closure is fed the full CPV, the slot, and the
+    tree-resolved repository — the ``::repo`` match input (traps 33 and 62).
+    The vdb's ``installed_from`` answers a different question and is not
+    passed."""
+    calls: list[tuple[str, str, str | None]] = []
+
+    def env_facts(cpv: str, slot: str, repository: str | None) -> tuple[str, ...]:
+        calls.append((cpv, slot, repository))
+        return ()
+
+    _collect(
+        CP,
+        None,
+        settings=FakeSettings("doc livecd"),
+        portdb=FakePortDb({CP: list(ALL_CPVS)}),
+        vardb=FakeVarDb(set()),
+        masking_lookup=lambda cpv: [],
+        keyword_facts=lambda cpv, slot, keywords, repository: ((), ()),
+        env_facts=env_facts,
+        cpv_sort_key=str,
+    )
+    by_cpv = {call[0]: call for call in calls}
+    assert set(by_cpv) == set(ALL_CPVS)
+    for cpv, (_, slot, repository) in by_cpv.items():
+        row = METADATA[cpv]
+        assert slot == row[5]  # SLOT
+        assert repository == row[10]  # repository
+
+
+def test_env_facts_land_in_the_version_fields() -> None:
+    """The env names of one version come back exactly as the facts closure
+    answered — the matching itself is Portage's (trap 62), the wiring only
+    carries it. A version the closure did not answer reports the empty
+    default and is still returned."""
+    result = collect(env_facts_replies={CPV_OLD: ("lto.conf",), CPV_NEW: ("no-march.conf",)})
+    assert result.package is not None
+    by_cpv = {version.cpv: version for version in result.package.versions}
+    assert by_cpv[CPV_OLD].envs == ("lto.conf",)
+    assert by_cpv[CPV_NEW].envs == ("no-march.conf",)
+    assert by_cpv[CPV_EMPTY].envs == ()
 
 
 # --- task 1.6: one settings snapshot per call ---------------------------------

@@ -4,8 +4,9 @@ The `search_packages` tool answers the discovery question the other tools
 assume away: **which packages match this string?** — and, with the pattern
 omitted, **what packages are in this scope?** It matches a search pattern
 against package atoms and version descriptions in the selected `scope` — the
-configured tree, the installed database, the orphans, or the tree restricted
-to one package set's resolved members. It is **read only** — it never
+configured tree, the installed database, the orphans, the tree restricted
+to one package set's resolved members, or the host's configured
+`package.env` records. It is **read only** — it never
 installs, removes, merges, unmerges, or syncs, and no package database lock
 is held after a call returns. The formal requirements live in the
 `package-search` capability spec; the shared request/response conventions
@@ -16,7 +17,7 @@ live in [Query conventions](query-conventions.md).
 | Argument | Required | Meaning |
 |---|---|---|
 | `pattern` | no | A case-sensitive regular expression with [search semantics](query-conventions.md#search-strings), matched against package atoms and version descriptions. Omit it to list every package in the scope. |
-| `scope` | no | Where to search: `tree` (the default), `installed`, `orphans`, or an `@`-prefixed package-set reference such as `@world` — `list_sets` discovers the set names. |
+| `scope` | no | Where to search: `tree` (the default), `installed`, `orphans`, `env`, or an `@`-prefixed package-set reference such as `@world` — `list_sets` discovers the set names. |
 | `offset` | no | How many entries to skip (at least 0). |
 | `limit` | no | The page size (at least 1, default 512, no hard maximum). |
 
@@ -40,6 +41,13 @@ behaviour, so every existing call is unchanged.
   both a whole-package orphan (every installed version is absent from the
   trees) and a package that carries individual orphan versions while other
   versions are still in a tree.
+- **`env`** — the host's configured [`package.env`](package-env.md) records,
+  not the package tree or the installed database. The pattern matches a
+  record's atom or any of its env names; omitted, every configured record is
+  listed. The atom is reported **as written** — a hand-written wildcard
+  record (`cat/*`, `*/*`) is reported like any other, never expanded into
+  the tree. The result unit is `{atom, envs}`. This is a configuration
+  scan: no tree scan, no package-database lock, no sync.
 - **`@set`** — a package set, named with Portage's own set syntax: any
   `scope` beginning with `@` is a set reference (`@world`, `@security`, or a
   user set — `list_sets` discovers the names). The search is the `tree`
@@ -102,6 +110,13 @@ The entry shape depends on `scope`:
   package's installed versions; for `orphans`, `versions` are exactly the
   package's orphan versions. Both are full CPVs, ordered by Gentoo version
   semantics (oldest first).
+
+- **`env`** — `{atom, envs}`, the record's atom **as written** and its env
+  names, in the order the record lists them:
+
+  ```json
+  {"atom": "dev-python/numpy", "envs": ["lto.conf"]}
+  ```
 
 A package present in several configured repositories yields **one `tree`
 entry per repository whose copy matches**. On the reference host 211 CPVs are
@@ -173,10 +188,13 @@ metadata at all.
 ```
 
 For `installed`/`orphans`, the `packages` entries are `{package, versions}`
-and the `unreadable` entries are `{cpv, reason}`. An `invalid_scope`
+and the `unreadable` entries are `{cpv, reason}`. For `env`, the `packages`
+entries are `{atom, envs}` and `unreadable` is always empty — a
+configuration scan reads no package metadata. An `invalid_scope`
 response additionally carries `valid_scopes` — the list of accepted scope
 values. `total` counts every matching entry; `packages` carries the page,
-ordered by package atom (and then repository name for `tree`).
+ordered by package atom (and then repository name for `tree`; by atom then
+env name for `env`).
 
 A set-scope response carries the tree-shaped entries plus `not_in_tree`:
 
@@ -205,7 +223,7 @@ A set-scope response carries the tree-shaped entries plus `not_in_tree`:
 |---|---|
 | `found` | The scan ran — with matches, or with none: a pattern that matches nothing is a **successful empty result** with a `reason`, never an error. |
 | `invalid_pattern` | The pattern cannot compile as a regular expression. |
-| `invalid_scope` | `scope` is not `tree`, `installed`, `orphans`, or an `@`-prefixed set reference. The response carries a `valid_scopes` list naming the accepted values, and the reason points at the `@` convention and `list_sets`. |
+| `invalid_scope` | `scope` is not `tree`, `installed`, `orphans`, `env`, or an `@`-prefixed set reference. The response carries a `valid_scopes` list naming the accepted values, and the reason points at the `@` convention and `list_sets`. |
 | `set_not_found` | An `@`-prefixed `scope` names no set on this host. The reason names the set and points at `list_sets`. Reported in the scope phase — before the pattern is compiled — and no search runs. |
 
 A failure inside Portage itself propagates and fails the call rather than
@@ -226,7 +244,10 @@ filter applies at enumeration, so non-members' metadata is never touched.
 Resolving the set itself goes through Portage's `getSetAtoms` (**~35 ms**
 for `@world`'s 633 members on the reference host; reference-bearing sets
 walk profile data), so a narrow set costs the enumeration plus its members'
-metadata, not the whole tree's walk. Consequences, by design:
+metadata, not the whole tree's walk. The `env` scope is the outlier: it reads
+only the small `package.env` files and the env directory listing — no package
+database, no tree, no lock — so it is effectively instantaneous and each page
+is a fresh, cheap configuration read. Consequences, by design:
 
 - **Pagination**: `offset`/`limit` (default limit **512**, no hard
   maximum) with a `total` count and deterministic order

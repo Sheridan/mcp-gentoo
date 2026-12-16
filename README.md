@@ -57,6 +57,7 @@ Regeneration map — domain → registry module → block → docs page:
 | Host configuration | `package_keywords` | Package keywords | `docs/package-keywords.md` |
 | Host configuration | `package_masks` | Package masking | `docs/package-masking.md` |
 | Host configuration | `package_licenses` | Package licenses | `docs/package-license.md` |
+| Host configuration | `package_env` | Package environment | `docs/package-env.md` |
 | Host configuration | `portage_environment` | Portage environment | `docs/portage-environment.md` |
 | Host configuration | `profiles` | Profiles | `docs/profiles.md` |
 | Repositories | `repositories` | Repositories | `docs/repositories.md` |
@@ -204,6 +205,15 @@ regeneration never moves or removes it.
 | `list_configured_licenses` | List the license records the host's ``package.license`` configuration carries. |
 | `show_license` | Show the text of one license. |
 | `show_license_group` | Show one license group's membership and its expanded concrete licenses. |
+
+**Package environment** — full contract: [package-env](docs/package-env.md)
+
+| Tool | What it does |
+|---|---|
+| `list_configured_envs` | List the env files and package.env records the host's configuration carries. |
+| `inspect_env` | Report one env file and every package atom it applies to. |
+| `add_package_env` | Assign env files to package atoms so Portage applies them when building. |
+| `remove_package_env` | Detach env from package atoms so Portage no longer applies them. |
 
 **Portage environment** — full contract: [portage-environment](docs/portage-environment.md)
 

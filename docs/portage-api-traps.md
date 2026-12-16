@@ -1239,6 +1239,52 @@ overlay is gone with the VM overlay) cost an hour of debugging. What works:
 scanner semantics; task 10.1 of `add-config-file-updates` rebuilds the overlay
 the same way for the end-to-end run.
 
+## 62. The `package.env` loader merges same-atom records across files, and `*/*` never reaches `_penvdict`
+
+The `package-env` spike (read against Portage 3.0.83 source and the live host's
+`/etc/portage`) pinned the loader the four tools and the `inspect_package`
+`envs` field read through:
+
+- `package.env` loads through `portage.package.ebuild.config` via
+  `grabdict_package(recursive=1, allow_wildcard=True, allow_repo=True,
+  verify_eapi=False, allow_build_id=True)`. The loader does **not** pass
+  `allow_use`, so it keeps its `True` default — a USE-bracket atom
+  (`cat/pkg[foo]`) is grammatically accepted, unlike `package.use`, which passes
+  `allow_use=False` and drops them (trap 36). The atom grammar is otherwise the
+  keyword/mask loader's: `category/package`, `=category/package-version`,
+  `category/*`, `*/*`, `::repo`, and build-id forms.
+- `grabdict_package` **merges** a same-atom record across every file of the
+  directory — `atoms.setdefault(k, []).extend(v)` — so an atom named in three
+  files yields one record whose value is the concatenation of the env names,
+  duplicates included (verified live: `dev-python/numpy` →
+  `['lto.conf', 'lto.conf', 'no-march-native.conf']`).
+- The merged records land in `settings._penvdict` — an `ExtendedAtomDict` keyed
+  by `cp`, value `{atom: [env names]}` — materialised at config-load, so no
+  `setcpv` is needed to read it (verified live).
+- A `*/*` record is **popped before `_penvdict` is built** and folded into the
+  global conf (`config.py`: `penvdict.pop("*/*")` → `_grab_pkg_env` →
+  `conf_configdict`), so `*/*` is never a `_penvdict` key (verified live) and
+  its env names are recoverable only from a scan of `package.env`.
+- Per-version matching is `ordered_by_atom_specificity(cpdict, pkg)` (trap 33):
+  it takes a plain `{atom: value}` dict and a `_pkg_str`, returns the matched
+  value groups least-to-most specific, and needs no separate `repo` argument
+  when the `_pkg_str` was built with `repo=…` (`helper.py` only appends the repo
+  separator when `pkg` has no `.repo`).
+- An env name is relative to `os.path.join(PORTAGE_CONFIGROOT, "env", name)` and
+  carries its extension (`lto.conf`); a record naming a missing file produces
+  only a silent `writemsg` (`noiselevel=-1`, "references non-existent file") and
+  the build continues.
+
+**Resolution:** the `package-env` adapter scans `package.env` with
+`config_files` (the one source of truth the list, `inspect_env`, and the
+`inspect_package` `envs` field all read), replicating the loader's cross-file
+merge — group the records by atom and concatenate the env names in scan file
+order — then matches a version's `cp` with `ordered_by_atom_specificity`
+(compat-gated, trap 33), dedupes the env names keeping order (a multi-file
+merge duplicate is not a second application), and prepends the `*/*` env names
+recovered from the scan (least specific first). The QEMU parity test asserts the
+reported `envs` equal the env files Portage's own settings apply.
+
 ## When the traps resurface
 
 A routine `emerge -u sys-apps/portage` can move this API. The typed adapter

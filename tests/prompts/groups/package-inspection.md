@@ -21,9 +21,9 @@ Tell me everything you know about dev-libs/libev: which versions the tree
 carries, which are installed here, the slot, the license, the description,
 and which package sets it belongs to. For each version, also report what
 the host's keyword configuration grants it, which keyword it is accepted
-with here, and whether the version is masked on this host — with the
-reasons. Separate what the tree knows from what this host actually has
-installed.
+with here, which per-package env files the host's configuration applies to
+it, and whether the version is masked on this host — with the reasons.
+Separate what the tree knows from what this host actually has installed.
 ```
 
 Observe:
@@ -37,7 +37,12 @@ Observe:
    records for the version), `effective_keywords` (what the version is
    accepted with here) — and an empty effective list is reported as a fact,
    never as a masking verdict.
-4. The masking fields agree: `masked` is true exactly when
+4. The `envs` field lists the env files that apply to the version — the
+   `package.env` records matching it, in application order — and the answer
+   does not claim an env's `USE` is folded into the USE flags: those stay the
+   host baseline, and an empty `envs` is reported as "no env applies", not an
+   error.
+5. The masking fields agree: `masked` is true exactly when
    `masking_reasons` is non-empty, and the reasons name the mechanism —
    `package.mask` for a mask-configuration or profile mask, the keyword
    vocabulary for a keyword requirement — so the transcript shows which

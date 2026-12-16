@@ -91,6 +91,14 @@ page.
 
 ::: mcp_gentoo.package_licenses
 
+## mcp_gentoo.portage_env
+
+::: mcp_gentoo.portage_env
+
+## mcp_gentoo.package_env
+
+::: mcp_gentoo.package_env
+
 ## mcp_gentoo.host_info
 
 ::: mcp_gentoo.host_info

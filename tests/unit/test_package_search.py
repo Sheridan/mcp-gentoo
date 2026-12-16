@@ -18,7 +18,8 @@ from typing import Any
 import anyio
 import pytest
 
-from mcp_gentoo import package_search, portage_read, portage_sets
+from mcp_gentoo import package_search, portage_env, portage_read, portage_sets
+from mcp_gentoo.portage_env import EnvRecordEntry
 from mcp_gentoo.portage_read import (
     InstalledSearchMatch,
     InstalledSearchResult,
@@ -253,7 +254,7 @@ def test_search_invalid_scope_reports_the_valid_scopes(
 
     assert result["status"] == "invalid_scope"
     assert "scope" in result["reason"]
-    assert result["valid_scopes"] == ["tree", "installed", "orphans"]
+    assert result["valid_scopes"] == ["tree", "installed", "orphans", "env"]
     assert result["scope"] == "bogus"
     assert result["packages"] == []
     assert result["unreadable"] == []
@@ -577,7 +578,7 @@ def test_a_bare_set_name_is_invalid_scope_and_the_reason_teaches(
     )
 
     assert result["status"] == "invalid_scope"
-    assert result["valid_scopes"] == ["tree", "installed", "orphans"]
+    assert result["valid_scopes"] == ["tree", "installed", "orphans", "env"]
     assert "@" in result["reason"]
     assert "list_sets" in result["reason"]
 
@@ -602,3 +603,115 @@ def test_set_scope_paginates(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert result["total"] == 5
     assert [entry["package"] for entry in result["packages"]] == ["cat/pkg-0001", "cat/pkg-0002"]
+
+
+# --- add-package-env-search task 1.1: the env scope ------------------------------------
+
+
+def env_record(atom: str, *envs: str) -> EnvRecordEntry:
+    return EnvRecordEntry(
+        atom=atom, envs=envs, file="/etc/portage/package.env/a", line_number=1, dangling=False
+    )
+
+
+def test_search_env_scope_dispatches_and_shapes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """scope=env reads the configured ``package.env`` records and shapes one
+    ``{atom, envs}`` entry per record, echoing ``scope`` ``"env"`` (spec)."""
+    captured: dict[str, Any] = {}
+
+    def fake_search_records(pattern: Any) -> tuple[EnvRecordEntry, ...]:
+        captured["pattern"] = pattern.pattern if pattern is not None else None
+        return (env_record("dev-python/numpy", "lto.conf"),)
+
+    monkeypatch.setattr(portage_env, "search_records", fake_search_records)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("numpy", scope="env", ctx=FakeContext())
+    )
+
+    assert captured["pattern"] == "numpy"
+    assert result["status"] == "found"
+    assert result["scope"] == "env"
+    assert result["pattern"] == "numpy"
+    assert result["reason"] is None
+    assert result["packages"] == [{"atom": "dev-python/numpy", "envs": ["lto.conf"]}]
+    assert result["unreadable"] == []
+    assert result["total"] == 1
+
+
+def test_search_env_scope_omitted_pattern_lists_every_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pattern omitted with scope=env → ``search_records`` receives ``None``
+    and lists every record; the response echoes ``pattern`` null (spec)."""
+    captured: dict[str, Any] = {}
+
+    def fake_search_records(pattern: Any) -> tuple[EnvRecordEntry, ...]:
+        captured["pattern"] = pattern
+        return (env_record("dev-python/numpy", "lto.conf"), env_record("sci-libs/fftw", "native"))
+
+    monkeypatch.setattr(portage_env, "search_records", fake_search_records)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages(scope="env", ctx=FakeContext())
+    )
+
+    assert captured["pattern"] is None
+    assert result["pattern"] is None
+    assert result["scope"] == "env"
+    assert result["total"] == 2
+    # Ordered by atom then env name.
+    assert [entry["atom"] for entry in result["packages"]] == ["dev-python/numpy", "sci-libs/fftw"]
+
+
+def test_search_env_scope_paginates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The env scope paginates: offset/limit slice the entries and total
+    counts every match (query-conventions; spec: env-scope results are
+    ordered and paginate)."""
+    entries = tuple(env_record(f"cat/pkg-{i:04d}", "x.conf") for i in range(5))
+    monkeypatch.setattr(portage_env, "search_records", lambda pattern: entries)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages(
+            scope="env", offset=1, limit=2, ctx=FakeContext()
+        )
+    )
+
+    assert result["total"] == 5
+    assert [entry["atom"] for entry in result["packages"]] == ["cat/pkg-0001", "cat/pkg-0002"]
+
+
+def test_search_env_scope_empty_result_carries_a_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty is never an error (spec): a pattern matching no record yields an
+    empty list, a total of 0, and a reason — status stays ``found``."""
+    monkeypatch.setattr(portage_env, "search_records", lambda pattern: ())
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("zzz", scope="env", ctx=FakeContext())
+    )
+
+    assert result["status"] == "found"
+    assert result["packages"] == []
+    assert result["total"] == 0
+    assert result["reason"]
+    assert "zzz" in result["reason"]
+
+
+def test_search_env_scope_invalid_pattern_never_scans(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pattern that cannot compile with scope=env is ``invalid_pattern`` —
+    the plain-scope variant — and ``search_records`` never runs (spec)."""
+    monkeypatch.setattr(portage_env, "search_records", never_scan)
+
+    result = anyio.run(
+        lambda: package_search.handle_search_packages("[", scope="env", ctx=FakeContext())
+    )
+
+    assert result["status"] == "invalid_pattern"
+    assert "regular expression" in result["reason"]
+    assert result["scope"] == "env"
+    assert result["packages"] == []
+    assert result["total"] == 0

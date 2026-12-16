@@ -149,6 +149,14 @@ class VersionInfo:
             no accepted token covers it. A fact about keyword acceptance,
             never a masking verdict — ``masked`` and ``masking_reasons``
             remain the masking fields.
+        envs: The env files that apply to this version on the server host —
+            the env names of every ``package.env`` record matching it, in
+            cumulative application order (least-to-most specific, the ``*/*``
+            global record first), matched as Portage itself matches
+            configuration atoms to versions (trap 62); empty when no env
+            applies, and the version is still reported. These report *which*
+            env files apply — the USE-flag fields stay the host baseline and
+            no per-package USE resolution is introduced.
         available_use_flags: The version's ``IUSE`` flags, without the
             default-enabled ``+`` marker.
         enabled_use_flags: The supported flags whose bare name appears in
@@ -207,6 +215,7 @@ class VersionInfo:
     architectures: tuple[str, ...]
     configured_keywords: tuple[str, ...]
     effective_keywords: tuple[str, ...]
+    envs: tuple[str, ...]
     available_use_flags: tuple[str, ...]
     enabled_use_flags: tuple[str, ...]
     disabled_use_flags: tuple[str, ...]
@@ -378,6 +387,7 @@ def inspect_package(atom: str, version: str | None = None) -> InspectionResult:
             vardb=vardb,
             masking_lookup=_build_masking_lookup(settings, portdb),
             keyword_facts=_build_keyword_facts(settings),
+            env_facts=_build_env_facts(),
             cpv_sort_key=_build_cp_sort_key(),
         )
     logger.debug(
@@ -542,6 +552,25 @@ def _build_keyword_facts(
     return facts
 
 
+def _build_env_facts() -> Callable[[str, str, str | None], tuple[str, ...]]:
+    """Bind the env-facts lookup for this call.
+
+    The facts are the adapter's own: ``portage_env.env_facts_for_version`` scans
+    ``package.env`` and matches a version with Portage's
+    ``ordered_by_atom_specificity`` (trap 62). Unlike the keyword facts this
+    needs no settings snapshot — the record source is the adapter's scan, not
+    ``settings._penvdict``. The import is lazy inside the closure, like every
+    other Portage touch in the read path; the caller holds ``_PORTAGE_LOCK``.
+    """
+
+    def facts(cpv: str, slot: str, repository: str | None) -> tuple[str, ...]:
+        from mcp_gentoo.portage_env import env_facts_for_version
+
+        return env_facts_for_version(cpv, slot, repository)
+
+    return facts
+
+
 def _build_cp_sort_key() -> Any:
     """Build the version-ordering key for ``sorted``.
 
@@ -580,6 +609,7 @@ def _collect(
     vardb: Any,
     masking_lookup: Callable[[str], list[str]],
     keyword_facts: Callable[[str, str, str, str | None], tuple[tuple[str, ...], tuple[str, ...]]],
+    env_facts: Callable[[str, str, str | None], tuple[str, ...]],
     cpv_sort_key: Any,
 ) -> InspectionResult:
     """Assemble the inspection from injected handles.
@@ -619,6 +649,7 @@ def _collect(
             vardb=vardb,
             masking_lookup=masking_lookup,
             keyword_facts=keyword_facts,
+            env_facts=env_facts,
             effective_use=effective_use,
             repositories=repositories.get(cpv, ()),
         )
@@ -656,6 +687,7 @@ def _version_info(
     vardb: Any,
     masking_lookup: Callable[[str], list[str]],
     keyword_facts: Callable[[str, str, str, str | None], tuple[tuple[str, ...], tuple[str, ...]]],
+    env_facts: Callable[[str, str, str | None], tuple[str, ...]],
     effective_use: str,
     repositories: tuple[str, ...],
 ) -> VersionInfo:
@@ -699,6 +731,10 @@ def _version_info(
     configured_keywords, effective_keywords = keyword_facts(
         cpv, slot, keywords, tree_repository or None
     )
+    # The env files that apply to this version — the adapter's own package.env
+    # scan matched with Portage's ordered_by_atom_specificity (trap 62). The
+    # tree-resolved repository is what ::repo-suffixed env atoms match against.
+    envs = env_facts(cpv, slot, tree_repository or None)
 
     # One lookup feeds both masking fields — the boolean flag and the
     # phrased reasons agree by construction (add-package-masking design
@@ -711,6 +747,7 @@ def _version_info(
         architectures=tuple(keywords.split()),
         configured_keywords=configured_keywords,
         effective_keywords=effective_keywords,
+        envs=envs,
         available_use_flags=available,
         enabled_use_flags=enabled,
         disabled_use_flags=disabled,

@@ -510,6 +510,13 @@ Package masking:
 - `unmask_package`
 - `list_configured_masks`
 
+Package environment:
+
+- `list_configured_envs`
+- `inspect_env`
+- `add_package_env`
+- `remove_package_env`
+
 Package licenses:
 
 - `accept_license`

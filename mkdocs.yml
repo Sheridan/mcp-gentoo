@@ -21,6 +21,7 @@ nav:
   - Package keywords: package-keywords.md
   - Package masking: package-masking.md
   - Package licenses: package-license.md
+  - Package environment: package-env.md
   - USE flag configuration: package-use-flags.md
   - Portage environment: portage-environment.md
   - Profiles: profiles.md
@@ -70,6 +71,7 @@ nav:
       - "0025 — the two-phase package removal contract": adr/0025-two-phase-package-removal.md
       - "0026 — the Gentoo packaging path": adr/0026-gentoo-packaging.md
       - "0027 — the config-update write boundary": adr/0027-config-update-write-boundary.md
+      - "0028 — the package-env write boundary": adr/0028-package-env-write-boundary.md
 
 markdown_extensions:
   - toc:

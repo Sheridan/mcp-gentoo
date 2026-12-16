@@ -4,7 +4,7 @@ ADR 0003 puts the whole untyped Portage surface behind a thin, fully
 type-annotated adapter layer. This test fails when a module in the shipped
 package outside the sanctioned adapters imports ``portage``, so the
 the boundary is enforced by the suite rather than by review alone. The
-sanctioned set is exactly ten files: ``portage_read.py`` (the read
+sanctioned set is exactly eleven files: ``portage_read.py`` (the read
 adapter), ``portage_sets.py`` (the package-set adapter of
 ``add-package-sets``, whose write boundary is recorded in ADR 0009),
 ``portage_repositories.py`` (the repository read adapter of
@@ -28,7 +28,12 @@ license-configuration adapter of ``add-package-license``, whose write
 boundary follows the same ADR 0009 precedent for the ``package.license``
 family with the loader's own atom grammar for validation — trap 44 — and
 whose reads reuse ``LicenseManager``'s accept algebra and group expansion,
-traps 45–47). The tenth sanctioned file is
+traps 45–47), and ``portage_env.py`` (the env-configuration adapter of
+``add-package-env-management``, whose write boundary is recorded in ADR
+0028: ``package.env`` edited by direct atomic file writes and the
+``/etc/portage/env`` files it references created and orphan-deleted by the
+same module, with the loader's own atom grammar less USE brackets, trap
+62). The last sanctioned file is
 ``portage_compat.py`` — the startup compatibility gate of
 ``add-portage-compat-gate`` (ADR 0023): it imports ``portage`` lazily for
 exactly two purposes, the one settings probe behind its ``SETTINGS_MEMBER``
@@ -63,6 +68,7 @@ ADAPTER_FILES = frozenset(
         "portage_masks.py",
         "portage_use_flags.py",
         "portage_licenses.py",
+        "portage_env.py",
         "portage_compat.py",
     }
 )
@@ -197,6 +203,66 @@ def test_only_the_writer_module_references_a_cfg_pattern() -> None:
         f"modules other than {CONFIG_UPDATES_WRITER} reference ._cfg paths "
         f"in code: {offenders}; route every conflict resolution through the "
         "sanctioned writer (ADR 0027)"
+    )
+
+
+ENV_WRITER = "portage_env.py"
+"""The one sanctioned env-configuration writer (ADR 0028 of
+add-package-env-management)."""
+
+
+def _references_env_path(source: str) -> bool:
+    """Whether the code (docstrings excluded) references an env-config path.
+
+    The boundary heuristic of ADR 0028: a path-like string constant carrying
+    ``package.env`` (a ``/`` in the value, so prose never trips it), an
+    ``os.path.join`` call with a ``package.env`` argument (the configuration
+    family), or an ``os.path.join`` call with both ``portage`` and ``env``
+    arguments (the ``etc/portage/env`` directory). ``env.d`` is a distinct
+    string and ``configdict.get("env")`` is a dict key, not a path join, so
+    neither false-positives. Docstrings are prose — tool descriptions and
+    module docs legitimately name the paths.
+    """
+    tree = ast.parse(source)
+    docstrings = _docstring_constants(tree)
+    for node in ast.walk(tree):
+        if id(node) in docstrings:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if "/" in node.value and "package.env" in node.value:
+                return True
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr == "join":
+                args = {
+                    arg.value
+                    for arg in node.args
+                    if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                }
+                if "package.env" in args or ("portage" in args and "env" in args):
+                    return True
+    return False
+
+
+def test_only_the_writer_module_references_an_env_path() -> None:
+    """The env write boundary is enforced by the suite (ADR 0028).
+
+    Any code-level ``package.env`` or ``/etc/portage/env`` reference outside
+    the sanctioned writer module fails: every such reference is either a
+    write — the boundary's subject — or a scan that would duplicate the
+    capability's semantics. The permitted-tool list (exactly ``add_package_env``
+    and ``remove_package_env``) lives in the ADR; a future tool that needs the
+    env family joins the list through its own change.
+    """
+    offenders = sorted(
+        path.name
+        for path in PACKAGE_DIR.rglob("*.py")
+        if path.name != ENV_WRITER and _references_env_path(path.read_text(encoding="utf-8"))
+    )
+    assert offenders == [], (
+        f"modules other than {ENV_WRITER} reference env-config paths in code: "
+        f"{offenders}; route every package.env / /etc/portage/env edit through "
+        "the sanctioned writer (ADR 0028)"
     )
 
 

@@ -389,7 +389,7 @@ def test_an_invalid_scope_is_reported_with_the_valid_scopes(
     payload = _payload(_call(server, {"pattern": "mg", "scope": "bogus"}))
 
     assert payload["status"] == "invalid_scope"
-    assert payload["valid_scopes"] == ["tree", "installed", "orphans"]
+    assert payload["valid_scopes"] == ["tree", "installed", "orphans", "env"]
     assert payload["packages"] == []
     assert payload["unreadable"] == []
     assert payload["total"] == 0

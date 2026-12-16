@@ -43,6 +43,7 @@ from mcp_gentoo import (
     package_build_diagnostics,
     package_dependencies,
     package_documentation,
+    package_env,
     package_files,
     package_info,
     package_install,
@@ -183,6 +184,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_masks.register(server)
     package_use_flags.register(server)
     package_licenses.register(server)
+    package_env.register(server)
     portage_environment.register(server)
     profiles.register(server)
     repositories.register(server)

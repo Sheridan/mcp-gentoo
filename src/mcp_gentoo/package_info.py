@@ -40,6 +40,7 @@ def _version_payload(info: VersionInfo) -> dict[str, Any]:
         "architectures": list(info.architectures),
         "configured_keywords": list(info.configured_keywords),
         "effective_keywords": list(info.effective_keywords),
+        "envs": list(info.envs),
         "available_use_flags": list(info.available_use_flags),
         "enabled_use_flags": list(info.enabled_use_flags),
         "disabled_use_flags": list(info.disabled_use_flags),
@@ -128,6 +129,10 @@ def handle_inspect_package(package: str, version: str | None = None) -> dict[str
         accepted with on this host — its tree keywords resolved against the
         host's ``ACCEPT_KEYWORDS`` and the configuration; empty when no
         accepted token covers it, which is a fact, never a masking verdict),
+        ``envs`` (the env files that apply to the version on this host — the
+        env names of every ``package.env`` record matching it, in cumulative
+        application order, least-to-most specific with the ``*/*`` global record
+        first; empty when no env applies, and the version is still reported),
         ``available_use_flags``, ``enabled_use_flags``,
         ``disabled_use_flags``, ``installed``, ``masked``,
         ``masking_reasons`` (the reasons this version is masked on the
@@ -144,7 +149,10 @@ def handle_inspect_package(package: str, version: str | None = None) -> dict[str
         (repository → commit map), and ``inherited`` (eclasses) — every one
         ``null`` for a version that is not installed. The enabled/disabled
         USE split and the masking fields (``masked``, ``masking_reasons``)
-        reflect the server host's own keyword and USE configuration.
+        reflect the server host's own keyword and USE configuration; an env
+        that sets ``USE`` is reported as an applying file in ``envs``, but its
+        flags are not folded into the USE lists — no per-package USE resolution
+        is introduced.
     """
     result = portage_read.inspect_package(package, version)
     sets = (

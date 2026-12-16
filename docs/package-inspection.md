@@ -59,6 +59,7 @@ Each entry of `versions` carries the reported fields:
 | `architectures` | The `KEYWORDS` exactly as the tree records them — unstable (`~amd64`) and masked (`-x86`) included, never filtered. |
 | `configured_keywords` | The keyword tokens the host's configuration records for this version — the `package.accept_keywords` and legacy `package.keywords` entries that match it, with Portage's own matching (version pins, operators, slots, wildcards) and the "~arch" default of a tokenless record materialised; empty when nothing is configured. Curated with the [package keywords](package-keywords.md) tools. |
 | `effective_keywords` | The tokens by which this version is accepted on the server host — its tree `KEYWORDS` resolved against the host's `ACCEPT_KEYWORDS` and the configured tokens; empty when no accepted token covers it. A fact about keyword acceptance, never a masking verdict — `masked` and `masking_reasons` remain the masking fields. |
+| `envs` | The env files that apply to this version on the server host — the env names of every `package.env` record matching it, in cumulative application order (least-to-most specific, the `*/*` global record first), matched as Portage itself matches configuration atoms to versions; empty when no env applies, and the version is still reported. These report *which* env files apply — an env's `USE` setting is **not** folded into the USE-flag fields below, which stay the host baseline. Curated with the [package env](package-env.md) tools. |
 | `available_use_flags` | The version's `IUSE` flags, without the default-enabled `+` marker. |
 | `enabled_use_flags` | The supported flags whose bare name appears in the effective USE setting. |
 | `disabled_use_flags` | The remaining supported flags. A `-flag` token in USE matches nothing here, so the flag stays disabled — which is what it means. |
@@ -125,6 +126,14 @@ relativity: they answer what *this* host's keyword configuration grants and
 accepts — `architectures` remains the tree's own declaration, untouched.
 `effective_keywords` being empty is a fact about acceptance, never a
 masking verdict; `masked` and `masking_reasons` remain the masking fields.
+
+`envs` carries the same host relativity: it answers which
+[package env](package-env.md) files *this* host's configuration applies to the
+version, in the cumulative order Portage sources them. It reports the applying
+env files, **not** their effect — an env that sets `USE` is listed here, but
+its flags are not folded into `enabled_use_flags` / `disabled_use_flags`, which
+stay the host baseline; no per-package USE resolution is introduced. The env
+file's content is readable with the file tools.
 
 `masking_reasons` is the same lookup's phrasing as `masked` — the boolean
 says *that* a version is masked, the list says *why*, and the mechanism

@@ -32,7 +32,8 @@ SHALL identify the log path actually read as its source.
 `package_install_history` SHALL report one entry per merge event: every
 completed merge at its completion time, and every merge start with no
 recorded completion with `failed: true` at its start time. Each entry
-carries `time` (ISO-8601 UTC) and `cpv`; successful entries carry no
+carries `time` (an ISO-8601 timestamp in the host's local time zone,
+rendered with its UTC offset) and `cpv`; successful entries carry no
 `failed` field. The log records no build-failure reason, so a `failed`
 entry states the fact — no completion recorded — and no guessed cause.
 
@@ -60,8 +61,8 @@ entry states the fact — no completion recorded — and no guessed cause.
 every successful unmerge, and every unmerge the log explicitly marks as
 failed with `failed: true` at its recorded time. An unmerge start carrying
 neither a success nor a failure marker is not reported. Entries carry
-`time` (ISO-8601 UTC) and `cpv`; successful entries carry no `failed`
-field.
+`time` (an ISO-8601 timestamp in the host's local time zone, rendered with
+its UTC offset) and `cpv`; successful entries carry no `failed` field.
 
 #### Scenario: A successful unmerge
 
@@ -118,9 +119,10 @@ Both tools SHALL accept optional `since` and `until` ISO-8601 timestamps as
 inclusive window bounds, and an optional `last` — a positive integer with a
 lowercase unit suffix (`s`, `m`, `h`, or `d`) — whose lower bound SHALL be
 the moment of the call minus that duration. A timestamp without a UTC offset
-SHALL be interpreted as UTC; a date-only value SHALL mean midnight UTC of
-that day. An omitted parameter SHALL leave that side unbounded; omitting all
-three SHALL yield the full history.
+SHALL be read as host-local; a date-only value SHALL mean that day's
+host-local midnight. An omitted parameter
+SHALL leave that side unbounded; omitting all three SHALL yield the full
+history.
 
 #### Scenario: An absolute window
 
@@ -136,7 +138,7 @@ three SHALL yield the full history.
 #### Scenario: A date-only bound
 
 - **WHEN** the tool is called with `since` set to a date-only value
-- **THEN** the window starts at that date's midnight UTC
+- **THEN** the window starts at that date's midnight in the host's local time zone
 
 #### Scenario: The parameters are omitted
 
@@ -156,7 +158,7 @@ Both tools SHALL refuse a time-window argument they cannot honor with
 that is not a valid ISO-8601 timestamp, a `last` that is not a positive
 integer with a lowercase `s`/`m`/`h`/`d` suffix, a `since` later than the
 `until`, a `since` combined with `last`, or a resolved window bound that
-falls outside the range expressible as ISO-8601 UTC.
+falls outside the range expressible as an ISO-8601 timestamp.
 
 #### Scenario: An unparseable timestamp
 
@@ -180,7 +182,7 @@ falls outside the range expressible as ISO-8601 UTC.
 
 #### Scenario: A resolved bound outside the expressible range
 
-- **WHEN** the tool is called with a `last` whose resolved lower bound precedes the earliest timestamp expressible as ISO-8601 UTC, or with a `since`/`until` whose UTC offset pushes the resolved bound past either end of that range
+- **WHEN** the tool is called with a `last` whose resolved lower bound precedes the earliest timestamp expressible as an ISO-8601 timestamp, or with a `since`/`until` whose offset pushes the resolved bound past either end of that range
 - **THEN** the response reports `invalid_time` with a reason naming the constraint — the tool refuses a bound it cannot express instead of crashing while echoing it
 
 ### Requirement: The window applies before pagination and is echoed in the response
@@ -188,8 +190,9 @@ falls outside the range expressible as ISO-8601 UTC.
 The window SHALL apply before pagination: `total` SHALL count the entries
 inside it, and the sort and page shape SHALL be unchanged. Each `ok`
 response SHALL echo the window actually applied as `window` — its `since`
-and `until` bounds in ISO-8601 UTC, `null` for an unbounded side — so a
-`last` query reports the resolved timestamps its entries were cut at.
+and `until` bounds as ISO-8601 timestamps in the host's local time zone
+with their UTC offsets, `null` for an unbounded side — so a `last` query
+reports the resolved timestamps its entries were cut at.
 
 #### Scenario: The total counts the window
 

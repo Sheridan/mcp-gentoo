@@ -22,7 +22,6 @@ one source of truth for both (the project's registration convention).
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
@@ -35,6 +34,7 @@ from mcp_gentoo import (
     portage_sets,
     session_journal,
     sync_state,
+    timestamps,
 )
 from mcp_gentoo.config_updates import ConfigUpdateSnapshot, ConfigUpdateSnapshotStatus
 from mcp_gentoo.install_runner import RunRequest
@@ -65,10 +65,11 @@ READ_ONLY = ToolAnnotations(read_only_hint=True)
 
 
 def _iso(epoch: float | None) -> str | None:
-    """Render an epoch as ISO-8601 UTC, the project's timestamp convention."""
+    """Render an epoch as host-local ISO-8601 with offset, the project's
+    timestamp convention (``local-time-convention``)."""
     if epoch is None:
         return None
-    return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timestamps.format_local(epoch)
 
 
 # --- the pre-launch guards ------------------------------------------------------------

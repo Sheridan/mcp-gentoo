@@ -27,10 +27,10 @@ import re
 import threading
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
+from mcp_gentoo import timestamps
 from mcp_gentoo.portage_compat import warn_if_drift
 
 logger = logging.getLogger(__name__)
@@ -201,8 +201,8 @@ class VersionInfo:
             host-derived flags (``abi_*``, ``elibc_*``) included, as the
             record carries them; ``None`` when the version is not
             installed.
-        installed_at: The build time rendered ISO-8601 UTC; ``None`` when
-            the version is not installed.
+        installed_at: The build time rendered host-local ISO-8601 with offset;
+            ``None`` when the version is not installed.
         repo_revision: The repository → commit map recorded at build time;
             ``None`` when the record carries no mapping or the version is
             not installed.
@@ -771,7 +771,8 @@ def _version_info(
 
 
 def _iso_utc(epoch: str) -> str | None:
-    """Render a vdb ``BUILD_TIME`` epoch as ISO-8601 UTC; empty → ``None``.
+    """Render a vdb ``BUILD_TIME`` epoch as host-local ISO-8601 with offset;
+    empty → ``None``.
 
     An empty record means the installation wrote no build time; ``None``
     reports that definitively. A record that is not an integer is
@@ -782,7 +783,7 @@ def _iso_utc(epoch: str) -> str | None:
     record = epoch.strip()
     if not record:
         return None
-    return datetime.fromtimestamp(int(record), tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timestamps.format_local(int(record))
 
 
 def _repo_revisions(raw: str) -> dict[str, str] | None:

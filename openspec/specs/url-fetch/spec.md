@@ -169,7 +169,7 @@ truncation, with the same caps and flags as the read tool's contract.
 
 Every successful text response SHALL report whether the content was served
 from cache or freshly fetched, together with the fetch timestamp as an
-ISO-8601 UTC value.
+ISO-8601 value in the host's local time zone, rendered with its UTC offset.
 
 #### Scenario: Cache hit
 

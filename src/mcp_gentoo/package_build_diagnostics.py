@@ -30,12 +30,11 @@ from __future__ import annotations
 import logging
 import os
 import re
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
 
-from mcp_gentoo import install_state, portage_files, portage_read
+from mcp_gentoo import install_state, portage_files, portage_read, timestamps
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -78,10 +77,11 @@ token and the path (``"${FILESDIR}"/x``) is allowed, as real ebuilds write it.""
 
 
 def _iso(epoch: float | None) -> str | None:
-    """Render an epoch as ISO-8601 UTC, the project's timestamp convention."""
+    """Render an epoch as host-local ISO-8601 with offset, the project's
+    timestamp convention (``local-time-convention``)."""
     if epoch is None:
         return None
-    return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timestamps.format_local(epoch)
 
 
 def _catpkg(atom: str) -> tuple[str, str] | None:

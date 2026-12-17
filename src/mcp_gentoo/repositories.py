@@ -24,7 +24,7 @@ import os
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
@@ -37,6 +37,7 @@ from mcp_gentoo import (
     repos_conf,
     session_journal,
     sync_state,
+    timestamps,
 )
 from mcp_gentoo.portage_repositories import RepositoryEntry
 from mcp_gentoo.repo_catalog import CatalogEntry, CatalogStatus
@@ -74,8 +75,9 @@ class TreeState:
 
     Attributes:
         sync_state: How materialized the tree is.
-        last_sync: The last-sync time as ISO 8601 UTC, or ``None`` when no
-            timestamp file is present (approximate for git — design decision 6).
+        last_sync: The last-sync time as host-local ISO-8601 with offset, or
+            ``None`` when no timestamp file is present (approximate for git —
+            design decision 6).
         repo_name: The tree's self-reported name (``profiles/repo_name``), or
             ``None``.
         categories: The category-directory count.
@@ -112,7 +114,7 @@ def _read_repo_name(location: str) -> str | None:
 
 
 def _parse_timestamp_chk(path: str) -> str | None:
-    """Parse an rsync/webrsync ``timestamp.chk`` (RFC 2822) to ISO 8601 UTC."""
+    """Parse an rsync/webrsync ``timestamp.chk`` (RFC 2822) to host-local ISO-8601."""
     text = _read_first_line(path)
     if not text:
         return None
@@ -120,11 +122,11 @@ def _parse_timestamp_chk(path: str) -> str | None:
         moment = datetime.strptime(text, "%a, %d %b %Y %H:%M:%S %z")
     except ValueError:
         return None
-    return moment.astimezone(UTC).isoformat()
+    return timestamps.format_local(moment.timestamp())
 
 
 def _parse_timestamp_x(path: str) -> str | None:
-    """Parse a ``timestamp.x`` (epoch first field) to ISO 8601 UTC."""
+    """Parse a ``timestamp.x`` (epoch first field) to host-local ISO-8601."""
     text = _read_first_line(path)
     if not text:
         return None
@@ -132,11 +134,12 @@ def _parse_timestamp_x(path: str) -> str | None:
         epoch = int(text.split()[0])
     except (ValueError, IndexError):
         return None
-    return datetime.fromtimestamp(epoch, UTC).isoformat()
+    return timestamps.format_local(epoch)
 
 
 def _read_last_sync(location: str) -> str | None:
-    """The last-sync time as ISO 8601 UTC: ``timestamp.chk``, then ``timestamp.x``.
+    """The last-sync time as host-local ISO-8601 with offset: ``timestamp.chk``,
+    then ``timestamp.x``.
 
     ``emerge --info`` reads ``timestamp.chk``; for an rsync repository the syncer
     writes it (≈ sync time), for a git repository it is tracked CI content, so the

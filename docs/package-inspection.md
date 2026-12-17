@@ -76,7 +76,7 @@ Each entry of `versions` carries the reported fields:
 | `src_uri` | The `SRC_URI` exactly as recorded — verbatim, however long. |
 | `installed_from` | The repository the installation came from, as the installed database records it (`null` when the version is not installed or the record names none). |
 | `installed_use` | The USE flags recorded at build time — host-derived ones (`abi_*`, `elibc_*`) included, as the record carries them (`null` when not installed). |
-| `installed_at` | The build time as ISO-8601 UTC, rendered from the vdb epoch (`null` when not installed). |
+| `installed_at` | The build time as host-local ISO-8601 with offset, rendered from the vdb epoch (`null` when not installed). |
 | `repo_revision` | The repository → git-commit map recorded at build time (`null` when the record carries none — 289 of the target host's 2172 installed packages do not). |
 | `inherited` | The eclasses recorded as inherited at build time (`null` when not installed). |
 

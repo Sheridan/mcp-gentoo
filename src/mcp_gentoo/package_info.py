@@ -145,7 +145,7 @@ def handle_inspect_package(package: str, version: str | None = None) -> dict[str
         ``required_use``, and ``src_uri``. For an installed version the
         entry also carries the installation facts ``installed_from``
         (repository), ``installed_use`` (flags at build time, host-derived
-        ones included), ``installed_at`` (ISO-8601 UTC), ``repo_revision``
+        ones included), ``installed_at`` (host-local ISO-8601 with offset), ``repo_revision``
         (repository → commit map), and ``inherited`` (eclasses) — every one
         ``null`` for a version that is not installed. The enabled/disabled
         USE split and the masking fields (``masked``, ``masking_reasons``)

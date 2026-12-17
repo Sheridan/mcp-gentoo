@@ -154,7 +154,7 @@ def test_tree_state_synced_with_counts_and_name(tmp_path: Path) -> None:
     assert state.sync_state is TreeSyncState.SYNCED
     assert state.repo_name == "guru"
     assert state.categories == 2 and state.packages == 2 and state.versions == 3
-    assert state.last_sync == "2026-11-26T13:00:20+00:00"
+    assert datetime.fromisoformat(state.last_sync) == datetime(2026, 11, 26, 13, 0, 20, tzinfo=UTC)
     assert state.is_git is True
 
 
@@ -180,7 +180,9 @@ def test_parse_timestamp_x_uses_the_epoch_field(tmp_path: Path) -> None:
     path = tmp_path / "timestamp.x"
     epoch = 1_800_000_000
     path.write_text(f"{epoch} Sat 28 Nov 2026 07:35:00 AM UTC", encoding="utf-8")
-    assert _parse_timestamp_x(str(path)) == datetime.fromtimestamp(epoch, UTC).isoformat()
+    assert datetime.fromisoformat(_parse_timestamp_x(str(path))) == datetime.fromtimestamp(
+        epoch, UTC
+    )
 
 
 def test_parse_timestamp_helpers_return_none_on_garbage(tmp_path: Path) -> None:

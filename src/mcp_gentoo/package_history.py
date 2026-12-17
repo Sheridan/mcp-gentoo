@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
 
-from mcp_gentoo import portage_read
+from mcp_gentoo import portage_read, timestamps
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -118,8 +118,9 @@ class _Window:
 
 
 def _iso(epoch: int) -> str:
-    """Render an epoch as ISO-8601 UTC, the project's timestamp convention."""
-    return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """Render an epoch as host-local ISO-8601 with its UTC offset, the
+    project's timestamp convention (``local-time-convention``)."""
+    return timestamps.format_local(epoch)
 
 
 def _require_page(offset: int, limit: int) -> None:
@@ -232,16 +233,16 @@ def _now_epoch() -> int:
 def _parse_iso_bound(raw: str) -> int | None:
     """Parse an ISO-8601 bound to epoch seconds, or ``None`` when unparseable.
 
-    Lenient on input, strict on output (design decision 3): an explicit UTC
-    offset is honored, a naive value is read as UTC, a date-only value is
-    that day's midnight UTC.
+    Lenient on input, strict on output (design decision 3): an explicit offset
+    is honored, a naive value is read as host-local time, a date-only value is
+    that day's midnight in the host's local time zone.
     """
     try:
         moment = datetime.fromisoformat(raw)
     except ValueError:
         return None
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=UTC)
+        moment = moment.astimezone()
     return int(moment.timestamp())
 
 
@@ -272,8 +273,8 @@ def _invalid_bound(name: str, raw: str) -> dict[str, Any]:
     return _invalid_time(
         f"{name} {raw!r} is not a valid ISO-8601 timestamp — the accepted grammar "
         "is a date or date-time (e.g. '2026-01-15', '2026-01-15T08:30:00Z'); an "
-        "offset is honored, a naive value is read as UTC, and a date-only value "
-        "is that day's midnight UTC"
+        "offset is honored, a naive value is read as host-local time, and a "
+        "date-only value is that day's midnight in the host's local time zone"
     )
 
 
@@ -292,8 +293,8 @@ def _unrenderable_bound(name: str, raw: str, epoch: int) -> dict[str, Any] | Non
     except (ValueError, OverflowError):
         return _invalid_time(
             f"{name} {raw!r} resolves to a moment outside the range the tools "
-            "can express as ISO-8601 UTC (years 1..9999) — choose a value "
-            "whose resolved bound falls inside the range"
+            "can express as an ISO-8601 timestamp (years 1..9999) — choose a "
+            "value whose resolved bound falls inside the range"
         )
     return None
 
@@ -446,13 +447,13 @@ def handle_package_install_history(
         offset: How many entries to skip — the newest-first page offset.
         limit: The page size, at least 1.
         since: An ISO-8601 timestamp — the inclusive lower bound of the
-            time window. An explicit UTC offset is honored; a value without
-            one is read as UTC; a date-only value is that day's midnight
-            UTC. Omitted: unbounded below.
+            time window. An explicit offset is honored; a value without one
+            is read as host-local time; a date-only value is that day's
+            midnight in the host's local time zone. Omitted: unbounded below.
         until: An ISO-8601 timestamp — the inclusive upper bound of the
             time window, read exactly as ``since`` is. A date-only
-            ``until`` is that day's midnight UTC, so the day itself falls
-            outside — pass the next day's bound for the whole day.
+            ``until`` is that day's host-local midnight, so the day itself
+            falls outside — pass the next day's bound for the whole day.
             Omitted: unbounded above.
         last: A duration — a positive integer with a lowercase unit suffix
             (``s``, ``m``, ``h``, or ``d``, e.g. ``7d``) — the window
@@ -465,10 +466,12 @@ def handle_package_install_history(
         ``invalid_time``, ``log_unavailable``), ``source`` (the log path
         read), ``package`` (the atom or ``null``), ``total`` (all matching
         entries inside the window, failures included), ``entries`` — the
-        page, newest first, each with ``time`` (ISO-8601 UTC) and ``cpv``
+        page, newest first, each with ``time`` (host-local ISO-8601 with
+        offset) and ``cpv``
         and ``failed`` only on failed entries — ``offset``, ``limit``, and
         ``window`` — the bounds actually applied, ``since`` and ``until``
-        each an ISO-8601 UTC string or ``null`` when unbounded.
+        each a host-local ISO-8601 string with offset, or ``null`` when
+        unbounded.
     """
     _require_page(offset, limit)
     window, refusal = _resolve_window(since, until, last)
@@ -511,13 +514,13 @@ def handle_package_uninstall_history(
         offset: How many entries to skip — the newest-first page offset.
         limit: The page size, at least 1.
         since: An ISO-8601 timestamp — the inclusive lower bound of the
-            time window. An explicit UTC offset is honored; a value without
-            one is read as UTC; a date-only value is that day's midnight
-            UTC. Omitted: unbounded below.
+            time window. An explicit offset is honored; a value without one
+            is read as host-local time; a date-only value is that day's
+            midnight in the host's local time zone. Omitted: unbounded below.
         until: An ISO-8601 timestamp — the inclusive upper bound of the
             time window, read exactly as ``since`` is. A date-only
-            ``until`` is that day's midnight UTC, so the day itself falls
-            outside — pass the next day's bound for the whole day.
+            ``until`` is that day's host-local midnight, so the day itself
+            falls outside — pass the next day's bound for the whole day.
             Omitted: unbounded above.
         last: A duration — a positive integer with a lowercase unit suffix
             (``s``, ``m``, ``h``, or ``d``, e.g. ``7d``) — the window
@@ -530,10 +533,12 @@ def handle_package_uninstall_history(
         ``invalid_time``, ``log_unavailable``), ``source`` (the log path
         read), ``package`` (the atom or ``null``), ``total`` (all matching
         entries inside the window, failures included), ``entries`` — the
-        page, newest first, each with ``time`` (ISO-8601 UTC) and ``cpv``
+        page, newest first, each with ``time`` (host-local ISO-8601 with
+        offset) and ``cpv``
         and ``failed`` only on failed entries — ``offset``, ``limit``, and
         ``window`` — the bounds actually applied, ``since`` and ``until``
-        each an ISO-8601 UTC string or ``null`` when unbounded.
+        each a host-local ISO-8601 string with offset, or ``null`` when
+        unbounded.
     """
     _require_page(offset, limit)
     window, refusal = _resolve_window(since, until, last)

@@ -51,7 +51,6 @@ from __future__ import annotations
 import logging
 import os
 import stat as stat_module
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
@@ -62,6 +61,7 @@ from mcp_gentoo import (
     portage_read,
     session_journal,
     sync_state,
+    timestamps,
 )
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind, RunOutcome
@@ -114,11 +114,12 @@ def _require_page(offset: int, limit: int) -> None:
 
 
 def _iso(epoch: float | None) -> str | None:
-    """Render an epoch as ISO-8601 UTC, the project's timestamp convention
-    (the ``install_status`` and ``uninstall_status`` helper, mirrored)."""
+    """Render an epoch as host-local ISO-8601 with offset, the project's
+    timestamp convention (the ``install_status`` and ``uninstall_status``
+    helper, mirrored)."""
     if epoch is None:
         return None
-    return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timestamps.format_local(epoch)
 
 
 def _check_entries(session: str) -> list[dict[str, Any]]:

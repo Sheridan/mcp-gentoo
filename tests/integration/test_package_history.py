@@ -76,8 +76,8 @@ def test_configured_emerge_log_dir_is_honored(
     assert install["source"] == str(log_dir / "emerge.log")
     assert install["total"] == 2
     assert install["entries"] == [
-        {"time": "2023-11-14T22:13:23Z", "cpv": "app-admin/tool-1.0"},
-        {"time": "2023-11-14T22:13:22Z", "cpv": "dev-python/fail-1.0", "failed": True},
+        {"time": "2023-11-14T22:13:23+00:00", "cpv": "app-admin/tool-1.0"},
+        {"time": "2023-11-14T22:13:22+00:00", "cpv": "dev-python/fail-1.0", "failed": True},
     ]
 
     uninstall = call_payload(server, "package_uninstall_history", {})
@@ -85,8 +85,8 @@ def test_configured_emerge_log_dir_is_honored(
     assert uninstall["source"] == str(log_dir / "emerge.log")
     assert uninstall["total"] == 2
     assert uninstall["entries"] == [
-        {"time": "2023-11-14T22:13:28Z", "cpv": "dev-libs/lib-1.0", "failed": True},
-        {"time": "2023-11-14T22:13:26Z", "cpv": "app-admin/tool-0.9"},
+        {"time": "2023-11-14T22:13:28+00:00", "cpv": "dev-libs/lib-1.0", "failed": True},
+        {"time": "2023-11-14T22:13:26+00:00", "cpv": "app-admin/tool-0.9"},
     ]
 
 
@@ -165,8 +165,8 @@ def test_wide_window_matches_the_unfiltered_total(
     assert wide["status"] == "ok", wide
     assert wide["total"] == unfiltered["total"]
     assert wide["window"] == {
-        "since": "1970-01-01T00:00:00Z",
-        "until": "2999-12-31T00:00:00Z",
+        "since": "1970-01-01T00:00:00+00:00",
+        "until": "2999-12-31T00:00:00+00:00",
     }
 
 

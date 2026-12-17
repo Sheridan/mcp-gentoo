@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
 
-from mcp_gentoo import __version__
+from mcp_gentoo import __version__, timestamps
 from mcp_gentoo.config import (
     DEFAULT_FETCH_CONFIG,
     FetchConfig,
@@ -649,7 +649,7 @@ def _fetch_sync(url: str) -> _Fetched:
             size_bytes=len(data),
         )
 
-    fetched_at = datetime.now(UTC).isoformat(timespec="seconds")
+    fetched_at = timestamps.format_local(datetime.now(UTC).timestamp())
     if classification.kind == "html":
         html_text, error = _decode_text(data, classification.charset)
         if html_text is None or error is not None:
@@ -781,7 +781,7 @@ async def handle_fetch_url(
     Converted text is cached in memory under a TTL and a byte cap: a
     repeat fetch within the TTL is served from cache with ``cached=true``
     and no network request. The cache lives in process memory only;
-    ``fetched_at`` (ISO-8601 UTC) always names when the content was
+    ``fetched_at`` (host-local ISO-8601 with offset) always names when the content was
     really fetched. A page whose converted text is suspiciously small
     relative to its HTML carries ``may_require_js=true`` — a hint that
     the page's substance lives in scripts the server never runs.

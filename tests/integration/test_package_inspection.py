@@ -503,12 +503,14 @@ def test_installation_facts_agree_with_the_installed_record(
     )
     assert entry["installed_from"] == (repository or None)
     assert entry["installed_use"] == use_record.split()
-    expected_at = (
-        datetime.fromtimestamp(int(build_time), tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        if build_time.strip()
-        else None
-    )
-    assert entry["installed_at"] == expected_at
+    if build_time.strip():
+        # installed_at renders host-local with offset; the test VM's TZ is
+        # pinned to UTC, so compare the instant it denotes (TZ-independent).
+        assert datetime.fromisoformat(entry["installed_at"]) == datetime.fromtimestamp(
+            int(build_time), tz=UTC
+        )
+    else:
+        assert entry["installed_at"] is None
     assert entry["repo_revision"] == (json.loads(revisions) if revisions.strip() else None)
     assert entry["inherited"] == inherited.split()
 

@@ -623,12 +623,13 @@ def test_redirect_final_url_is_reported() -> None:
     assert result["content"] == "arrived\n"
 
 
-def test_fetched_at_is_iso8601_utc() -> None:
+def test_fetched_at_is_iso8601_host_local() -> None:
     stub = page_server("ok\n")
     try:
         result = fetch(f"{stub.origin}/page")
     finally:
         stub.stop()
+    assert not result["fetched_at"].endswith("Z")
     stamp = datetime.fromisoformat(result["fetched_at"])
     assert stamp.tzinfo is not None
     assert result["size_bytes"] > 0

@@ -59,8 +59,8 @@ token and read the detail from the reason.
 
 `size_bytes` is the transfer size of the fetched document; `content_type`
 is what the server declared (ftp URLs carry none, so their class comes from
-the URL extension and magic bytes). `fetched_at` is the ISO-8601 UTC
-instant the content was really fetched — a cache hit restates the original
+the URL extension and magic bytes). `fetched_at` is the host-local ISO-8601
+instant (with its UTC offset) the content was really fetched — a cache hit restates the original
 fetch time with `cached: true`.
 
 ### HTML is converted, never served raw

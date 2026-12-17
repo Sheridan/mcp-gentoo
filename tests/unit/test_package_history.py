@@ -9,11 +9,14 @@ semantics belong to the integration suite).
 
 from __future__ import annotations
 
+import os
 import re
-from collections.abc import Callable
-from datetime import UTC, datetime
+import time
+from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -81,6 +84,28 @@ def fake_atom(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(portage_read, "is_valid_atom", valid)
     monkeypatch.setattr(portage_read, "build_atom_matcher", build)
+
+
+@pytest.fixture
+def frozen_tz(request: pytest.FixtureRequest) -> Iterator[str]:
+    """Pin the process timezone so host-local rendering is deterministic.
+
+    The default is Asia/Tokyo (+09:00 year-round, no DST); pass a zone with
+    ``@pytest.mark.parametrize(..., indirect=True)`` to pin another. Restored
+    on teardown — the session-journal pattern for TZ-sensitive tests.
+    """
+    zone = getattr(request, "param", "Asia/Tokyo")
+    original = os.environ.get("TZ")
+    os.environ["TZ"] = zone
+    time.tzset()
+    try:
+        yield zone
+    finally:
+        if original is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = original
+        time.tzset()
 
 
 # --- the parser: the install timeline --------------------------------------------------------------
@@ -182,9 +207,11 @@ def test_unknown_lines_are_skipped(log_dir: str) -> None:
     assert installs == [hist._Entry(1700000005, "app-admin/tool-1.0", False)]
 
 
-def test_time_rendering() -> None:
-    assert hist._iso(0) == "1970-01-01T00:00:00Z"
-    assert hist._iso(1000000000) == "2001-09-09T01:46:40Z"
+def test_time_rendering(frozen_tz: str) -> None:
+    # _iso delegates to the shared helper: host-local with offset, never Z.
+    # Frozen to Asia/Tokyo (+09:00, no DST) so the assertion is hermetic.
+    assert hist._iso(0) == "1970-01-01T09:00:00+09:00"
+    assert hist._iso(1_000_000_000) == "2001-09-09T10:46:40+09:00"
 
 
 # --- the parser: the uninstall timeline -------------------------------------------------------------
@@ -232,8 +259,8 @@ def test_install_history_full_timeline(log_dir: str, fake_atom: None) -> None:
     assert result["total"] == 2
     # Newest first: the completed merge (epoch 3) precedes the failed start (epoch 2).
     assert result["entries"] == [
-        {"time": "2023-11-14T22:13:23Z", "cpv": "app-admin/tool-1.0"},
-        {"time": "2023-11-14T22:13:22Z", "cpv": "dev-python/fail-1.0", "failed": True},
+        {"time": hist._iso(1700000003), "cpv": "app-admin/tool-1.0"},
+        {"time": hist._iso(1700000002), "cpv": "dev-python/fail-1.0", "failed": True},
     ]
     # No time parameters: the full history, unbounded on both sides.
     assert result["window"] == {"since": None, "until": None}
@@ -332,8 +359,8 @@ def test_uninstall_history_full_timeline(log_dir: str, fake_atom: None) -> None:
     assert result["source"] == path
     assert result["total"] == 2
     assert result["entries"] == [
-        {"time": "2023-11-14T22:20:03Z", "cpv": "dev-libs/lib-1.0", "failed": True},
-        {"time": "2023-11-14T22:20:01Z", "cpv": "app-admin/tool-0.9"},
+        {"time": hist._iso(1700000403), "cpv": "dev-libs/lib-1.0", "failed": True},
+        {"time": hist._iso(1700000401), "cpv": "app-admin/tool-0.9"},
     ]
     # No time parameters: the full history, unbounded on both sides.
     assert result["window"] == {"since": None, "until": None}
@@ -494,10 +521,13 @@ def test_last_with_until_binds_both_ends(
     assert [entry["cpv"] for entry in result["entries"]] == ["cat-c/p-3.0", "cat-b/p-2.0"]
 
 
-def test_date_only_bound_is_midnight_utc(log_dir: str, fake_atom: None) -> None:
-    # A date-only since means that day's midnight UTC: the entry one second
-    # before is out, the one exactly at midnight is in (inclusive).
-    midnight = int(datetime(2023, 11, 15, tzinfo=UTC).timestamp())
+def test_date_only_bound_is_host_local_midnight(
+    log_dir: str, fake_atom: None, frozen_tz: str
+) -> None:
+    # A date-only since means that day's midnight in the host's local time zone
+    # (frozen to Asia/Tokyo, +09:00): the entry one second before is out, the
+    # one exactly at midnight is in (inclusive).
+    midnight = int(datetime(2023, 11, 15, tzinfo=ZoneInfo("Asia/Tokyo")).timestamp())
     write_log(
         log_dir,
         f"{midnight - 1}:  ::: completed emerge (1 of 2) cat-before/p-1.0 to /\n"
@@ -505,35 +535,38 @@ def test_date_only_bound_is_midnight_utc(log_dir: str, fake_atom: None) -> None:
     )
     result = hist.handle_package_install_history(since="2023-11-15")
     assert result["status"] == "ok"
-    assert result["window"]["since"] == "2023-11-15T00:00:00Z"
+    assert result["window"]["since"] == "2023-11-15T00:00:00+09:00"
     assert result["total"] == 1
     assert result["entries"][0]["cpv"] == "cat-at/p-2.0"
 
 
-def test_naive_datetime_bound_is_read_as_utc(log_dir: str, fake_atom: None) -> None:
-    # A datetime without an offset is read as UTC (spec: "a timestamp without
-    # a UTC offset SHALL be interpreted as UTC"); the entry exactly at the
-    # naive bound is reported — the bounds are inclusive.
+def test_naive_datetime_bound_is_read_as_host_local(
+    log_dir: str, fake_atom: None, frozen_tz: str
+) -> None:
+    # A datetime without an offset is read as host-local time (frozen to
+    # Asia/Tokyo): the wall clock is preserved with +09:00 — read as UTC it
+    # would shift to a different instant. The entry at the bound is reported.
     write_log(
         log_dir,
         "1700000000:  ::: completed emerge (1 of 1) cat-a/p-1.0 to /\n",
     )
     result = hist.handle_package_install_history(since="2023-11-14T22:13:20")
     assert result["status"] == "ok"
-    assert result["window"]["since"] == "2023-11-14T22:13:20Z"
+    assert result["window"]["since"] == "2023-11-14T22:13:20+09:00"
     assert result["total"] == 1
 
 
-def test_explicit_utc_offset_is_honored(log_dir: str, fake_atom: None) -> None:
-    # An explicit offset is honored, not rejected: 01:13:20+03:00 on the 15th
-    # is 22:13:20Z on the 14th — the same instant, expressed with an offset.
+def test_explicit_offset_is_honored(log_dir: str, fake_atom: None, frozen_tz: str) -> None:
+    # An explicit offset is honored as the instant it states: 01:13:20+03:00
+    # on the 15th is 22:13:20Z on the 14th; rendered in the frozen host zone
+    # (Asia/Tokyo) that instant is 07:13:20+09:00.
     write_log(
         log_dir,
         "1700000000:  ::: completed emerge (1 of 1) cat-a/p-1.0 to /\n",
     )
     result = hist.handle_package_install_history(since="2023-11-15T01:13:20+03:00")
     assert result["status"] == "ok"
-    assert result["window"]["since"] == "2023-11-14T22:13:20Z"
+    assert result["window"]["since"] == "2023-11-15T07:13:20+09:00"
     assert result["total"] == 1
 
 
@@ -586,7 +619,7 @@ def test_failed_entry_started_before_the_window_is_not_reported(
     result = hist.handle_package_install_history(since=hist._iso(1700000001))
     assert result["status"] == "ok"
     assert result["total"] == 1
-    assert result["entries"] == [{"time": "2023-11-14T22:13:22Z", "cpv": "app-admin/tool-1.0"}]
+    assert result["entries"] == [{"time": hist._iso(1700000002), "cpv": "app-admin/tool-1.0"}]
 
 
 def test_uninstall_history_honors_the_window(log_dir: str, fake_atom: None) -> None:

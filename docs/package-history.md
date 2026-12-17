@@ -21,7 +21,7 @@ included.
 |---|---|
 | `package` | A package atom in the query-conventions grammar — only that package's events. Omitted: the full history for every package. Slot and USE suffixes are accepted and ignored when matching (log CPVs carry no slot). |
 | `offset`, `limit` | Pagination — the newest-first page offset and size (default 512, at least 1). |
-| `since`, `until` | Inclusive ISO-8601 window bounds — only events at or between them are reported. A timestamp without a UTC offset is read as UTC; a date-only value is that day's midnight UTC. Omitted: that side unbounded. |
+| `since`, `until` | Inclusive ISO-8601 window bounds — only events at or between them are reported. A timestamp without a UTC offset is read as host-local time; a date-only value is that day's midnight in the host's local time zone. Omitted: that side unbounded. |
 | `last` | A relative window ending now — a positive integer with a lowercase unit suffix (`s`, `m`, `h`, `d`, e.g. `7d`); its lower bound resolves to the moment of the call minus the duration. Combines with `until` but not with `since`. |
 
 The log path comes from the Portage `EMERGE_LOG_DIR` setting (default
@@ -35,9 +35,9 @@ What comes back:
 | `source` | The log path the call read. |
 | `package` | The atom, or `null` for the full history. |
 | `total` | All matching entries inside the window — successes and failures alike. |
-| `entries` | The page, newest first — each with `time` (ISO-8601 UTC) and `cpv`, and `failed` only on failed entries. |
+| `entries` | The page, newest first — each with `time` (host-local ISO-8601 with offset) and `cpv`, and `failed` only on failed entries. |
 | `offset`, `limit` | The page window. |
-| `window` | The time bounds actually applied — `since` and `until`, each an ISO-8601 UTC string or `null` for an unbounded side. A `last` query reports the resolved cut its entries were made at. |
+| `window` | The time bounds actually applied — `since` and `until`, each a host-local ISO-8601 string with offset or `null` for an unbounded side. A `last` query reports the resolved cut its entries were made at. |
 
 ### What `failed` means here
 
@@ -73,7 +73,7 @@ They follow the query conventions: `invalid_atom` with a reason;
 `invalid_time` — a `since`/`until`/`last` the tool cannot honor (an
 unparseable bound, a malformed duration, a window that ends before it
 starts, `since` combined with `last`, or a resolved bound outside the
-range expressible as ISO-8601 UTC — years 1 to 9999) — with a reason
+range expressible as an ISO-8601 timestamp — years 1 to 9999) — with a reason
 naming the accepted grammar; and `log_unavailable` — the log absent or
 unreadable — with a reason naming the path. An existing but empty log is
 `ok` with zero entries: no history and no log are different answers, and
@@ -87,7 +87,7 @@ the response never confuses them.
   merge in progress reads as `failed: true` until its completion line
   lands — call again after the run finishes.
 - **A date-only `until` excludes that day.** `until` is inclusive, but a
-  date-only value is that day's midnight UTC — the start of the day — so
+  date-only value is that day's midnight in the host's local time zone — the start of the day — so
   `until=2026-01-15` stops at the beginning of the 15th and the day itself
   is out. Pass the next day's bound (`until=2026-01-16`) for the whole day.
 - **Window membership follows the entry's own recorded time.** An entry is

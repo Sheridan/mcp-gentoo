@@ -307,7 +307,10 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
                 [sys.executable, "-m", "mcp_gentoo", "--config", str(config_path)],
                 stdout=stdout_fh,
                 stderr=stderr_fh,
-                env={**os.environ, "MCP_GENTOO_DATA_DIR": str(data_dir)},
+                # TZ is pinned to UTC so the server's host-local timestamp
+                # rendering is deterministic across the VM's locale
+                # (local-time-convention); unit tests cover non-UTC host-local.
+                env={**os.environ, "MCP_GENTOO_DATA_DIR": str(data_dir), "TZ": "UTC"},
             )
         finally:
             # The child holds its own descriptors; the test process does not

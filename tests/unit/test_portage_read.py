@@ -23,6 +23,7 @@ import threading
 import time
 import types
 from collections.abc import Callable, Container, Iterable, Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -657,7 +658,7 @@ def test_installed_version_reports_its_installation_record() -> None:
     old = _one_version({CPV_OLD}, {CPV_OLD: dict(VDB_RECORD)})
     assert old.installed_from == "gentoo"
     assert old.installed_use == ("doc", "livecd", "abi_x86_64", "elibc_glibc")
-    assert old.installed_at == "2024-06-13T17:31:45Z"
+    assert datetime.fromisoformat(old.installed_at) == datetime(2024, 6, 13, 17, 31, 45, tzinfo=UTC)
     assert old.repo_revision == {"gentoo": "8f2b6a8083e321b14df7374cc4a7e02d1ede1fd4"}
     assert old.inherited == ("toolchain-funcs", "flag-o-matic")
 
@@ -696,7 +697,7 @@ def test_a_record_without_revisions_keeps_the_other_facts() -> None:
     old = _one_version({CPV_OLD}, {CPV_OLD: partial})
     assert old.repo_revision is None
     assert old.installed_from == "gentoo"
-    assert old.installed_at == "2024-06-13T17:31:45Z"
+    assert datetime.fromisoformat(old.installed_at) == datetime(2024, 6, 13, 17, 31, 45, tzinfo=UTC)
 
 
 def test_the_vdb_is_asked_only_for_installed_versions() -> None:
@@ -718,7 +719,10 @@ def test_the_vdb_is_asked_only_for_installed_versions() -> None:
 
 
 def test_iso_utc_renders_the_epoch_and_propagates_corruption() -> None:
-    assert _iso_utc("1718299905") == "2024-06-13T17:31:45Z"
+    rendered = _iso_utc("1718299905")
+    assert rendered is not None
+    assert not rendered.endswith("Z")
+    assert datetime.fromisoformat(rendered) == datetime(2024, 6, 13, 17, 31, 45, tzinfo=UTC)
     assert _iso_utc("") is None
     assert _iso_utc("   ") is None
     with pytest.raises(ValueError):

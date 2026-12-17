@@ -43,13 +43,12 @@ import select
 import shutil
 import stat as stat_module
 import tempfile
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
 
-from mcp_gentoo import repos_conf, session_journal, sync_state
+from mcp_gentoo import repos_conf, session_journal, sync_state, timestamps
 from mcp_gentoo.config import DEFAULT_RANGE_SCAN_MAX_BYTES
 from mcp_gentoo.fs_inputs import (
     FsInputError,
@@ -228,7 +227,7 @@ async def handle_stat_path(path: str) -> dict[str, Any]:
         A JSON-compatible dict with ``status``, ``path``, ``type``, ``size``
         (bytes), ``mode`` (four-digit octal, e.g. ``"0644"``), ``owner``
         (name or ``null``), ``owner_id``, ``group`` (name or ``null``),
-        ``group_id``, ``modified`` (ISO 8601 UTC), and ``reason`` (``null``
+        ``group_id``, ``modified`` (host-local ISO-8601 with offset), and ``reason`` (``null``
         on success; carries the note when an id has no name).
     """
     shape: dict[str, Any] = {
@@ -273,7 +272,7 @@ async def handle_stat_path(path: str) -> dict[str, Any]:
         "owner_id": info.st_uid,
         "group": group_name,
         "group_id": info.st_gid,
-        "modified": datetime.fromtimestamp(info.st_mtime, UTC).isoformat(),
+        "modified": timestamps.format_local(info.st_mtime),
     }
 
 

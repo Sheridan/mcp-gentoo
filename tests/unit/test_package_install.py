@@ -430,7 +430,7 @@ def test_status_completed_carries_merged_and_news(install_env: None) -> None:
     # A run whose snapshot was never recorded degrades honestly.
     assert result["config_updates"]["status"] == "unavailable"
     assert "no config-updates snapshot" in result["config_updates"]["reason"]
-    assert result["started_at"].endswith("Z")
+    assert not result["started_at"].endswith("Z")
 
 
 def test_status_completed_carries_the_config_updates_snapshot(install_env: None) -> None:

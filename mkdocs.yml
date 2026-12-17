@@ -76,6 +76,7 @@ nav:
       - "0028 — the package-env write boundary": adr/0028-package-env-write-boundary.md
       - "0029 — shutdown drain: end idle streams, wait for active tools": adr/0029-shutdown-drain.md
       - "0030 — the depclean contract": adr/0030-the-depclean-contract.md
+      - "0031 — timestamps are host-local with offset": adr/0031-host-local-timestamps.md
 
 markdown_extensions:
   - toc:

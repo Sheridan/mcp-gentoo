@@ -2,11 +2,11 @@
 
 This is the state half of the installation run model (design decision 2 of
 ``add-package-installation``, ADR 0024). The Portage lock serializes merges,
-so the daemon keeps exactly one run slot — install, update, and pretend share
-it — and a run outlives the call that started it: the tracker here records
-what is running, which package it is on, and how it ended, so
-``install_status`` can be polled and the start tools can refuse with
-``install_in_progress`` while the slot is occupied.
+so the daemon keeps exactly one run slot — install, update, pretend,
+uninstall, and depclean runs share it — and a run outlives the call that
+started it: the tracker here records what is running, which package it is on,
+and how it ended, so ``install_status`` can be polled and the start tools can
+refuse with ``install_in_progress`` while the slot is occupied.
 
 Two layers cover two failure modes, mirroring :mod:`mcp_gentoo.sync_state`:
 
@@ -39,6 +39,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from mcp_gentoo.depclean_plan import DepcleanPlan
 from mcp_gentoo.sync_state import NewsSnapshot
 
 if TYPE_CHECKING:
@@ -56,28 +57,34 @@ INSTALL_IN_PROGRESS = "install_in_progress"
 """The status a start tool returns while a run occupies the slot."""
 
 INSTALL_IN_PROGRESS_REASON = (
-    "an install, update, pretend, or uninstall run is already in progress; "
-    "this daemon keeps a single run slot — poll the status tool of the "
-    "run's kind (install_status, or uninstall_status for an uninstall run) "
-    "for its progress, or wait for it to finish"
+    "an install, update, pretend, uninstall, or depclean run is already in "
+    "progress; this daemon keeps a single run slot — poll the status tool of "
+    "the run's kind (install_status, uninstall_status for an uninstall run, "
+    "or depclean_status for a depclean run) for its progress, or wait for it "
+    "to finish"
 )
 """The LLM-phrased reason carried with the :data:`INSTALL_IN_PROGRESS` refusal."""
 
 
 class RunKind(StrEnum):
-    """What the tracked run does: merge the targets, upgrade them, or unmerge.
+    """What the tracked run does: merge the targets, upgrade them, unmerge, or clean.
 
     The kind derives from the start call: ``update`` true is an ``UPDATE``
     run (the targets upgrade — a set or atoms), a plain merge is ``INSTALL``.
     Pretend is a mode (:attr:`InstallRun.pretend`), not a kind: a pretend
     install and a pretend update keep their kind so the status tells the
     whole story. Uninstall runs have no pretend mode — the removal check
-    call is their planning mode (ADR 0025).
+    call is their planning mode (ADR 0025). A ``DEPCLEAN`` run has both
+    phases (``add-package-depclean``): the pretend phase plans through
+    ``emerge --depclean --pretend`` — the classic removal block, never the
+    merge list (trap 69) — and the real phase executes ``emerge --unmerge``
+    over the checked set, reusing the unmerge markers.
     """
 
     INSTALL = "install"
     UPDATE = "update"
     UNINSTALL = "uninstall"
+    DEPCLEAN = "depclean"
 
 
 class RunState(StrEnum):
@@ -87,7 +94,8 @@ class RunState(StrEnum):
     yet — on a large set this alone can take minutes); ``building`` is a
     package's fetch/compile/merge pipeline; ``finishing`` is the post-merge
     tail (config protection, cleanup); ``unmerging`` is the unmerge phase of
-    an uninstall run — the only phase it has (ADR 0025).
+    an uninstall or depclean run — the only phase the executor has (ADR
+    0025, ``add-package-depclean``).
     """
 
     RESOLVING = "resolving"
@@ -202,6 +210,12 @@ class InstallRun:
         config_updates: The post-success config-updates snapshot once
             recorded, ``None`` until then (or for a run that never completed
             for real).
+        depclean_plan: The parsed (and enriched) shape of a depclean
+            pretend run's output — the removal candidates, portage's
+            summary block, the ``!!!`` notes, the raw lines, and the
+            runner-attached enriched targets with their file snapshots.
+            ``None`` for every other kind and for a depclean run that did
+            not complete (``add-package-depclean``, design decision 6).
         journal: The ``(session, record_id)`` of the deferred session-journal
             record of the start call, or ``None`` for a pretend run or a
             start whose record could not be written. The runner finalizes it
@@ -237,6 +251,7 @@ class InstallRun:
     work_dirs: MappingProxyType[str, str] = MappingProxyType({})
     news: NewsSnapshot | None = None
     config_updates: ConfigUpdateSnapshot | None = None
+    depclean_plan: DepcleanPlan | None = None
     journal: tuple[str, str] | None = None
     flags: MappingProxyType[str, bool] = MappingProxyType({})
 
@@ -503,6 +518,7 @@ def record_outcome(
     resolution: dict[str, Any] | None = None,
     notes: tuple[str, ...] | None = None,
     news_notices: tuple[str, ...] | None = None,
+    depclean_plan: DepcleanPlan | None = None,
 ) -> InstallRun | None:
     """Record the run's terminal outcome; the first terminal transition wins.
 
@@ -536,6 +552,7 @@ def record_outcome(
             ("resolution", resolution),
             ("notes", notes),
             ("news_notices", news_notices),
+            ("depclean_plan", depclean_plan),
         ):
             if value is not None:
                 changes[name] = value

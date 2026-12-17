@@ -34,6 +34,7 @@ nav:
   - Package documentation: package-documentation.md
   - Package installation: package-installation.md
   - Package removal: package-removal.md
+  - Dependency cleaning: package-depclean.md
   - Build diagnostics: package-build-diagnostics.md
   - Config file updates: config-file-updates.md
   - Session history: session-history.md
@@ -74,6 +75,7 @@ nav:
       - "0027 — the config-update write boundary": adr/0027-config-update-write-boundary.md
       - "0028 — the package-env write boundary": adr/0028-package-env-write-boundary.md
       - "0029 — shutdown drain: end idle streams, wait for active tools": adr/0029-shutdown-drain.md
+      - "0030 — the depclean contract": adr/0030-the-depclean-contract.md
 
 markdown_extensions:
   - toc:

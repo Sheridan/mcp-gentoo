@@ -1,0 +1,36 @@
+ * This action can remove important packages! In order to be safer, use
+ * `emerge -pv --depclean <atom>` to check for reverse dependencies before
+ * removing packages.
+
+
+!!! 'app-editors/nano' (virtual/editor) is part of your system profile.
+!!! Unmerging it may be damaging to your system.
+
+
+ app-editors/nano
+    selected: 9.3 
+   protected: none 
+     omitted: none 
+
+All selected packages: =app-editors/nano-9.3
+
+>>> 'Selected' packages are slated for removal.
+>>> 'Protected' and 'omitted' packages will not be removed.
+
+>>> Waiting 5 seconds before starting...
+>>> (Control-C to abort)...
+>>> Unmerging in: 5 4 3 2 1
+>>> Unmerging (1 of 1) app-editors/nano-9.3...
+ [33;01m*[0m The EDITOR variable is still set to /bin/nano.
+ [33;01m*[0m You can update it with "eselect editor".
+
+ * Messages for package app-editors/nano-9.3:
+
+ * The EDITOR variable is still set to /bin/nano.
+ * You can update it with "eselect editor".
+
+ * Regenerating GNU info directory index...
+ * Processed 115 info files.
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.

@@ -1,0 +1,2217 @@
+ * This action can remove important packages! In order to be safer, use
+ * `emerge -pv --depclean <atom>` to check for reverse dependencies before
+ * removing packages.
+
+ app-accessibility/at-spi2-core
+    selected: 2.60.7 
+   protected: none 
+     omitted: none 
+
+
+!!! 'app-admin/eselect' is part of your system profile.
+!!! Unmerging it may be damaging to your system.
+
+
+ app-admin/eselect
+    selected: 1.4.32-r1 
+   protected: none 
+     omitted: none 
+
+ app-admin/perl-cleaner
+    selected: 2.31-r3 
+   protected: none 
+     omitted: none 
+
+
+!!! 'app-arch/bzip2' is part of your system profile.
+!!! Unmerging it may be damaging to your system.
+
+
+ app-arch/bzip2
+    selected: 1.0.8-r5 
+   protected: none 
+     omitted: none 
+
+ app-arch/cpio
+    selected: 2.15 
+   protected: none 
+     omitted: none 
+
+
+!!! 'app-arch/gzip' is part of your system profile.
+!!! Unmerging it may be damaging to your system.
+
+
+ app-arch/gzip
+    selected: 1.15 
+   protected: none 
+     omitted: none 
+
+ app-arch/libarchive
+    selected: 3.8.11 
+   protected: none 
+     omitted: none 
+
+ app-arch/lz4
+    selected: 1.11.1 
+   protected: none 
+     omitted: none 
+
+ app-arch/ncompress
+    selected: 5.0-r2 
+   protected: none 
+     omitted: none 
+
+
+!!! 'app-arch/tar' is part of your system profile.
+!!! Unmerging it may be damaging to your system.
+
+
+ app-arch/tar
+    selected: 1.35-r1 
+   protected: none 
+     omitted: none 
+
+ app-arch/unzip
+    selected: 6.0_p31-r1 
+   protected: none 
+     omitted: none 
+
+
+!!! 'app-arch/xz-utils' is part of your system profile.
+!!! Unmerging it may be damaging to your system.
+
+
+ app-arch/xz-utils
+    selected: 5.8.4 
+   protected: none 
+     omitted: none 
+
+ app-arch/zstd
+    selected: 1.6.0 
+   protected: none 
+     omitted: none 
+
+ app-crypt/gcr
+    selected: 3.41.2-r2 
+   protected: none 
+     omitted: none 
+
+ app-crypt/gcr
+    selected: 4.4.1 
+   protected: none 
+     omitted: none 
+
+ app-crypt/gnupg
+    selected: 2.5.24-r2 
+   protected: none 
+     omitted: none 
+
+ app-crypt/gpgme
+    selected: 2.3.1 
+   protected: none 
+     omitted: none 
+
+ app-crypt/libb2
+    selected: 0.98.1-r3 
+   protected: none 
+     omitted: none 
+
+ app-crypt/libsecret
+    selected: 0.21.8.2-r1 
+   protected: none 
+     omitted: none 
+
+ app-crypt/p11-kit
+    selected: 0.26.6 
+   protected: none 
+     omitted: none 
+
+ app-crypt/pinentry
+    selected: 1.3.3 
+   protected: none 
+     omitted: none 
+
+ app-crypt/rhash
+    selected: 1.4.6-r1 
+   protected: none 
+     omitted: none 
+
+ app-doc/info-manual
+    selected: 31.1 
+   protected: none 
+     omitted: none 
+
+ app-eselect/eselect-fontconfig
+    selected: 20220403 
+   protected: none 
+     omitted: none 
+
+ app-eselect/eselect-gradle
+    selected: 0.2-r1 
+   protected: none 
+     omitted: none 
+
+All selected packages: =app-arch/xz-utils-5.8.4 =app-crypt/gcr-4.4.1 =app-arch/gzip-1.15 =app-crypt/libb2-0.98.1-r3 =app-eselect/eselect-fontconfig-20220403 =app-arch/zstd-1.6.0 =app-doc/info-manual-31.1 =app-arch/cpio-2.15 =app-crypt/gcr-3.41.2-r2 =app-crypt/pinentry-1.3.3 =app-crypt/gpgme-2.3.1 =app-accessibility/at-spi2-core-2.60.7 =app-arch/tar-1.35-r1 =app-crypt/p11-kit-0.26.6 =app-crypt/rhash-1.4.6-r1 =app-arch/bzip2-1.0.8-r5 =app-admin/eselect-1.4.32-r1 =app-crypt/gnupg-2.5.24-r2 =app-crypt/libsecret-0.21.8.2-r1 =app-eselect/eselect-gradle-0.2-r1 =app-arch/ncompress-5.0-r2 =app-admin/perl-cleaner-2.31-r3 =app-arch/lz4-1.11.1 =app-arch/libarchive-3.8.11 =app-arch/unzip-6.0_p31-r1
+
+>>> 'Selected' packages are slated for removal.
+>>> 'Protected' and 'omitted' packages will not be removed.
+
+>>> Waiting 5 seconds before starting...
+>>> (Control-C to abort)...
+>>> Unmerging in: 5 4 3 2 1
+>>> Unmerging (1 of 25) app-accessibility/at-spi2-core-2.60.7...
+>>> needed   sym /usr/lib64/libatk-1.0.so.0
+>>> needed   obj /usr/lib64/libatk-1.0.so.0.26016.1
+>>> needed   sym /usr/lib64/libatk-bridge-2.0.so.0
+>>> needed   obj /usr/lib64/libatk-bridge-2.0.so.0.0.0
+>>> needed   sym /usr/lib64/libatspi.so.0
+>>> needed   obj /usr/lib64/libatspi.so.0.0.1
+>>> Unmerging (2 of 25) app-admin/eselect-1.4.32-r1...
+>>> Unmerging (3 of 25) app-admin/perl-cleaner-2.31-r3...
+>>> Unmerging (4 of 25) app-arch/bzip2-1.0.8-r5...
+>>> needed   sym /usr/lib64/libbz2.so.1
+>>> needed   obj /usr/lib64/libbz2.so.1.0.8
+>>> Unmerging (5 of 25) app-arch/cpio-2.15...
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-arch/cpio-2.15::gentoo failed (postrm phase):
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m          ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/cpio-2.15/cpio-2.15.ebuild'
+ [31;01m*[0m   cpio-2.15.ebuild, line   6:  Called inherit 'flag-o-matic' 'multiprocessing'
+ [31;01m*[0m          ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/cpio-2.15::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/cpio-2.15::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/work/cpio-2.15'
+ [33m*[0m QA Notice: Eclass 'flag-o-matic' inherited illegally in app-arch/cpio-2.15 
+ [31;01m*[0m ERROR: app-arch/cpio-2.15::gentoo failed:
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/cpio-2.15/cpio-2.15.ebuild'
+ [31;01m*[0m    cpio-2.15.ebuild, line   6:  Called inherit 'flag-o-matic' 'multiprocessing'
+ [31;01m*[0m           ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/cpio-2.15::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/cpio-2.15::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/work/cpio-2.15'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-arch/cpio-2.15' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'cpio-2.15.ebuild' located in the '/var/db/pkg/app-arch/cpio-2.15'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (6 of 25) app-arch/gzip-1.15...
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-arch/gzip-1.15::gentoo failed (postrm phase):
+ [31;01m*[0m   eapi9-ver.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m          ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/gzip-1.15/gzip-1.15.ebuild'
+ [31;01m*[0m   gzip-1.15.ebuild, line   7:  Called inherit 'eapi9-ver' 'flag-o-matic' 'verify-sig'
+ [31;01m*[0m          ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/gzip-1.15::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/gzip-1.15::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/work/gzip-1.15'
+ [33m*[0m QA Notice: Eclass 'eapi9-ver' inherited illegally in app-arch/gzip-1.15 
+ [31;01m*[0m ERROR: app-arch/gzip-1.15::gentoo failed:
+ [31;01m*[0m   eapi9-ver.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/gzip-1.15/gzip-1.15.ebuild'
+ [31;01m*[0m    gzip-1.15.ebuild, line   7:  Called inherit 'eapi9-ver' 'flag-o-matic' 'verify-sig'
+ [31;01m*[0m           ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/gzip-1.15::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/gzip-1.15::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/work/gzip-1.15'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-arch/gzip-1.15' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gzip-1.15.ebuild' located in the '/var/db/pkg/app-arch/gzip-1.15'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (7 of 25) app-arch/libarchive-3.8.11...
+>>> needed   sym /usr/lib64/libarchive.so.13
+>>> needed   obj /usr/lib64/libarchive.so.13.8.11
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-arch/libarchive-3.8.11::gentoo failed (postrm phase):
+ [31;01m*[0m   libtool.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m                  ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/libarchive-3.8.11/libarchive-3.8.11.ebuild'
+ [31;01m*[0m   libarchive-3.8.11.ebuild, line   5:  Called inherit 'libtool' 'multilib-minimal' 'toolchain-funcs' 'verify-sig'
+ [31;01m*[0m                  ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/libarchive-3.8.11::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/libarchive-3.8.11::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/work/libarchive-3.8.11'
+ [33m*[0m QA Notice: Eclass 'libtool' inherited illegally in app-arch/libarchive-3.8.11 
+ [31;01m*[0m ERROR: app-arch/libarchive-3.8.11::gentoo failed:
+ [31;01m*[0m   libtool.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m          misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m                  ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/libarchive-3.8.11/libarchive-3.8.11.ebuild'
+ [31;01m*[0m   libarchive-3.8.11.ebuild, line   5:  Called inherit 'libtool' 'multilib-minimal' 'toolchain-funcs' 'verify-sig'
+ [31;01m*[0m                  ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/libarchive-3.8.11::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/libarchive-3.8.11::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/work/libarchive-3.8.11'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-arch/libarchive-3.8.11' package has
+ * failed with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'libarchive-3.8.11.ebuild' located in the '/var/db/pkg/app-
+ * arch/libarchive-3.8.11' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (8 of 25) app-arch/lz4-1.11.1...
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-arch/lz4-1.11.1::gentoo failed (postrm phase):
+ [31;01m*[0m   dot-a.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/lz4-1.11.1/lz4-1.11.1.ebuild'
+ [31;01m*[0m   lz4-1.11.1.ebuild, line   6:  Called inherit 'dot-a' 'meson-multilib'
+ [31;01m*[0m           ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/lz4-1.11.1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/lz4-1.11.1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/work/lz4-1.11.1'
+ [33m*[0m QA Notice: Eclass 'dot-a' inherited illegally in app-arch/lz4-1.11.1 
+ [31;01m*[0m ERROR: app-arch/lz4-1.11.1::gentoo failed:
+ [31;01m*[0m   dot-a.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/lz4-1.11.1/lz4-1.11.1.ebuild'
+ [31;01m*[0m   lz4-1.11.1.ebuild, line   6:  Called inherit 'dot-a' 'meson-multilib'
+ [31;01m*[0m           ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/lz4-1.11.1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/lz4-1.11.1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/work/lz4-1.11.1'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-arch/lz4-1.11.1' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'lz4-1.11.1.ebuild' located in the '/var/db/pkg/app-arch/lz4-1.11.1'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (9 of 25) app-arch/ncompress-5.0-r2...
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-arch/ncompress-5.0-r2::gentoo failed (postrm phase):
+ [31;01m*[0m   toolchain-funcs.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m                 ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/ncompress-5.0-r2/ncompress-5.0-r2.ebuild'
+ [31;01m*[0m   ncompress-5.0-r2.ebuild, line   6:  Called inherit 'toolchain-funcs'
+ [31;01m*[0m                 ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/ncompress-5.0-r2::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/ncompress-5.0-r2::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/work/ncompress-5.0'
+ [33m*[0m QA Notice: Eclass 'toolchain-funcs' inherited illegally in app-arch/ncompress-5.0-r2 
+ [31;01m*[0m ERROR: app-arch/ncompress-5.0-r2::gentoo failed:
+ [31;01m*[0m   toolchain-funcs.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m         misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m                 ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/ncompress-5.0-r2/ncompress-5.0-r2.ebuild'
+ [31;01m*[0m   ncompress-5.0-r2.ebuild, line   6:  Called inherit 'toolchain-funcs'
+ [31;01m*[0m                 ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/ncompress-5.0-r2::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/ncompress-5.0-r2::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/work/ncompress-5.0'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-arch/ncompress-5.0-r2' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'ncompress-5.0-r2.ebuild' located in the '/var/db/pkg/app-
+ * arch/ncompress-5.0-r2' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (10 of 25) app-arch/tar-1.35-r1...
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-arch/tar-1.35-r1::gentoo failed (postrm phase):
+ [31;01m*[0m   branding.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m            ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/tar-1.35-r1/tar-1.35-r1.ebuild'
+ [31;01m*[0m   tar-1.35-r1.ebuild, line   7:  Called inherit 'branding' 'check-reqs' 'multiprocessing' 'verify-sig'
+ [31;01m*[0m            ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/tar-1.35-r1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/tar-1.35-r1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/work/tar-1.35'
+ [33m*[0m QA Notice: Eclass 'branding' inherited illegally in app-arch/tar-1.35-r1 
+ [31;01m*[0m ERROR: app-arch/tar-1.35-r1::gentoo failed:
+ [31;01m*[0m   branding.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m    misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m            ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/tar-1.35-r1/tar-1.35-r1.ebuild'
+ [31;01m*[0m   tar-1.35-r1.ebuild, line   7:  Called inherit 'branding' 'check-reqs' 'multiprocessing' 'verify-sig'
+ [31;01m*[0m            ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/tar-1.35-r1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/tar-1.35-r1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/work/tar-1.35'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-arch/tar-1.35-r1' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'tar-1.35-r1.ebuild' located in the '/var/db/pkg/app-arch/tar-1.35-r1'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (11 of 25) app-arch/unzip-6.0_p31-r1...
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-arch/unzip-6.0_p31-r1::gentoo failed (postrm phase):
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m                 ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/unzip-6.0_p31-r1/unzip-6.0_p31-r1.ebuild'
+ [31;01m*[0m   unzip-6.0_p31-r1.ebuild, line   6:  Called inherit 'flag-o-matic' 'multilib' 'toolchain-funcs'
+ [31;01m*[0m                 ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/unzip-6.0_p31-r1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/unzip-6.0_p31-r1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/work/unzip-6.0_p31'
+ [33m*[0m QA Notice: Eclass 'flag-o-matic' inherited illegally in app-arch/unzip-6.0_p31-r1 
+ [31;01m*[0m ERROR: app-arch/unzip-6.0_p31-r1::gentoo failed:
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m         misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m                 ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/unzip-6.0_p31-r1/unzip-6.0_p31-r1.ebuild'
+ [31;01m*[0m   unzip-6.0_p31-r1.ebuild, line   6:  Called inherit 'flag-o-matic' 'multilib' 'toolchain-funcs'
+ [31;01m*[0m                 ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/unzip-6.0_p31-r1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/unzip-6.0_p31-r1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/work/unzip-6.0_p31'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-arch/unzip-6.0_p31-r1' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'unzip-6.0_p31-r1.ebuild' located in the '/var/db/pkg/app-
+ * arch/unzip-6.0_p31-r1' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (12 of 25) app-arch/xz-utils-5.8.4...
+>>> needed   sym /usr/lib64/liblzma.so.5
+>>> needed   obj /usr/lib64/liblzma.so.5.8.4
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-arch/xz-utils-5.8.4::gentoo failed (postrm phase):
+ [31;01m*[0m   dot-a.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m               ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/xz-utils-5.8.4/xz-utils-5.8.4.ebuild'
+ [31;01m*[0m   xz-utils-5.8.4.ebuild, line   9:  Called inherit 'dot-a' 'flag-o-matic' 'libtool' 'multilib' 'multilib-minimal' 'preserve-libs' 'toolchain-funcs'
+ [31;01m*[0m               ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/xz-utils-5.8.4::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/xz-utils-5.8.4::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/work/xz-utils-5.8.4'
+ [33m*[0m QA Notice: Eclass 'dot-a' inherited illegally in app-arch/xz-utils-5.8.4 
+ [31;01m*[0m ERROR: app-arch/xz-utils-5.8.4::gentoo failed:
+ [31;01m*[0m   dot-a.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m       misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m               ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/xz-utils-5.8.4/xz-utils-5.8.4.ebuild'
+ [31;01m*[0m   xz-utils-5.8.4.ebuild, line   9:  Called inherit 'dot-a' 'flag-o-matic' 'libtool' 'multilib' 'multilib-minimal' 'preserve-libs' 'toolchain-funcs'
+ [31;01m*[0m               ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/xz-utils-5.8.4::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/xz-utils-5.8.4::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/work/xz-utils-5.8.4'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-arch/xz-utils-5.8.4' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named 'xz-
+ * utils-5.8.4.ebuild' located in the '/var/db/pkg/app-arch/xz-utils-5.8.4'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (13 of 25) app-arch/zstd-1.6.0...
+>>> needed   sym /usr/lib64/libzstd.so.1
+>>> needed   obj /usr/lib64/libzstd.so.1.6.0
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-arch/zstd-1.6.0::gentoo failed (postrm phase):
+ [31;01m*[0m   dot-a.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/zstd-1.6.0/zstd-1.6.0.ebuild'
+ [31;01m*[0m   zstd-1.6.0.ebuild, line   7:  Called inherit 'dot-a' 'meson-multilib' 'verify-sig'
+ [31;01m*[0m           ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/zstd-1.6.0::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/zstd-1.6.0::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/work/zstd-1.6.0'
+ [33m*[0m QA Notice: Eclass 'dot-a' inherited illegally in app-arch/zstd-1.6.0 
+ [31;01m*[0m ERROR: app-arch/zstd-1.6.0::gentoo failed:
+ [31;01m*[0m   dot-a.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/zstd-1.6.0/zstd-1.6.0.ebuild'
+ [31;01m*[0m   zstd-1.6.0.ebuild, line   7:  Called inherit 'dot-a' 'meson-multilib' 'verify-sig'
+ [31;01m*[0m           ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-arch/zstd-1.6.0::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-arch/zstd-1.6.0::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/work/zstd-1.6.0'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-arch/zstd-1.6.0' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'zstd-1.6.0.ebuild' located in the '/var/db/pkg/app-arch/zstd-1.6.0'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (14 of 25) app-crypt/gcr-3.41.2-r2...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+>>> needed   sym /usr/lib64/libgck-1.so.0
+>>> needed   obj /usr/lib64/libgck-1.so.0.0.0
+>>> needed   sym /usr/lib64/libgcr-base-3.so.1
+>>> needed   obj /usr/lib64/libgcr-base-3.so.1.0.0
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-crypt/gcr-3.41.2-r2::gentoo failed (postrm phase):
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m              ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gcr-3.41.2-r2/gcr-3.41.2-r2.ebuild'
+ [31;01m*[0m   gcr-3.41.2-r2.ebuild, line   7:  Called inherit 'flag-o-matic' 'gnome.org' 'gnome2-utils' 'meson' 'python-any-r1' 'vala' 'xdg'
+ [31;01m*[0m              ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/gcr-3.41.2-r2::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/gcr-3.41.2-r2::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/work/gcr-3.41.2'
+ [33m*[0m QA Notice: Eclass 'flag-o-matic' inherited illegally in app-crypt/gcr-3.41.2-r2 
+ [31;01m*[0m ERROR: app-crypt/gcr-3.41.2-r2::gentoo failed:
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m      misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m              ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gcr-3.41.2-r2/gcr-3.41.2-r2.ebuild'
+ [31;01m*[0m   gcr-3.41.2-r2.ebuild, line   7:  Called inherit 'flag-o-matic' 'gnome.org' 'gnome2-utils' 'meson' 'python-any-r1' 'vala' 'xdg'
+ [31;01m*[0m              ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/gcr-3.41.2-r2::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/gcr-3.41.2-r2::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/work/gcr-3.41.2'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-crypt/gcr-3.41.2-r2' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gcr-3.41.2-r2.ebuild' located in the '/var/db/pkg/app-
+ * crypt/gcr-3.41.2-r2' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (15 of 25) app-crypt/gcr-4.4.1...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+>>> needed   sym /usr/lib64/libgck-2.so.2
+>>> needed   obj /usr/lib64/libgck-2.so.2.4.1
+>>> needed   sym /usr/lib64/libgcr-4.so.4
+>>> needed   obj /usr/lib64/libgcr-4.so.4.4.1
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-crypt/gcr-4.4.1::gentoo failed (postrm phase):
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m          ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gcr-4.4.1/gcr-4.4.1.ebuild'
+ [31;01m*[0m   gcr-4.4.1.ebuild, line   6:  Called inherit 'flag-o-matic' 'gnome.org' 'gnome2-utils' 'meson' 'vala' 'xdg'
+ [31;01m*[0m          ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/gcr-4.4.1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/gcr-4.4.1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/work/gcr-4.4.1'
+ [33m*[0m QA Notice: Eclass 'flag-o-matic' inherited illegally in app-crypt/gcr-4.4.1 
+ [31;01m*[0m ERROR: app-crypt/gcr-4.4.1::gentoo failed:
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m           ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gcr-4.4.1/gcr-4.4.1.ebuild'
+ [31;01m*[0m    gcr-4.4.1.ebuild, line   6:  Called inherit 'flag-o-matic' 'gnome.org' 'gnome2-utils' 'meson' 'vala' 'xdg'
+ [31;01m*[0m           ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/gcr-4.4.1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/gcr-4.4.1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/work/gcr-4.4.1'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-crypt/gcr-4.4.1' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gcr-4.4.1.ebuild' located in the '/var/db/pkg/app-crypt/gcr-4.4.1'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (16 of 25) app-crypt/gnupg-2.5.24-r2...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-crypt/gnupg-2.5.24-r2::gentoo failed (postrm phase):
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m                ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gnupg-2.5.24-r2/gnupg-2.5.24-r2.ebuild'
+ [31;01m*[0m   gnupg-2.5.24-r2.ebuild, line  14:  Called inherit 'flag-o-matic' 'out-of-source' 'multiprocessing' 'systemd' 'toolchain-funcs' 'verify-sig'
+ [31;01m*[0m                ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/gnupg-2.5.24-r2::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/gnupg-2.5.24-r2::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/work/gnupg-2.5.24'
+ [33m*[0m QA Notice: Eclass 'flag-o-matic' inherited illegally in app-crypt/gnupg-2.5.24-r2 
+ [31;01m*[0m ERROR: app-crypt/gnupg-2.5.24-r2::gentoo failed:
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m        misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m                ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gnupg-2.5.24-r2/gnupg-2.5.24-r2.ebuild'
+ [31;01m*[0m   gnupg-2.5.24-r2.ebuild, line  14:  Called inherit 'flag-o-matic' 'out-of-source' 'multiprocessing' 'systemd' 'toolchain-funcs' 'verify-sig'
+ [31;01m*[0m                ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/gnupg-2.5.24-r2::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/gnupg-2.5.24-r2::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/work/gnupg-2.5.24'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-crypt/gnupg-2.5.24-r2' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gnupg-2.5.24-r2.ebuild' located in the '/var/db/pkg/app-
+ * crypt/gnupg-2.5.24-r2' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (17 of 25) app-crypt/gpgme-2.3.1...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+>>> needed   sym /usr/lib64/libgpgme.so.45
+>>> needed   obj /usr/lib64/libgpgme.so.45.3.1
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-crypt/gpgme-2.3.1::gentoo failed (postrm phase):
+ [31;01m*[0m   libtool.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m            ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gpgme-2.3.1/gpgme-2.3.1.ebuild'
+ [31;01m*[0m   gpgme-2.3.1.ebuild, line  17:  Called inherit 'libtool' 'flag-o-matic' 'out-of-source' 'verify-sig'
+ [31;01m*[0m            ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/gpgme-2.3.1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/gpgme-2.3.1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/work/gpgme-2.3.1'
+ [33m*[0m QA Notice: Eclass 'libtool' inherited illegally in app-crypt/gpgme-2.3.1 
+ [31;01m*[0m ERROR: app-crypt/gpgme-2.3.1::gentoo failed:
+ [31;01m*[0m   libtool.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m    misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m            ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gpgme-2.3.1/gpgme-2.3.1.ebuild'
+ [31;01m*[0m   gpgme-2.3.1.ebuild, line  17:  Called inherit 'libtool' 'flag-o-matic' 'out-of-source' 'verify-sig'
+ [31;01m*[0m            ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/gpgme-2.3.1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/gpgme-2.3.1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/work/gpgme-2.3.1'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-crypt/gpgme-2.3.1' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gpgme-2.3.1.ebuild' located in the '/var/db/pkg/app-crypt/gpgme-2.3.1'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (18 of 25) app-crypt/libb2-0.98.1-r3...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+>>> needed   sym /usr/lib64/libb2.so.1
+>>> needed   obj /usr/lib64/libb2.so.1.0.4
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-crypt/libb2-0.98.1-r3::gentoo failed (postrm phase):
+ [31;01m*[0m   autotools.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m                ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/libb2-0.98.1-r3/libb2-0.98.1-r3.ebuild'
+ [31;01m*[0m   libb2-0.98.1-r3.ebuild, line   6:  Called inherit 'autotools' 'multilib-minimal' 'toolchain-funcs' 'flag-o-matic'
+ [31;01m*[0m                ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/libb2-0.98.1-r3::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/libb2-0.98.1-r3::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/work/libb2-0.98.1'
+ [33m*[0m QA Notice: Eclass 'autotools' inherited illegally in app-crypt/libb2-0.98.1-r3 
+ [31;01m*[0m ERROR: app-crypt/libb2-0.98.1-r3::gentoo failed:
+ [31;01m*[0m   autotools.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m        misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m                ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/libb2-0.98.1-r3/libb2-0.98.1-r3.ebuild'
+ [31;01m*[0m   libb2-0.98.1-r3.ebuild, line   6:  Called inherit 'autotools' 'multilib-minimal' 'toolchain-funcs' 'flag-o-matic'
+ [31;01m*[0m                ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/libb2-0.98.1-r3::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/libb2-0.98.1-r3::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/work/libb2-0.98.1'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-crypt/libb2-0.98.1-r3' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'libb2-0.98.1-r3.ebuild' located in the '/var/db/pkg/app-
+ * crypt/libb2-0.98.1-r3' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (19 of 25) app-crypt/libsecret-0.21.8.2-r1...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-crypt/libsecret-0.21.8.2-r1::gentoo failed (postrm phase):
+ [31;01m*[0m   gnome2.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m                      ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/libsecret-0.21.8.2-r1/libsecret-0.21.8.2-r1.ebuild'
+ [31;01m*[0m   libsecret-0.21.8.2-r1.ebuild, line   8:  Called inherit 'gnome2' 'meson-multilib' 'python-any-r1' 'shell-completion' 'vala' 'virtualx'
+ [31;01m*[0m                      ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/libsecret-0.21.8.2-r1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/libsecret-0.21.8.2-r1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/work/libsecret-0.21.8.2'
+ [33m*[0m QA Notice: Eclass 'gnome2' inherited illegally in app-crypt/libsecret-0.21.8.2-r1 
+ [31;01m*[0m ERROR: app-crypt/libsecret-0.21.8.2-r1::gentoo failed:
+ [31;01m*[0m   gnome2.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m              misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m                      ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/libsecret-0.21.8.2-r1/libsecret-0.21.8.2-r1.ebuild'
+ [31;01m*[0m   libsecret-0.21.8.2-r1.ebuild, line   8:  Called inherit 'gnome2' 'meson-multilib' 'python-any-r1' 'shell-completion' 'vala' 'virtualx'
+ [31;01m*[0m                      ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/libsecret-0.21.8.2-r1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/libsecret-0.21.8.2-r1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/work/libsecret-0.21.8.2'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-crypt/libsecret-0.21.8.2-r1' package has
+ * failed with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'libsecret-0.21.8.2-r1.ebuild' located in the '/var/db/pkg/app-
+ * crypt/libsecret-0.21.8.2-r1' directory. If necessary, manually remove
+ * the environment.bz2 file and/or the ebuild file located in that
+ * directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (20 of 25) app-crypt/p11-kit-0.26.6...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+>>> needed   sym /usr/lib64/libp11-kit.so.0
+>>> needed   obj /usr/lib64/libp11-kit.so.0.4.12
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-crypt/p11-kit-0.26.6::gentoo failed (postrm phase):
+ [31;01m*[0m   shell-completion.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/p11-kit-0.26.6/p11-kit-0.26.6.ebuild'
+ [31;01m*[0m   p11-kit-0.26.6.ebuild, line   8:  Called inherit 'shell-completion' 'systemd' 'meson-multilib' 'python-any-r1' 'verify-sig'
+ [31;01m*[0m               ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/p11-kit-0.26.6::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/p11-kit-0.26.6::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/work/p11-kit-0.26.6'
+ [33m*[0m QA Notice: Eclass 'shell-completion' inherited illegally in app-crypt/p11-kit-0.26.6 
+ [31;01m*[0m ERROR: app-crypt/p11-kit-0.26.6::gentoo failed:
+ [31;01m*[0m   shell-completion.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m       misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/p11-kit-0.26.6/p11-kit-0.26.6.ebuild'
+ [31;01m*[0m   p11-kit-0.26.6.ebuild, line   8:  Called inherit 'shell-completion' 'systemd' 'meson-multilib' 'python-any-r1' 'verify-sig'
+ [31;01m*[0m               ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/p11-kit-0.26.6::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/p11-kit-0.26.6::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/work/p11-kit-0.26.6'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-crypt/p11-kit-0.26.6' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'p11-kit-0.26.6.ebuild' located in the '/var/db/pkg/app-
+ * crypt/p11-kit-0.26.6' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (21 of 25) app-crypt/pinentry-1.3.3...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+<<< !needed  sym /usr/lib64/libgck-2.so.2
+<<< !needed  obj /usr/lib64/libgck-2.so.2.4.1
+<<< !needed  sym /usr/lib64/libgcr-4.so.4
+<<< !needed  obj /usr/lib64/libgcr-4.so.4.4.1
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-crypt/pinentry-1.3.3::gentoo failed (postrm phase):
+ [31;01m*[0m   autotools.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/pinentry-1.3.3/pinentry-1.3.3.ebuild'
+ [31;01m*[0m   pinentry-1.3.3.ebuild, line   7:  Called inherit 'autotools' 'qt-utils' 'verify-sig'
+ [31;01m*[0m               ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/pinentry-1.3.3::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/pinentry-1.3.3::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/work/pinentry-1.3.3'
+ [33m*[0m QA Notice: Eclass 'autotools' inherited illegally in app-crypt/pinentry-1.3.3 
+ [31;01m*[0m ERROR: app-crypt/pinentry-1.3.3::gentoo failed:
+ [31;01m*[0m   autotools.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m       misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/pinentry-1.3.3/pinentry-1.3.3.ebuild'
+ [31;01m*[0m   pinentry-1.3.3.ebuild, line   7:  Called inherit 'autotools' 'qt-utils' 'verify-sig'
+ [31;01m*[0m               ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/pinentry-1.3.3::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/pinentry-1.3.3::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/work/pinentry-1.3.3'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-crypt/pinentry-1.3.3' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'pinentry-1.3.3.ebuild' located in the '/var/db/pkg/app-
+ * crypt/pinentry-1.3.3' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (22 of 25) app-crypt/rhash-1.4.6-r1...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+>>> needed   sym /usr/lib64/librhash.so.1
+>>> needed   obj /usr/lib64/librhash.so.1.4.6
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+ [31;01m*[0m ERROR: app-crypt/rhash-1.4.6-r1::gentoo failed (postrm phase):
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/rhash-1.4.6-r1/rhash-1.4.6-r1.ebuild'
+ [31;01m*[0m   rhash-1.4.6-r1.ebuild, line   6:  Called inherit 'flag-o-matic' 'toolchain-funcs' 'multilib-minimal'
+ [31;01m*[0m               ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/rhash-1.4.6-r1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/rhash-1.4.6-r1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/work/rhash-1.4.6'
+ [33m*[0m QA Notice: Eclass 'flag-o-matic' inherited illegally in app-crypt/rhash-1.4.6-r1 
+ [31;01m*[0m ERROR: app-crypt/rhash-1.4.6-r1::gentoo failed:
+ [31;01m*[0m   flag-o-matic.eclass could not be found by inherit()
+ [31;01m*[0m 
+ [31;01m*[0m Call stack:
+ [31;01m*[0m       misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ [31;01m*[0m               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/rhash-1.4.6-r1/rhash-1.4.6-r1.ebuild'
+ [31;01m*[0m   rhash-1.4.6-r1.ebuild, line   6:  Called inherit 'flag-o-matic' 'toolchain-funcs' 'multilib-minimal'
+ [31;01m*[0m               ebuild.sh, line 282:  Called die
+ [31;01m*[0m The specific snippet of code:
+ [31;01m*[0m   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ [31;01m*[0m 
+ [31;01m*[0m If you need support, post the output of `emerge --info '=app-crypt/rhash-1.4.6-r1::gentoo'`,
+ [31;01m*[0m the complete build log and the output of `emerge -pqv '=app-crypt/rhash-1.4.6-r1::gentoo'`.
+ [31;01m*[0m The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/temp/build.log'.
+ [31;01m*[0m The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/temp/die.env'.
+ [31;01m*[0m Working directory: '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/empty'
+ [31;01m*[0m S: '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/work/rhash-1.4.6'
+!!! FAILED postrm: 1
+ * The 'postrm' phase of the 'app-crypt/rhash-1.4.6-r1' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'rhash-1.4.6-r1.ebuild' located in the '/var/db/pkg/app-
+ * crypt/rhash-1.4.6-r1' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+>>> Unmerging (23 of 25) app-doc/info-manual-31.1...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+>>> Unmerging (24 of 25) app-eselect/eselect-fontconfig-20220403...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+>>> Unmerging (25 of 25) app-eselect/eselect-gradle-0.2-r1...
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+bash: line 1: bzip2: command not found
+!!! FAILED prerm: 127
+Warning: File compression unsupported zstd. Missing package: app-arch/zstd
+
+ * Messages for package app-arch/cpio-2.15:
+
+ * The 'postrm' phase of the 'app-arch/cpio-2.15' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'cpio-2.15.ebuild' located in the '/var/db/pkg/app-arch/cpio-2.15'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-arch/cpio-2.15::gentoo failed (postrm phase):
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *          ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/cpio-2.15/cpio-2.15.ebuild'
+ *   cpio-2.15.ebuild, line   6:  Called inherit 'flag-o-matic' 'multiprocessing'
+ *          ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/cpio-2.15::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/cpio-2.15::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/work/cpio-2.15'
+ * ERROR: app-arch/cpio-2.15::gentoo failed:
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/cpio-2.15/cpio-2.15.ebuild'
+ *    cpio-2.15.ebuild, line   6:  Called inherit 'flag-o-matic' 'multiprocessing'
+ *           ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/cpio-2.15::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/cpio-2.15::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/cpio-2.15/work/cpio-2.15'
+
+ * Messages for package app-arch/gzip-1.15:
+
+ * The 'postrm' phase of the 'app-arch/gzip-1.15' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gzip-1.15.ebuild' located in the '/var/db/pkg/app-arch/gzip-1.15'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-arch/gzip-1.15::gentoo failed (postrm phase):
+ *   eapi9-ver.eclass could not be found by inherit()
+ * Call stack:
+ *          ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/gzip-1.15/gzip-1.15.ebuild'
+ *   gzip-1.15.ebuild, line   7:  Called inherit 'eapi9-ver' 'flag-o-matic' 'verify-sig'
+ *          ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/gzip-1.15::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/gzip-1.15::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/work/gzip-1.15'
+ * ERROR: app-arch/gzip-1.15::gentoo failed:
+ *   eapi9-ver.eclass could not be found by inherit()
+ * Call stack:
+ *   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/gzip-1.15/gzip-1.15.ebuild'
+ *    gzip-1.15.ebuild, line   7:  Called inherit 'eapi9-ver' 'flag-o-matic' 'verify-sig'
+ *           ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/gzip-1.15::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/gzip-1.15::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/gzip-1.15/work/gzip-1.15'
+
+ * Messages for package app-arch/libarchive-3.8.11:
+
+ * The 'postrm' phase of the 'app-arch/libarchive-3.8.11' package has
+ * failed with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'libarchive-3.8.11.ebuild' located in the '/var/db/pkg/app-
+ * arch/libarchive-3.8.11' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-arch/libarchive-3.8.11::gentoo failed (postrm phase):
+ *   libtool.eclass could not be found by inherit()
+ * Call stack:
+ *                  ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/libarchive-3.8.11/libarchive-3.8.11.ebuild'
+ *   libarchive-3.8.11.ebuild, line   5:  Called inherit 'libtool' 'multilib-minimal' 'toolchain-funcs' 'verify-sig'
+ *                  ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/libarchive-3.8.11::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/libarchive-3.8.11::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/work/libarchive-3.8.11'
+ * ERROR: app-arch/libarchive-3.8.11::gentoo failed:
+ *   libtool.eclass could not be found by inherit()
+ * Call stack:
+ *          misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *                  ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/libarchive-3.8.11/libarchive-3.8.11.ebuild'
+ *   libarchive-3.8.11.ebuild, line   5:  Called inherit 'libtool' 'multilib-minimal' 'toolchain-funcs' 'verify-sig'
+ *                  ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/libarchive-3.8.11::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/libarchive-3.8.11::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/libarchive-3.8.11/work/libarchive-3.8.11'
+
+ * Messages for package app-arch/lz4-1.11.1:
+
+ * The 'postrm' phase of the 'app-arch/lz4-1.11.1' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'lz4-1.11.1.ebuild' located in the '/var/db/pkg/app-arch/lz4-1.11.1'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-arch/lz4-1.11.1::gentoo failed (postrm phase):
+ *   dot-a.eclass could not be found by inherit()
+ * Call stack:
+ *           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/lz4-1.11.1/lz4-1.11.1.ebuild'
+ *   lz4-1.11.1.ebuild, line   6:  Called inherit 'dot-a' 'meson-multilib'
+ *           ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/lz4-1.11.1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/lz4-1.11.1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/work/lz4-1.11.1'
+ * ERROR: app-arch/lz4-1.11.1::gentoo failed:
+ *   dot-a.eclass could not be found by inherit()
+ * Call stack:
+ *   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/lz4-1.11.1/lz4-1.11.1.ebuild'
+ *   lz4-1.11.1.ebuild, line   6:  Called inherit 'dot-a' 'meson-multilib'
+ *           ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/lz4-1.11.1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/lz4-1.11.1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/lz4-1.11.1/work/lz4-1.11.1'
+
+ * Messages for package app-arch/ncompress-5.0-r2:
+
+ * The 'postrm' phase of the 'app-arch/ncompress-5.0-r2' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'ncompress-5.0-r2.ebuild' located in the '/var/db/pkg/app-
+ * arch/ncompress-5.0-r2' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-arch/ncompress-5.0-r2::gentoo failed (postrm phase):
+ *   toolchain-funcs.eclass could not be found by inherit()
+ * Call stack:
+ *                 ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/ncompress-5.0-r2/ncompress-5.0-r2.ebuild'
+ *   ncompress-5.0-r2.ebuild, line   6:  Called inherit 'toolchain-funcs'
+ *                 ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/ncompress-5.0-r2::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/ncompress-5.0-r2::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/work/ncompress-5.0'
+ * ERROR: app-arch/ncompress-5.0-r2::gentoo failed:
+ *   toolchain-funcs.eclass could not be found by inherit()
+ * Call stack:
+ *         misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *                 ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/ncompress-5.0-r2/ncompress-5.0-r2.ebuild'
+ *   ncompress-5.0-r2.ebuild, line   6:  Called inherit 'toolchain-funcs'
+ *                 ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/ncompress-5.0-r2::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/ncompress-5.0-r2::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/ncompress-5.0-r2/work/ncompress-5.0'
+
+ * Messages for package app-arch/tar-1.35-r1:
+
+ * The 'postrm' phase of the 'app-arch/tar-1.35-r1' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'tar-1.35-r1.ebuild' located in the '/var/db/pkg/app-arch/tar-1.35-r1'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-arch/tar-1.35-r1::gentoo failed (postrm phase):
+ *   branding.eclass could not be found by inherit()
+ * Call stack:
+ *            ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/tar-1.35-r1/tar-1.35-r1.ebuild'
+ *   tar-1.35-r1.ebuild, line   7:  Called inherit 'branding' 'check-reqs' 'multiprocessing' 'verify-sig'
+ *            ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/tar-1.35-r1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/tar-1.35-r1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/work/tar-1.35'
+ * ERROR: app-arch/tar-1.35-r1::gentoo failed:
+ *   branding.eclass could not be found by inherit()
+ * Call stack:
+ *    misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *            ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/tar-1.35-r1/tar-1.35-r1.ebuild'
+ *   tar-1.35-r1.ebuild, line   7:  Called inherit 'branding' 'check-reqs' 'multiprocessing' 'verify-sig'
+ *            ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/tar-1.35-r1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/tar-1.35-r1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/tar-1.35-r1/work/tar-1.35'
+
+ * Messages for package app-arch/unzip-6.0_p31-r1:
+
+ * The 'postrm' phase of the 'app-arch/unzip-6.0_p31-r1' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'unzip-6.0_p31-r1.ebuild' located in the '/var/db/pkg/app-
+ * arch/unzip-6.0_p31-r1' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-arch/unzip-6.0_p31-r1::gentoo failed (postrm phase):
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *                 ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/unzip-6.0_p31-r1/unzip-6.0_p31-r1.ebuild'
+ *   unzip-6.0_p31-r1.ebuild, line   6:  Called inherit 'flag-o-matic' 'multilib' 'toolchain-funcs'
+ *                 ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/unzip-6.0_p31-r1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/unzip-6.0_p31-r1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/work/unzip-6.0_p31'
+ * ERROR: app-arch/unzip-6.0_p31-r1::gentoo failed:
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *         misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *                 ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/unzip-6.0_p31-r1/unzip-6.0_p31-r1.ebuild'
+ *   unzip-6.0_p31-r1.ebuild, line   6:  Called inherit 'flag-o-matic' 'multilib' 'toolchain-funcs'
+ *                 ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/unzip-6.0_p31-r1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/unzip-6.0_p31-r1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/unzip-6.0_p31-r1/work/unzip-6.0_p31'
+
+ * Messages for package app-arch/xz-utils-5.8.4:
+
+ * The 'postrm' phase of the 'app-arch/xz-utils-5.8.4' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named 'xz-
+ * utils-5.8.4.ebuild' located in the '/var/db/pkg/app-arch/xz-utils-5.8.4'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-arch/xz-utils-5.8.4::gentoo failed (postrm phase):
+ *   dot-a.eclass could not be found by inherit()
+ * Call stack:
+ *               ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/xz-utils-5.8.4/xz-utils-5.8.4.ebuild'
+ *   xz-utils-5.8.4.ebuild, line   9:  Called inherit 'dot-a' 'flag-o-matic' 'libtool' 'multilib' 'multilib-minimal' 'preserve-libs' 'toolchain-funcs'
+ *               ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/xz-utils-5.8.4::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/xz-utils-5.8.4::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/work/xz-utils-5.8.4'
+ * ERROR: app-arch/xz-utils-5.8.4::gentoo failed:
+ *   dot-a.eclass could not be found by inherit()
+ * Call stack:
+ *       misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *               ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/xz-utils-5.8.4/xz-utils-5.8.4.ebuild'
+ *   xz-utils-5.8.4.ebuild, line   9:  Called inherit 'dot-a' 'flag-o-matic' 'libtool' 'multilib' 'multilib-minimal' 'preserve-libs' 'toolchain-funcs'
+ *               ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/xz-utils-5.8.4::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/xz-utils-5.8.4::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/xz-utils-5.8.4/work/xz-utils-5.8.4'
+
+ * Messages for package app-arch/zstd-1.6.0:
+
+ * The 'postrm' phase of the 'app-arch/zstd-1.6.0' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'zstd-1.6.0.ebuild' located in the '/var/db/pkg/app-arch/zstd-1.6.0'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-arch/zstd-1.6.0::gentoo failed (postrm phase):
+ *   dot-a.eclass could not be found by inherit()
+ * Call stack:
+ *           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/zstd-1.6.0/zstd-1.6.0.ebuild'
+ *   zstd-1.6.0.ebuild, line   7:  Called inherit 'dot-a' 'meson-multilib' 'verify-sig'
+ *           ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/zstd-1.6.0::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/zstd-1.6.0::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/work/zstd-1.6.0'
+ * ERROR: app-arch/zstd-1.6.0::gentoo failed:
+ *   dot-a.eclass could not be found by inherit()
+ * Call stack:
+ *   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *           ebuild.sh, line 693:  Called source '/var/db/pkg/app-arch/zstd-1.6.0/zstd-1.6.0.ebuild'
+ *   zstd-1.6.0.ebuild, line   7:  Called inherit 'dot-a' 'meson-multilib' 'verify-sig'
+ *           ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-arch/zstd-1.6.0::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-arch/zstd-1.6.0::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-arch/zstd-1.6.0/work/zstd-1.6.0'
+
+ * Messages for package app-crypt/gcr-3.41.2-r2:
+
+ * The 'postrm' phase of the 'app-crypt/gcr-3.41.2-r2' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gcr-3.41.2-r2.ebuild' located in the '/var/db/pkg/app-
+ * crypt/gcr-3.41.2-r2' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-crypt/gcr-3.41.2-r2::gentoo failed (postrm phase):
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *              ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gcr-3.41.2-r2/gcr-3.41.2-r2.ebuild'
+ *   gcr-3.41.2-r2.ebuild, line   7:  Called inherit 'flag-o-matic' 'gnome.org' 'gnome2-utils' 'meson' 'python-any-r1' 'vala' 'xdg'
+ *              ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/gcr-3.41.2-r2::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/gcr-3.41.2-r2::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/work/gcr-3.41.2'
+ * ERROR: app-crypt/gcr-3.41.2-r2::gentoo failed:
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *      misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *              ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gcr-3.41.2-r2/gcr-3.41.2-r2.ebuild'
+ *   gcr-3.41.2-r2.ebuild, line   7:  Called inherit 'flag-o-matic' 'gnome.org' 'gnome2-utils' 'meson' 'python-any-r1' 'vala' 'xdg'
+ *              ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/gcr-3.41.2-r2::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/gcr-3.41.2-r2::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/gcr-3.41.2-r2/work/gcr-3.41.2'
+
+ * Messages for package app-crypt/gcr-4.4.1:
+
+ * The 'postrm' phase of the 'app-crypt/gcr-4.4.1' package has failed with
+ * exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gcr-4.4.1.ebuild' located in the '/var/db/pkg/app-crypt/gcr-4.4.1'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-crypt/gcr-4.4.1::gentoo failed (postrm phase):
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *          ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gcr-4.4.1/gcr-4.4.1.ebuild'
+ *   gcr-4.4.1.ebuild, line   6:  Called inherit 'flag-o-matic' 'gnome.org' 'gnome2-utils' 'meson' 'vala' 'xdg'
+ *          ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/gcr-4.4.1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/gcr-4.4.1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/work/gcr-4.4.1'
+ * ERROR: app-crypt/gcr-4.4.1::gentoo failed:
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *   misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *           ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gcr-4.4.1/gcr-4.4.1.ebuild'
+ *    gcr-4.4.1.ebuild, line   6:  Called inherit 'flag-o-matic' 'gnome.org' 'gnome2-utils' 'meson' 'vala' 'xdg'
+ *           ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/gcr-4.4.1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/gcr-4.4.1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/gcr-4.4.1/work/gcr-4.4.1'
+
+ * Messages for package app-crypt/gnupg-2.5.24-r2:
+
+ * The 'postrm' phase of the 'app-crypt/gnupg-2.5.24-r2' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gnupg-2.5.24-r2.ebuild' located in the '/var/db/pkg/app-
+ * crypt/gnupg-2.5.24-r2' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-crypt/gnupg-2.5.24-r2::gentoo failed (postrm phase):
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *                ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gnupg-2.5.24-r2/gnupg-2.5.24-r2.ebuild'
+ *   gnupg-2.5.24-r2.ebuild, line  14:  Called inherit 'flag-o-matic' 'out-of-source' 'multiprocessing' 'systemd' 'toolchain-funcs' 'verify-sig'
+ *                ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/gnupg-2.5.24-r2::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/gnupg-2.5.24-r2::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/work/gnupg-2.5.24'
+ * ERROR: app-crypt/gnupg-2.5.24-r2::gentoo failed:
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *        misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *                ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gnupg-2.5.24-r2/gnupg-2.5.24-r2.ebuild'
+ *   gnupg-2.5.24-r2.ebuild, line  14:  Called inherit 'flag-o-matic' 'out-of-source' 'multiprocessing' 'systemd' 'toolchain-funcs' 'verify-sig'
+ *                ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/gnupg-2.5.24-r2::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/gnupg-2.5.24-r2::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/gnupg-2.5.24-r2/work/gnupg-2.5.24'
+
+ * Messages for package app-crypt/gpgme-2.3.1:
+
+ * The 'postrm' phase of the 'app-crypt/gpgme-2.3.1' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'gpgme-2.3.1.ebuild' located in the '/var/db/pkg/app-crypt/gpgme-2.3.1'
+ * directory. If necessary, manually remove the environment.bz2 file and/or
+ * the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-crypt/gpgme-2.3.1::gentoo failed (postrm phase):
+ *   libtool.eclass could not be found by inherit()
+ * Call stack:
+ *            ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gpgme-2.3.1/gpgme-2.3.1.ebuild'
+ *   gpgme-2.3.1.ebuild, line  17:  Called inherit 'libtool' 'flag-o-matic' 'out-of-source' 'verify-sig'
+ *            ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/gpgme-2.3.1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/gpgme-2.3.1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/work/gpgme-2.3.1'
+ * ERROR: app-crypt/gpgme-2.3.1::gentoo failed:
+ *   libtool.eclass could not be found by inherit()
+ * Call stack:
+ *    misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *            ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/gpgme-2.3.1/gpgme-2.3.1.ebuild'
+ *   gpgme-2.3.1.ebuild, line  17:  Called inherit 'libtool' 'flag-o-matic' 'out-of-source' 'verify-sig'
+ *            ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/gpgme-2.3.1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/gpgme-2.3.1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/gpgme-2.3.1/work/gpgme-2.3.1'
+
+ * Messages for package app-crypt/libb2-0.98.1-r3:
+
+ * The 'postrm' phase of the 'app-crypt/libb2-0.98.1-r3' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'libb2-0.98.1-r3.ebuild' located in the '/var/db/pkg/app-
+ * crypt/libb2-0.98.1-r3' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-crypt/libb2-0.98.1-r3::gentoo failed (postrm phase):
+ *   autotools.eclass could not be found by inherit()
+ * Call stack:
+ *                ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/libb2-0.98.1-r3/libb2-0.98.1-r3.ebuild'
+ *   libb2-0.98.1-r3.ebuild, line   6:  Called inherit 'autotools' 'multilib-minimal' 'toolchain-funcs' 'flag-o-matic'
+ *                ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/libb2-0.98.1-r3::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/libb2-0.98.1-r3::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/work/libb2-0.98.1'
+ * ERROR: app-crypt/libb2-0.98.1-r3::gentoo failed:
+ *   autotools.eclass could not be found by inherit()
+ * Call stack:
+ *        misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *                ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/libb2-0.98.1-r3/libb2-0.98.1-r3.ebuild'
+ *   libb2-0.98.1-r3.ebuild, line   6:  Called inherit 'autotools' 'multilib-minimal' 'toolchain-funcs' 'flag-o-matic'
+ *                ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/libb2-0.98.1-r3::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/libb2-0.98.1-r3::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/libb2-0.98.1-r3/work/libb2-0.98.1'
+
+ * Messages for package app-crypt/libsecret-0.21.8.2-r1:
+
+ * The 'postrm' phase of the 'app-crypt/libsecret-0.21.8.2-r1' package has
+ * failed with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'libsecret-0.21.8.2-r1.ebuild' located in the '/var/db/pkg/app-
+ * crypt/libsecret-0.21.8.2-r1' directory. If necessary, manually remove
+ * the environment.bz2 file and/or the ebuild file located in that
+ * directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-crypt/libsecret-0.21.8.2-r1::gentoo failed (postrm phase):
+ *   gnome2.eclass could not be found by inherit()
+ * Call stack:
+ *                      ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/libsecret-0.21.8.2-r1/libsecret-0.21.8.2-r1.ebuild'
+ *   libsecret-0.21.8.2-r1.ebuild, line   8:  Called inherit 'gnome2' 'meson-multilib' 'python-any-r1' 'shell-completion' 'vala' 'virtualx'
+ *                      ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/libsecret-0.21.8.2-r1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/libsecret-0.21.8.2-r1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/work/libsecret-0.21.8.2'
+ * ERROR: app-crypt/libsecret-0.21.8.2-r1::gentoo failed:
+ *   gnome2.eclass could not be found by inherit()
+ * Call stack:
+ *              misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *                      ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/libsecret-0.21.8.2-r1/libsecret-0.21.8.2-r1.ebuild'
+ *   libsecret-0.21.8.2-r1.ebuild, line   8:  Called inherit 'gnome2' 'meson-multilib' 'python-any-r1' 'shell-completion' 'vala' 'virtualx'
+ *                      ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/libsecret-0.21.8.2-r1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/libsecret-0.21.8.2-r1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/libsecret-0.21.8.2-r1/work/libsecret-0.21.8.2'
+
+ * Messages for package app-crypt/p11-kit-0.26.6:
+
+ * The 'postrm' phase of the 'app-crypt/p11-kit-0.26.6' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'p11-kit-0.26.6.ebuild' located in the '/var/db/pkg/app-
+ * crypt/p11-kit-0.26.6' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-crypt/p11-kit-0.26.6::gentoo failed (postrm phase):
+ *   shell-completion.eclass could not be found by inherit()
+ * Call stack:
+ *               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/p11-kit-0.26.6/p11-kit-0.26.6.ebuild'
+ *   p11-kit-0.26.6.ebuild, line   8:  Called inherit 'shell-completion' 'systemd' 'meson-multilib' 'python-any-r1' 'verify-sig'
+ *               ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/p11-kit-0.26.6::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/p11-kit-0.26.6::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/work/p11-kit-0.26.6'
+ * ERROR: app-crypt/p11-kit-0.26.6::gentoo failed:
+ *   shell-completion.eclass could not be found by inherit()
+ * Call stack:
+ *       misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/p11-kit-0.26.6/p11-kit-0.26.6.ebuild'
+ *   p11-kit-0.26.6.ebuild, line   8:  Called inherit 'shell-completion' 'systemd' 'meson-multilib' 'python-any-r1' 'verify-sig'
+ *               ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/p11-kit-0.26.6::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/p11-kit-0.26.6::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/p11-kit-0.26.6/work/p11-kit-0.26.6'
+
+ * Messages for package app-crypt/pinentry-1.3.3:
+
+ * The 'postrm' phase of the 'app-crypt/pinentry-1.3.3' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'pinentry-1.3.3.ebuild' located in the '/var/db/pkg/app-
+ * crypt/pinentry-1.3.3' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-crypt/pinentry-1.3.3::gentoo failed (postrm phase):
+ *   autotools.eclass could not be found by inherit()
+ * Call stack:
+ *               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/pinentry-1.3.3/pinentry-1.3.3.ebuild'
+ *   pinentry-1.3.3.ebuild, line   7:  Called inherit 'autotools' 'qt-utils' 'verify-sig'
+ *               ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/pinentry-1.3.3::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/pinentry-1.3.3::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/work/pinentry-1.3.3'
+ * ERROR: app-crypt/pinentry-1.3.3::gentoo failed:
+ *   autotools.eclass could not be found by inherit()
+ * Call stack:
+ *       misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/pinentry-1.3.3/pinentry-1.3.3.ebuild'
+ *   pinentry-1.3.3.ebuild, line   7:  Called inherit 'autotools' 'qt-utils' 'verify-sig'
+ *               ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/pinentry-1.3.3::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/pinentry-1.3.3::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/pinentry-1.3.3/work/pinentry-1.3.3'
+
+ * Messages for package app-crypt/rhash-1.4.6-r1:
+
+ * The 'postrm' phase of the 'app-crypt/rhash-1.4.6-r1' package has failed
+ * with exit value 1.
+ * 
+ * The problem occurred while executing the ebuild file named
+ * 'rhash-1.4.6-r1.ebuild' located in the '/var/db/pkg/app-
+ * crypt/rhash-1.4.6-r1' directory. If necessary, manually remove the
+ * environment.bz2 file and/or the ebuild file located in that directory.
+ * 
+ * Removal of the environment.bz2 file is preferred since it may allow the
+ * removal phases to execute successfully. The ebuild will be sourced and
+ * the eclasses from the current ebuild repository will be used when
+ * necessary. Removal of the ebuild file will cause the pkg_prerm() and
+ * pkg_postrm() removal phases to be skipped entirely.
+ * ERROR: app-crypt/rhash-1.4.6-r1::gentoo failed (postrm phase):
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/rhash-1.4.6-r1/rhash-1.4.6-r1.ebuild'
+ *   rhash-1.4.6-r1.ebuild, line   6:  Called inherit 'flag-o-matic' 'toolchain-funcs' 'multilib-minimal'
+ *               ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/rhash-1.4.6-r1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/rhash-1.4.6-r1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/work/rhash-1.4.6'
+ * ERROR: app-crypt/rhash-1.4.6-r1::gentoo failed:
+ *   flag-o-matic.eclass could not be found by inherit()
+ * Call stack:
+ *       misc-functions.sh, line  19:  Called source '/usr/lib/portage/python3.14/ebuild.sh'
+ *               ebuild.sh, line 693:  Called source '/var/db/pkg/app-crypt/rhash-1.4.6-r1/rhash-1.4.6-r1.ebuild'
+ *   rhash-1.4.6-r1.ebuild, line   6:  Called inherit 'flag-o-matic' 'toolchain-funcs' 'multilib-minimal'
+ *               ebuild.sh, line 282:  Called die
+ * The specific snippet of code:
+ *   		[[ -z ${location} ]] && die "${1}.eclass could not be found by inherit()"
+ * If you need support, post the output of `emerge --info '=app-crypt/rhash-1.4.6-r1::gentoo'`,
+ * the complete build log and the output of `emerge -pqv '=app-crypt/rhash-1.4.6-r1::gentoo'`.
+ * The complete build log is located at '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/temp/build.log'.
+ * The ebuild environment file is located at '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/temp/die.env'.
+ * Working directory: '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/empty'
+ * S: '/var/tmp/portage/._unmerge_/app-crypt/rhash-1.4.6-r1/work/rhash-1.4.6'
+
+ * Regenerating GNU info directory index...
+ * Processed 100 info files; 92 errors.
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/aspell-dev.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/aspell.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/assuan.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/autoconf-archive.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/autoconf-archive.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/autoconf-archive.info-3.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/autoconf-archive.info-4.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/autoconf-archive.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/autosprintf.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/bash.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/bashref.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/bc.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/bfd.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/bison.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/coreutils.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/ctf-spec.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/dc.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/diffutils.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/find-maint.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/find.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/flex.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/flex.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/flex.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gawk.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gawkinet.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gawkworkflow.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gcrypt.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gcrypt.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gcrypt.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gdbm.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gettext.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gmp.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gmp.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gmp.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gperf.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gpgrt.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/gpm.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/grep.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/groff.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/groff.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/groff.info-3.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/groff.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/grub-dev.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/grub.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/grub.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/grub.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-de.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-es.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-fr.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-pl.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-pt_BR.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-ro.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-sr.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-sv.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-uk.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man-zh_CN.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/help2man.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/history.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/info-stnd.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/ksba.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/libffi.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/libidn2.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/libmicrohttpd-tutorial.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/libmicrohttpd.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/libtextstyle.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/libtool.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/libtool.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/libtool.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/m4.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/m4.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/m4.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/make.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/make.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/make.info-3.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/make.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/mpc.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/mpfr.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/pm-gawk.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/readline.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/rluserman.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/sed.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/texi2any_api.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/texi2any_internals.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/texi2any_internals.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/texi2any_internals.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/texinfo.info-1.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/texinfo.info-2.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/texinfo.info-3.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/texinfo.info-4.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/texinfo.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/wget.info.bz2'
+sh: line 1: bzip2: command not found
+install-info: warning: no info dir entry in `/usr/share/info/which.info.bz2'
+
+!!! existing preserved libs:
+>>> package: app-accessibility/at-spi2-core-2.60.7
+ *  - /usr/lib64/libatk-1.0.so.0
+ *  - /usr/lib64/libatk-1.0.so.0.26016.1
+ *      used by /usr/lib64/libgailutil-3.so.0.0.0 (x11-libs/gtk+-3.24.52)
+ *      used by /usr/lib64/libgtk-3.so.0.2420.32 (x11-libs/gtk+-3.24.52)
+ *  - /usr/lib64/libatspi.so.0
+ *  - /usr/lib64/libatspi.so.0.0.1
+ *  - /usr/lib64/libatk-bridge-2.0.so.0
+ *  - /usr/lib64/libatk-bridge-2.0.so.0.0.0
+ *      used by /usr/lib64/libgtk-3.so.0.2420.32 (x11-libs/gtk+-3.24.52)
+>>> package: app-arch/bzip2-1.0.8-r5
+ *  - /usr/lib64/libbz2.so.1
+ *  - /usr/lib64/libbz2.so.1.0.8
+ *      used by /usr/bin/mkfontscale (x11-apps/mkfontscale-1.2.4)
+ *      used by /usr/bin/pcre2grep (dev-libs/libpcre2-10.49)
+ *      used by /usr/lib/python3.14/lib-dynload/_bz2.cpython-314-x86_64-linux-gnu.so (dev-lang/python-3.14.10_p1)
+ *      used by 5 other files
+>>> package: app-arch/libarchive-3.8.11
+ *  - /usr/lib64/libarchive.so.13
+ *  - /usr/lib64/libarchive.so.13.8.11
+ *      used by /usr/bin/ccmake (dev-build/cmake-4.3.5)
+ *      used by /usr/bin/cmake (dev-build/cmake-4.3.5)
+ *      used by /usr/bin/cpack (dev-build/cmake-4.3.5)
+ *      used by 3 other files
+>>> package: app-arch/xz-utils-5.8.4
+ *  - /usr/lib64/liblzma.so.5
+ *  - /usr/lib64/liblzma.so.5.8.4
+ *      used by /bin/kmod (sys-apps/kmod-34.2)
+ *      used by /usr/bin/debuginfod (dev-libs/elfutils-0.196-r2)
+ *      used by /usr/bin/grub-editenv (sys-boot/grub-2.16-r2)
+ *      used by 8 other files
+>>> package: app-arch/zstd-1.6.0
+ *  - /usr/lib64/libzstd.so.1
+ *  - /usr/lib64/libzstd.so.1.6.0
+ *      used by /bin/kmod (sys-apps/kmod-34.2)
+ *      used by /sbin/btrfs (sys-fs/btrfs-progs-7.3)
+ *      used by /sbin/mkfs.btrfs (sys-fs/btrfs-progs-7.3)
+ *      used by 25 other files
+>>> package: app-crypt/gcr-3.41.2-r2
+ *  - /usr/lib64/libgck-1.so.0
+ *  - /usr/lib64/libgck-1.so.0.0.0
+ *      used by /usr/bin/gnome-keyring-3 (gnome-base/gnome-keyring-50.0)
+ *      used by /usr/bin/gnome-keyring-daemon (gnome-base/gnome-keyring-50.0)
+ *  - /usr/lib64/libgcr-base-3.so.1
+ *  - /usr/lib64/libgcr-base-3.so.1.0.0
+ *      used by /usr/bin/gnome-keyring-3 (gnome-base/gnome-keyring-50.0)
+ *      used by /usr/bin/gnome-keyring-daemon (gnome-base/gnome-keyring-50.0)
+>>> package: app-crypt/gpgme-2.3.1
+ *  - /usr/lib64/libgpgme.so.45
+ *  - /usr/lib64/libgpgme.so.45.3.1
+ *      used by /usr/bin/q (app-portage/portage-utils-0.97.1)
+>>> package: app-crypt/libb2-0.98.1-r3
+ *  - /usr/lib64/libb2.so.1
+ *  - /usr/lib64/libb2.so.1.0.4
+ *      used by /usr/bin/q (app-portage/portage-utils-0.97.1)
+ *      used by /usr/lib64/libQt6Core.so.6.11.3 (dev-qt/qtbase-6.11.3-r2)
+>>> package: app-crypt/p11-kit-0.26.6
+ *  - /usr/lib64/libp11-kit.so.0
+ *  - /usr/lib64/libp11-kit.so.0.4.12
+ *      used by /usr/lib64/libgck-1.so.0 (preserved)
+ *      used by /usr/lib64/libgck-1.so.0.0.0 (preserved)
+ *      used by /usr/lib64/libgcr-base-3.so.1 (preserved)
+ *      used by /usr/lib64/libgcr-base-3.so.1.0.0 (preserved)
+>>> package: app-crypt/rhash-1.4.6-r1
+ *  - /usr/lib64/librhash.so.1
+ *  - /usr/lib64/librhash.so.1.4.6
+ *      used by /usr/bin/ccmake (dev-build/cmake-4.3.5)
+ *      used by /usr/bin/cmake (dev-build/cmake-4.3.5)
+ *      used by /usr/bin/cpack (dev-build/cmake-4.3.5)
+ *      used by /usr/bin/ctest (dev-build/cmake-4.3.5)
+Use emerge @preserved-rebuild to rebuild packages using these libraries
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.

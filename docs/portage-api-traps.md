@@ -1379,6 +1379,124 @@ markers) with no `--deep` in the command.
 when `changed_use`/`newuse` is set — dependency rebuilds appear without
 `--deep`, and the resolution time grows with the complete graph.
 
+## 69. `emerge --depclean --pretend` prints a classic removal block, not the resolver merge list
+
+The depclean pretend output carries **no merge-list entries at all**
+(`grep -cE '^\['` over the stand capture: 0) — the `[prefix field] rest`
+grammar of trap 57 and its `uninstall`/`nomerge` operation entries never
+appear on this path. The removal list is the classic block format
+`emerge --unmerge` uses (u1): the package name with
+`selected:`/`protected:`/`omitted:`, the `All selected packages:
+=cat/pkg-ver` line, then the `>>> 'Selected' packages are slated for
+removal.` notices — plus depclean's own summary block (`Packages
+installed:`, `Packages in world:`, `Packages in system:`, `Required
+packages:`, `Number to remove:`). The empty case prints
+`>>> No packages selected for removal by depclean` followed by
+`>>> To see reverse dependencies, use --verbose` and the same summary
+with `Number to remove:     0`. Verified live on Portage 3.0.83. Stand
+captures: `tests/integration/fixtures/emerge-output/d1-depclean-pretend.log`,
+`d2-depclean-empty.log`, `d10-unmerge-batch-25.log` (the block format is
+shared with the unmerge output).
+
+**Resolution:** the depclean planner parses the classic block grammar it
+shares with the unmerge output plus the summary block — not the merge
+list. Per-target slot, repository, and file summaries come from the vdb
+and the check's file snapshot, because the removal block carries identity
+and version only (trap 70).
+
+## 70. `--verbose` adds a keep-reason dump to depclean pretend and nothing to the removal list
+
+Verbosity 3 on the depclean pretend inserts a `pulled in by:`
+reverse-reason dump for **every installed package** between
+`Calculating dependencies ... done!` and `>>> Calculating removal
+order...` — 751 entries, 5182 lines versus 39 — while the removal block
+and the summary are byte-identical to the non-verbose run. Neither
+verbosity prints a slot, a repository, or a size for the candidates: the
+verbose enrichment the install pretend relies on (trap 57) belongs to the
+merge-list path, which depclean never takes. Verified live on Portage
+3.0.83. Stand captures: `d11-depclean-pretend-verbose.log` against
+`d1-depclean-pretend.log`.
+
+**Resolution:** the depclean planner runs **without** `--verbose` — the
+39-line shape is the whole contract. The dump matters only if
+`EMERGE_DEFAULT_OPTS` injects `--verbose` (the runner deliberately passes
+no `--ignore-default-opts`): then its lines surface as raw report lines,
+never dropped (query-conventions).
+
+## 71. Depclean aborts with exit 1 on two pre-removal failure classes
+
+Both abort before any removal list, and both exit 1 with raw `!!!`/`*`
+lines. (a) **Set configuration errors**: a world-set reference to a
+non-existent set (`/var/lib/portage/world_sets` holding
+`@definitely-not-a-set-xyz`) prints
+`!!! The set 'selected' contains a non-existent set named …` (twice —
+`selected` and `world`) and `!!! Aborting due to set configuration
+errors displayed above.` (d4 — the same class a broken user set produces
+on any host). (b) **Unresolved dependencies**: when the tree moved past
+the installed system, the resolver refuses to plan — `* Dependencies
+could not be completely resolved due to the following required packages
+not being installed:` with the pull-in chain and `* Have you forgotten to
+do a complete update prior to depclean?` (d3 — a fresh golden after
+sync: `efibootmgr-18-r2` requires `sys-apps/pciutils`, not installed).
+Verified live on Portage 3.0.83.
+
+**Resolution:** both classify as `unknown` with the raw lines as the
+reason (design decision 8 of `add-package-depclean`) — no distinct class;
+the check report surfaces the lines verbatim so the operator sees
+portage's own remedy advice.
+
+## 72. `--with-bdeps=y` is the depclean default on 3.0.83; `--ask` and `--jobs` are inert on the pretend run
+
+The depclean pretend output is byte-identical with and without
+`--with-bdeps=y` (d1 versus d5): build dependencies are accounted for by
+default, so the flag changes nothing on this Portage. `EMERGE_DEFAULT_OPTS`
+injected into a non-TTY pretend run is harmless: `--ask` is ignored
+(exit 0, full list — the trap 51 `--ask` refusal belongs to merge runs,
+which have something to ask about), and `--jobs=8` has no effect because
+pretend compiles nothing (d6, d7). Verified live on Portage 3.0.83.
+
+**Resolution:** the `with_bdeps` tool flag maps to `--with-bdeps=y` for
+hosts whose default differs; on 3.0.83 it is a no-op, and the default is
+portage-as-is (no flag passed). The injection surface that matters is the
+real unmerge run, whose argv and markers are already verified (u1, d9,
+d10).
+
+## 73. The depclean preamble overstates `package.provided` removal: world membership wins
+
+The preamble claims «Packages that are listed in package.provided … will
+be removed by depclean, even if they are part of the world set.» The
+stand shows the opposite: the single depclean candidate placed in **both**
+the real world (`/var/lib/portage/world`) and `package.provided` was not
+selected (`Number to remove:     0`, the world count raised by one), while
+the same package with `package.provided` alone remained a candidate.
+Verified live on Portage 3.0.83. Stand captures:
+`d8-depclean-provided-world.log` against `d1-depclean-pretend.log`.
+
+**Resolution:** the docs page describes protection in world-set terms —
+the native `emerge --noreplace` workflow — and does not repeat the
+preamble's provided claim as behavior. The `!!!` lines the run prints are
+surfaced verbatim regardless (query-conventions), so the operator sees
+portage's own text without the server endorsing it.
+
+## 74. Unmerge atom lists: exact forms validated, and `qlist -I` is not a cpv source
+
+Verified live on Portage 3.0.83. A batch of 25 `=cat/pkg-ver` atoms
+unmerges in one run with `>>> Unmerging (i of 25)` numbered 1..25 and
+exit 0 (d10) — the per-package marker regex scales to depclean-sized
+lists. Two invalid forms fail before any removal: a `=`-atom without a
+version (`=acct-group/adm` → `!!! '=acct-group/adm' is not a valid
+package atom.`, exit 1) and an empty atom list (`emerge unmerge can only
+be used with specific package names`, exit 1). Tooling fact for building
+such lists on the stand: `qlist -I` prints bare `cat/pkg` names, not
+cpvs — the vdb directories `/var/db/pkg/*/*` are the cpv source. Stand
+capture: `d10-unmerge-batch-25.log`.
+
+**Resolution:** the depclean executor passes the check record's cpv atoms
+verbatim (the `=cpv`/slot-qualified forms the removal capability already
+resolved); handlers validate atoms per the query-conventions grammar
+before the run, so the two invalid forms never reach emerge from the
+server.
+
 ## When the traps resurface
 
 A routine `emerge -u sys-apps/portage` can move this API. The typed adapter

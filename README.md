@@ -2,15 +2,6 @@
 
 MCP server for Gentoo package management.
 
-**Status: under development.** The server is in place — Streamable HTTP
-transport, bearer-token gate, loopback-only deployment — and every
-capability in the tools table below has landed. Direct package management
-is complete except for dependency cleaning: installing and updating
-([ADR 0024](docs/adr/0024-installation-run-model.md)) and two-phase
-removal ([ADR 0025](docs/adr/0025-two-phase-package-removal.md)) work;
-depclean is **not implemented yet**. This block is removed once that tool
-lands.
-
 ## Installation
 
 The project ships a Gentoo overlay at `deployment/gentoo/` — connect it to
@@ -51,6 +42,7 @@ Regeneration map — domain → registry module → block → docs page:
 | Package installation | `package_build_diagnostics` | Build diagnostics | `docs/package-build-diagnostics.md` |
 | Package installation | `config_updates` | Config file updates | `docs/config-file-updates.md` |
 | Package removal | `package_uninstall` | Package removal | `docs/package-removal.md` |
+| Package removal | `package_depclean` | Dependency cleaning | `docs/package-depclean.md` |
 | USE flags | `use_flags` | USE flags | `docs/use-flags.md` |
 | USE flags | `package_use_flags` | USE flag configuration | `docs/package-use-flags.md` |
 | Host configuration | `package_sets` | Package sets | `docs/package-sets.md` |
@@ -75,9 +67,7 @@ Regeneration rules: domains appear in the order of the map; within a domain,
 blocks appear in registration order (the order `build_server` registers the
 modules); tools inside a block appear in registration order. A new module
 joins its nearest domain — this map is edited in the same change that adds
-the module — and a domain opens only when no existing one fits. The
-under-development status block above the markers is not part of this section;
-regeneration never moves or removes it.
+the module — and a domain opens only when no existing one fits.
 
 ### Packages
 
@@ -143,6 +133,14 @@ regeneration never moves or removes it.
 | `uninstall_packages_check` | Resolve a package-removal request to the exact installed packages it would remove, and record the decision — with every package's full file list — in the session journal. |
 | `uninstall_packages` | Remove the chosen packages by starting an asynchronous ``emerge --unmerge`` run and answering ``started`` immediately. |
 | `uninstall_status` | Report the current or most recent uninstall run — the pull-style window into the removal, and the only status that reads uninstall runs (``install_status`` reports install, update, and pretend runs). |
+
+**Dependency cleaning** — full contract: [package-depclean](docs/package-depclean.md)
+
+| Tool | What it does |
+|---|---|
+| `depclean_check` | Plan the dependency cleaning: start the asynchronous ``emerge --depclean --pretend`` run and answer ``started`` immediately. |
+| `depclean` | Remove the checked set by starting an asynchronous ``emerge --unmerge`` run and answering ``started`` immediately. |
+| `depclean_status` | Report the current or most recent depclean run — the pull-style window into both phases, and the only status that reads depclean runs (``install_status`` may surface one by kind; ``uninstall_status`` never does). |
 
 ### USE flags
 

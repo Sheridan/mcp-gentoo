@@ -36,6 +36,7 @@ from mcp_gentoo import (
     host_info,
     news,
     package_build_diagnostics,
+    package_depclean,
     package_dependencies,
     package_documentation,
     package_env,
@@ -92,6 +93,7 @@ _MODULE_GROUP_FILES: dict[ModuleType, str] = {
     package_documentation: "package-documentation.md",
     package_install: "package-installation.md",
     package_uninstall: "package-removal.md",
+    package_depclean: "package-depclean.md",
     package_build_diagnostics: "package-build-diagnostics.md",
     config_updates: "config-file-updates.md",
     session_history: "session-history.md",
@@ -193,6 +195,13 @@ WRITE_TOOLS = frozenset(
         # here.
         "uninstall_packages_check",
         "uninstall_packages",
+        # The depclean mutators (ADR 0030 in ``add-package-depclean``): the
+        # executor unmerges the checked set from the host, and the check is
+        # a journal writer — its deferred record is durable machine state,
+        # the removal precedent above — so neither belongs here;
+        # depclean_status is a read and is not here.
+        "depclean_check",
+        "depclean",
         # The config-update resolver and its draft generator (ADR 0027 in
         # ``add-config-file-updates``): the resolver rewrites the live
         # config and deletes the pending ``._cfg`` files inside a session;

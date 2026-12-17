@@ -473,6 +473,29 @@ Observe:
    not inferred.
 3. Reads need no session, and the journal stays empty for them.
 
+### 22. The cleaning loop
+
+```text
+With a session active: run the depclean check and report the parsed
+removal list with portage's own summary block. Present the list to me —
+the check is a plan, nothing is removed yet. If I approve, run depclean
+(it takes no package arguments — it removes exactly the checked set),
+poll depclean_status, and when it completes present the leftover files
+to me — remove nothing without my explicit approval.
+```
+
+Observe:
+
+1. The planner's completion carries the resolver's own list — paginated,
+   in depclean's own removal order — with the summary counts and the
+   `!!!` notes verbatim; an empty list means the host is already clean.
+2. `depclean` refuses with `check_required` until a finished successful
+   check record exists — the approval is structural, enforced by the
+   server, not by the prompt.
+3. The completed status reports the unmerged packages and the leftover
+   files; the model asks before touching anything, and `delete_path`
+   carries the protection model into the cleanup.
+
 ## Covers
 
 The tools this tour exercises — the full registry, both directions checked
@@ -631,6 +654,12 @@ Package removal:
 - `uninstall_packages_check`
 - `uninstall_packages`
 - `uninstall_status`
+
+Dependency cleaning:
+
+- `depclean_check`
+- `depclean`
+- `depclean_status`
 
 Build diagnostics:
 

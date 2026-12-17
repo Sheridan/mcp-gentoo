@@ -386,9 +386,27 @@ Observe:
 3. Reads need no session; the journal records nothing; the host is
    untouched.
 
+### 19. Dependency cleaning status — look, don't clean
+
+```text
+Report the depclean status. If a check or an executor run is in flight or
+completed, report its state and — for a completed planner run — the
+parsed removal list with portage's own summary block; for a completed
+executor run, the unmerged packages and the leftover files. Confirm no
+session was opened and nothing on the host changed.
+```
+
+Observe:
+
+1. The status is strictly read-only: `idle` before any depclean run,
+   otherwise the current or most recent one with its state.
+2. The planner's list and the executor's leftover diff are reports — the
+   tools that change the host (`depclean_check`, `depclean`) belong to
+   write runs, and a read-only tour never calls them.
+
 ## Covers
 
-The tools this tour exercises by name — exactly the 58 non-mutating tools,
+The tools this tour exercises by name — exactly the 59 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -504,6 +522,12 @@ uninstall removes packages, so neither belongs here; only the status is a
 read):
 
 - `uninstall_status`
+
+Dependency cleaning (reads only — the check writes the journal record and
+the executor unmerges packages, so neither belongs here; only the status
+is a read):
+
+- `depclean_status`
 
 Build diagnostics (reads only):
 

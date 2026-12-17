@@ -42,6 +42,7 @@ from mcp_gentoo import (
     host_info,
     news,
     package_build_diagnostics,
+    package_depclean,
     package_dependencies,
     package_documentation,
     package_env,
@@ -202,6 +203,7 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     package_documentation.register(server)
     package_install.register(server)
     package_uninstall.register(server)
+    package_depclean.register(server)
     package_build_diagnostics.register(server)
     config_updates.register(server)
     session_history.register(server)

@@ -1,4 +1,4 @@
-"""The install runner: spawns ``emerge`` for one install/update/pretend run.
+"""The install runner: spawns ``emerge`` for one install/update/pretend/uninstall/depclean run.
 
 The runner half of the installation run model (design decisions 1, 3, 6, 10,
 11 of ``add-package-installation``; ADR 0024). The handler layer
@@ -38,13 +38,28 @@ import signal
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
-from mcp_gentoo import config_updates, install_state, portage_news, session_journal
+from mcp_gentoo import (
+    config_updates,
+    install_state,
+    portage_files,
+    portage_news,
+    portage_read,
+    session_journal,
+)
 from mcp_gentoo.config_updates import ConfigUpdateSnapshot
+from mcp_gentoo.depclean_plan import DepcleanCapture, DepcleanPlan
 from mcp_gentoo.emerge_plan import PlanCapture
-from mcp_gentoo.install_state import BuildPhase, ProblemClass, RunKind, RunOutcome, RunState
+from mcp_gentoo.install_state import (
+    BuildPhase,
+    InstallRun,
+    ProblemClass,
+    RunKind,
+    RunOutcome,
+    RunState,
+)
 from mcp_gentoo.portage_news import NewsCountStatus
 from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotRow, NewsSnapshotStatus
 
@@ -93,9 +108,12 @@ class RunRequest:
 
     Attributes:
         kind: Install (a plain merge of the targets), update (``update``
-            true — the targets upgrade), or uninstall (concrete removal
+            true — the targets upgrade), uninstall (concrete removal
             targets — the handler never sends a pretend uninstall: the
-            removal check call is its planning mode, ADR 0025).
+            removal check call is its planning mode, ADR 0025), or depclean
+            (``add-package-depclean``: the pretend phase plans through
+            ``--depclean --pretend`` with no targets, the real phase
+            unmerges the checked cpvs in :attr:`targets`).
         targets: The targets in final emerge form — bare atoms or
             ``@``-prefixed set names, normalized by the handler — or for
             uninstall the concrete package atoms (cpv or slot-qualified)
@@ -149,6 +167,23 @@ def build_command(request: RunRequest) -> list[str]:
     builder never prefixes ``@`` itself.
     """
     command = [EMERGE, "--color=n", "--keep-going=n"]
+    if request.kind is RunKind.DEPCLEAN:
+        # The depclean shapes (add-package-depclean, design decision 5):
+        # the pretend phase plans through `--depclean --pretend` and the
+        # real phase is the unmerge of the checked cpvs. The pretend shape
+        # deliberately carries NO `--verbose`: verified on the stand, the
+        # verbosity only adds the keep-reason dump for every installed
+        # package (5182 lines vs 39) and prints nothing the removal block
+        # lacks (trap 70) — the planner's contract is the classic block.
+        if request.pretend:
+            command.append("--pretend")
+            command.append("--depclean")
+            if request.with_bdeps:
+                command.append("--with-bdeps=y")
+            return command
+        command.append("--unmerge")
+        command.extend(request.targets)
+        return command
     if request.pretend:
         command.append("--pretend")
         # Verbosity 3 is the only level that prints the merge list with
@@ -205,10 +240,10 @@ marker — the exit code is the outcome — and the ``(N of M)`` grammar mirrors
 _UNMERGE_LOCK_RE = re.compile(
     r"waiting for lock|Another Portage process|acquire the lock", re.IGNORECASE
 )
-"""The lock vocabulary of a *failed* unmerge: a run that died on the database
-lock classifies as ``lock``. The wait itself is informational — a run that
-waited and continued exits 0 and never reaches the classifier (fixture
-``u2-lock-contention.log``)."""
+"""The lock vocabulary of a *failed* unmerge or depclean run: a run that died
+on the database lock classifies as ``lock``. The wait itself is informational
+— a run that waited and continued exits 0 and never reaches the classifier
+(fixture ``u2-lock-contention.log``)."""
 
 _FAILED_TO_EMERGE_RE = re.compile(r">>> Failed to emerge (\S+), Log file:")
 """The per-package failure summary — names the failed CPV (trap 52)."""
@@ -475,6 +510,66 @@ def _scan_config_updates() -> ConfigUpdateSnapshot:
     return config_updates.build_config_update_snapshot()
 
 
+def _enrich_targets(
+    cpvs: tuple[str, ...],
+) -> tuple[tuple[dict[str, Any], ...], tuple[str, ...]]:
+    """The vdb slots and file snapshots for the parsed removal candidates.
+
+    The unit suite replaces this. The real one reads through the same typed
+    adapters behind the removal check — :func:`portage_read.removal_target_facts`
+    for the slots and :func:`portage_files.list_package_files` for the file
+    inventory (vdb CONTENTS plus runtime files), per package with the entries
+    filtered to the candidate cpvs — so the depclean check record carries the
+    entry shape of the uninstall check record (ADR 0025 decision 2,
+    add-package-depclean design decision 6). A candidate whose listing fails
+    degrades to a warning, never a silent drop: the leftover diff reports
+    what the snapshot knows. The slot scan reads every installed CPV's
+    dependency strings — the cost class the removal check already accepts —
+    and runs on the runner thread after the resolve, where it is free.
+    """
+    entries: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    facts = {fact.cpv: fact for fact in portage_read.removal_target_facts(cpvs)}
+    by_cp: dict[str, list[str]] = {}
+    split = portage_read.split_cpv
+    for cpv in cpvs:
+        cat, pkg, _ver, _rev = split(cpv)
+        by_cp.setdefault(f"{cat}/{pkg}", []).append(cpv)
+    snapshots: dict[str, list[portage_files.FileEntry]] = {}
+    for cp in sorted(by_cp):
+        wanted = set(by_cp[cp])
+        result = portage_files.list_package_files(cp)
+        if result.status is not portage_files.FilesStatus.FOUND:
+            for cpv in by_cp[cp]:
+                warnings.append(f"the file snapshot for {cpv} is unavailable: {result.reason}")
+            continue
+        for entry in result.entries:
+            if entry.cpv in wanted and entry.status is not portage_files.EntryStatus.MISSING:
+                snapshots.setdefault(entry.cpv, []).append(entry)
+    for cpv in cpvs:
+        fact = facts.get(cpv)
+        slot: str | None
+        if fact is None:
+            slot = None
+            warnings.append(f"{cpv}: no installed vdb entry — its slot is unknown")
+        else:
+            slot = fact.slot
+        file_entries = snapshots.get(cpv, [])
+        entries.append(
+            {
+                "cpv": cpv,
+                "slot": slot,
+                "file_count": len(file_entries),
+                "file_size": sum(entry.size or 0 for entry in file_entries if entry.type != "dir"),
+                "files": [
+                    {"path": entry.path, "type": entry.type, "size": entry.size}
+                    for entry in file_entries
+                ],
+            }
+        )
+    return tuple(entries), tuple(warnings)
+
+
 def _signal_group(pid: int, sig: signal.Signals) -> None:
     """Signal the process *group* led by *pid*; the unit suite replaces this."""
     try:
@@ -545,16 +640,19 @@ def _run(request: RunRequest) -> None:
     failed_to_emerge: str | None = None
     merged: list[str] = []
     capture = PlanCapture()
+    depclean_capture = DepcleanCapture()
     planned_total: int | None = None
     tail: collections.deque[str] = collections.deque(maxlen=_TAIL_LINES)
     assert process.stdout is not None  # _spawn always pipes stdout
     for raw in process.stdout:
         line = strip_ansi(raw.decode("utf-8", errors="replace")).rstrip("\n")
         tail.append(line + "\n")
-        # The capture reads the merge-list grammar on every run: real runs
-        # never print the merge list (trap 57), so their plan stays empty —
-        # the feed costs nothing and the notes/news notices ride along.
+        # The captures read their grammars on every run: real runs never
+        # print the merge list (trap 57), and only the depclean pretend's
+        # output carries the classic removal block (trap 69) — the feeds
+        # cost nothing and the notes/news notices ride along.
         capture.feed(line)
+        depclean_capture.feed(line)
         emerging = _EMERGING_RE.search(line)
         if emerging:
             current_package = _strip_repo(emerging.group(3))
@@ -624,12 +722,32 @@ def _run(request: RunRequest) -> None:
         # real run's completed list is the Completed markers, and nothing
         # substitutes for them when the format drifts — empty is honest.
         # For an uninstall run the same field carries the unmerged packages.
-        install_state.record_outcome(RunOutcome.COMPLETED, merged=tuple(merged), **plan_fields)
-        if not request.pretend and request.kind is not RunKind.UNINSTALL:
-            # An uninstall run changes no tree, so it carries no news
-            # snapshot (ADR 0025). The config-updates snapshot rides the
-            # same condition: pretend runs merge nothing, and the operator
-            # decision scopes it to completed runs (design decision 1).
+        depclean_field: DepcleanPlan | None = None
+        if request.kind is RunKind.DEPCLEAN and request.pretend:
+            # The planner's decision snapshot (add-package-depclean, design
+            # decision 6): parse the classic removal block, then enrich
+            # every candidate with its vdb slot and file inventory — the
+            # vdb is intact here, and the journal record the gate reads is
+            # finalized from this field.
+            parsed = depclean_capture.plan()
+            targets, warnings = _enrich_targets(parsed.cpvs)
+            depclean_field = replace(parsed, targets=targets, warnings=tuple(warnings))
+        install_state.record_outcome(
+            RunOutcome.COMPLETED,
+            merged=tuple(merged),
+            depclean_plan=depclean_field,
+            **plan_fields,
+        )
+        if (
+            not request.pretend
+            and request.kind is not RunKind.UNINSTALL
+            and request.kind is not RunKind.DEPCLEAN
+        ):
+            # An uninstall or depclean run changes no tree, so it carries no
+            # news snapshot (ADR 0025, add-package-depclean). The
+            # config-updates snapshot rides the same condition: pretend runs
+            # merge nothing, and the operator decision scopes it to
+            # completed runs (design decision 1).
             install_state.record_news(_count_news())
             install_state.record_config_updates(_scan_config_updates())
     else:
@@ -642,12 +760,13 @@ def _run(request: RunRequest) -> None:
             tail=tail,
         )
         if (
-            request.kind is RunKind.UNINSTALL
+            request.kind in (RunKind.UNINSTALL, RunKind.DEPCLEAN)
             and classification.problem_class is ProblemClass.UNKNOWN
             and any(_UNMERGE_LOCK_RE.search(text) for text in classified)
         ):
-            # A failed unmerge whose closing text names the database lock is
-            # the lock class, not the unknown fallback (spec: uninstall_status).
+            # A failed unmerge or depclean run whose closing text names the
+            # database lock is the lock class, not the unknown fallback
+            # (specs: uninstall_status, package-depclean).
             classification = Classification(
                 problem_class=ProblemClass.LOCK,
                 failed_package=classification.failed_package,
@@ -675,6 +794,38 @@ def _classified_lines(tail: collections.deque[str]) -> list[str]:
     return [line.rstrip("\n") for line in tail]
 
 
+def _depclean_check_payload(run: InstallRun) -> dict[str, Any]:
+    """The deferred depclean check record's terminal payload.
+
+    On success the record carries the full decision snapshot: the enriched
+    targets — cpv, slot, the file summary, and the uncapped file lists the
+    leftover diff needs — plus portage's own summary block, notes, and raw
+    lines (``status: ok`` is what the gate reads). A failed or cancelled
+    planner run records the terminal result; the gate reads finished and
+    successful records only, so it covers nothing either way (design
+    decision 6, session-history's asynchronous planning-call duty).
+    """
+    if run.outcome is RunOutcome.COMPLETED:
+        plan = run.depclean_plan
+        return {
+            "status": "ok",
+            "kind": str(run.kind),
+            "targets": [dict(target) for target in plan.targets] if plan else [],
+            "summary": dict(plan.summary) if plan and plan.summary is not None else None,
+            "notes": list(plan.notes) if plan else [],
+            "raw_lines": list(plan.raw_lines) if plan else [],
+            "warnings": list(plan.warnings) if plan else [],
+            "elapsed": run.elapsed,
+        }
+    return {
+        "status": str(run.outcome),
+        "kind": str(run.kind),
+        "problem_class": str(run.problem_class) if run.problem_class else None,
+        "reason": run.reason,
+        "elapsed": run.elapsed,
+    }
+
+
 def _finalize_journal() -> None:
     """Finalize the deferred session-journal record at the terminal outcome.
 
@@ -690,26 +841,35 @@ def _finalize_journal() -> None:
     if reference is None or run is None or run.outcome is None:
         return
     session, record_id = reference
-    payload: dict[str, Any] = {
-        "status": str(run.outcome),
-        "kind": str(run.kind),
-        "targets": list(run.targets),
-        "pretend": run.pretend,
-        "elapsed": run.elapsed,
-    }
-    if run.outcome is RunOutcome.COMPLETED:
-        if run.kind is RunKind.UNINSTALL:
-            # The journal tells the truth about what the run did: an
-            # uninstall run unmerged these packages, never merged (ADR 0025).
-            payload["unmerged"] = list(run.merged)
-        else:
-            payload["merged"] = list(run.merged)
-            if run.pretend:
-                payload["plan"] = list(run.plan)
-    elif run.outcome is RunOutcome.FAILED:
-        payload["problem_class"] = str(run.problem_class) if run.problem_class else None
-        payload["failed_package"] = run.failed_package
-        payload["reason"] = run.reason
+    payload: dict[str, Any]
+    if run.kind is RunKind.DEPCLEAN and run.pretend:
+        # The depclean check record is the decision the gate reads (design
+        # decision 6): its terminal payload carries the enriched targets
+        # with the file snapshots — the entry shape of the uninstall check
+        # record — plus portage's own summary, notes, and raw lines.
+        payload = _depclean_check_payload(run)
+    else:
+        payload = {
+            "status": str(run.outcome),
+            "kind": str(run.kind),
+            "targets": list(run.targets),
+            "pretend": run.pretend,
+            "elapsed": run.elapsed,
+        }
+        if run.outcome is RunOutcome.COMPLETED:
+            if run.kind in (RunKind.UNINSTALL, RunKind.DEPCLEAN):
+                # The journal tells the truth about what the run did: an
+                # uninstall or depclean run unmerged these packages, never
+                # merged (ADR 0025, add-package-depclean).
+                payload["unmerged"] = list(run.merged)
+            else:
+                payload["merged"] = list(run.merged)
+                if run.pretend:
+                    payload["plan"] = list(run.plan)
+        elif run.outcome is RunOutcome.FAILED:
+            payload["problem_class"] = str(run.problem_class) if run.problem_class else None
+            payload["failed_package"] = run.failed_package
+            payload["reason"] = run.reason
     try:
         session_journal.finalize_record(session, record_id, payload)
     except session_journal.SessionNotFound:

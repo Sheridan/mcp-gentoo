@@ -254,6 +254,12 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         # pins them here.
         "package_install_history",
         "package_uninstall_history",
+        # Registered after the package-history tools: the depclean tools
+        # (add-package-depclean). The canary asserts the complete registered
+        # set, so every tool-adding change pins them here.
+        "depclean_check",
+        "depclean",
+        "depclean_status",
     }
     schema: dict[str, Any] = by_name["inspect_package"].input_schema
     assert schema["properties"]["package"]["type"] == "string"

@@ -33,6 +33,7 @@ from mcp_gentoo import (
     logging_setup,
     news,
     package_build_diagnostics,
+    package_depclean,
     package_dependencies,
     package_documentation,
     package_env,
@@ -161,6 +162,7 @@ def test_build_server_registers_every_tool() -> None:
     add-package-documentation tasks 3.2/4.3,
     add-package-installation tasks 6.1,
     add-package-removal tasks 4.3,
+    add-package-depclean task 3.4,
     add-session-history task 3.3,
     add-config-file-updates task 3.1,
     add-package-history task 2.1)."""
@@ -191,6 +193,7 @@ def test_build_server_registers_every_tool() -> None:
         *package_documentation.TOOL_NAMES,
         *package_install.TOOL_NAMES,
         *package_uninstall.TOOL_NAMES,
+        *package_depclean.TOOL_NAMES,
         *package_build_diagnostics.TOOL_NAMES,
         *config_updates.TOOL_NAMES,
         *session_history.TOOL_NAMES,

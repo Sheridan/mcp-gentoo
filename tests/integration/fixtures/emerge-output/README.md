@@ -49,6 +49,27 @@ the live stream, plain in the end-of-run summary; trap 50):
 | `facts-64-noreplace-does-not-cancel-drift.log` | USE drift forced through a throwaway `PORTAGE_CONFIGROOT=/tmp/cr` copy with one `package.use` entry (`app-arch/gzip static`) — the vdb untouched, `--pretend` only: `--changed-use` and `--noreplace --changed-use` both plan `[ebuild R]` with the `static*` marker (trap 64) |
 | `facts-66-deep-noop-install-path.log` | `--noreplace` and `--noreplace --deep` plan identically (nothing): `--deep` is a no-op on the install path (trap 66) |
 | `facts-67-newuse-subsumption.log` | under the same drift, `--newuse` and `--newuse --changed-use` plan identical merge sets: subsumption (trap 67) |
+| `d1-depclean-pretend.log` | `emerge --depclean --pretend` (exit 0), the planner's real shape: the classic removal block (`selected:`/`protected:`/`omitted:`, `All selected packages: =cat/pkg-ver`) plus the depclean summary lines — **no merge-list entries at either verbosity** (trap 69); one candidate (`app-editors/nano`) on the fresh stand |
+| `d2-depclean-empty.log` | the empty case after the single candidate's real unmerge: `>>> No packages selected for removal by depclean` + `>>> To see reverse dependencies, use --verbose` + `Number to remove:     0` (trap 69) |
+| `d3-depclean-unresolved-deps.log` | abort class (b): after the sync, the installed `efibootmgr-18-r2` requires `sys-apps/pciutils` (not installed) → `Dependencies could not be completely resolved`, exit 1, before any removal list (trap 71) |
+| `d4-depclean-set-abort.log` | abort class (a): `/var/lib/portage/world_sets` referencing `@definitely-not-a-set-xyz` → `!!! Aborting due to set configuration errors`, exit 1 (trap 71) |
+| `d5-depclean-bdeps-y.log` | `--with-bdeps=y`: removal block and summary byte-identical to `d1` — build dependencies are accounted by default on 3.0.83 (trap 72) |
+| `d6-depclean-ask-injection.log` | `EMERGE_DEFAULT_OPTS="--ask"` (tail capture): ignored by the pretend run, exit 0, full list (trap 72) |
+| `d7-depclean-jobs-injection.log` | `EMERGE_DEFAULT_OPTS="--jobs=8"` (tail capture): no effect on the pretend run, exit 0 (trap 72) |
+| `d8-depclean-provided-world.log` | the candidate in both the real world and `package.provided`: **not** selected (`Number to remove:     0`, world count raised) — world membership beats provided, contra the preamble's claim (trap 73) |
+| `d9-unmerge-candidate.log` | a real `emerge --unmerge` of the depclean candidate (`app-editors/nano`): the u1 block format plus the `!!!` system-profile warning, the 5-second countdown, and the `(1 of 1)` marker; ANSI codes survive `--color=n` in the elog section (trap 50 reconfirmed) |
+| `d10-unmerge-batch-25.log` | unmerge at scale (task 1.6): 25 `=cat/pkg-ver` atoms in one run, exit 0, `>>> Unmerging (i of 25)` numbered 1..25 — the per-package regex scales. Also the atom-form facts: a `=cat/pkg` atom without a version → `!!! '=cat/pkg' is not a valid package atom.`, exit 1; an empty atom list → `emerge unmerge can only be used with specific package names`, exit 1 (trap 74) |
+| `d11-depclean-pretend-verbose.log` | the same pretend with `--verbose`: 5182 lines — a `pulled in by:` keep-reason dump for all 751 installed packages between resolution and the removal order; the removal block and summary are identical to `d1`, and neither verbosity prints a slot, a repository, or a size for the candidates (trap 70) |
+
+The `d`-series was captured 2026-12-17 on the fresh golden stand
+(Portage 3.0.83) while verifying the depclean planner and executor
+(openspec change `add-package-depclean`, tasks 1.1–1.6), with a clean
+`EMERGE_DEFAULT_OPTS` except the two injection tests. Two stand facts
+matter for reading them: the world portage actually reads is
+`/var/lib/portage/world` (the commented `/etc/portage/world` copy is
+ignored — a stand quirk worth its own look, flagged out of scope), and
+`qlist -I` prints bare `cat/pkg` names, not cpvs — the vdb directories
+`/var/db/pkg/*/*` are the cpv source when building atom lists (trap 74).
 
 The unit suite's marker fixtures are inline strings derived from these
 captures; these raw logs stay here as the provenance the parsers were

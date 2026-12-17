@@ -196,4 +196,10 @@ far), `completed`, or `failed` — and paginates matches (each
 `{path, type, size, lines, lines_total}`) and errors (each
 `{path, status, reason}`) together with their totals. A job that exceeds
 its storage cap sets `matches_truncated`/`errors_truncated` with the counts
-reached: it never drops results silently.
+reached: it never drops results silently. Every response carries
+`observed_at` — the server's clock at the response moment, in every state
+including `not_found` (the [query conventions](query-conventions.md)
+status convention). The job's `started_at` and `finished_at` render
+through the project's timestamp convention — host-local ISO-8601 with its
+UTC offset — and are `null` while the moment has not happened (a running
+job has no `finished_at`; a `not_found` response carries neither).

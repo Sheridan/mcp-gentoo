@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
 
-from mcp_gentoo import repos_conf, sync_state
+from mcp_gentoo import repos_conf, sync_state, timestamps
 from mcp_gentoo.file_tools import type_name, under_path
 from mcp_gentoo.fs_inputs import FsInputError, compile_pattern, validate_path
 from mcp_gentoo.fs_io import (
@@ -225,8 +225,16 @@ class SearchJob:
                 "errors": [_shape_skip(record) for record in errors],
                 "total_errors": self._total_errors,
                 "errors_truncated": self._errors_truncated,
-                "started_at": self.started_at,
-                "finished_at": self._finished_at,
+                # The project's timestamp convention (ADR 0031): the job's
+                # epochs render through the shared helper; an epoch that has
+                # not happened yet (the job still running) passes through as
+                # None — the helper's overloads carry the optional contract.
+                "started_at": timestamps.format_local(self.started_at),
+                "finished_at": (
+                    timestamps.format_local(self._finished_at)
+                    if self._finished_at is not None
+                    else None
+                ),
                 "reason": self._failure_reason,
             }
 
@@ -560,20 +568,30 @@ def handle_search_status(
 
     Statuses: ``ok`` and ``not_found``.
 
+    Every response carries ``observed_at`` — the server's clock at the
+    response moment, in every state (the status convention). The job's
+    ``started_at``/``finished_at`` render through the project's timestamp
+    convention — host-local ISO-8601 with its UTC offset — and are ``null``
+    while the moment has not happened (a running job has no ``finished_at``;
+    a ``not_found`` response carries neither).
+
     Args:
         search_id: The id ``search_files`` returned.
         offset: How many entries to skip (at least 0).
         limit: The page size (at least 1, default 512, no hard maximum).
 
     Returns:
-        A JSON-compatible dict with ``status``, ``search_id``, ``phase``,
+        A JSON-compatible dict with ``status``, ``observed_at`` (the
+        server's clock at the response moment), ``search_id``, ``phase``,
         ``roots``, ``name``, ``content``, ``scanned``, ``matches`` (the
         page, each ``{path, type, size, lines, lines_total}``),
         ``total_matches``, ``matches_truncated``, ``errors`` (the page,
         each ``{path, status, reason}``), ``total_errors``,
-        ``errors_truncated``, ``started_at``, ``finished_at``, and
-        ``reason`` (``null`` unless the job failed).
+        ``errors_truncated``, ``started_at`` and ``finished_at`` (host-local
+        ISO-8601 with offset, or ``null``), and ``reason`` (``null`` unless
+        the job failed).
     """
+    observed_at = timestamps.format_local(time.time())
     shape: dict[str, Any] = {
         "search_id": search_id,
         "phase": None,
@@ -594,6 +612,7 @@ def handle_search_status(
     if job is None:
         return {
             "status": str(FsStatus.NOT_FOUND),
+            "observed_at": observed_at,
             "reason": (
                 f"no search job with id {search_id!r} — jobs live in the server's "
                 "memory and die with it; launch a new search with search_files"
@@ -601,7 +620,7 @@ def handle_search_status(
             **shape,
         }
     _require_page(offset, limit)
-    return {"status": OK, **job.snapshot(offset, limit)}
+    return {"status": OK, "observed_at": observed_at, **job.snapshot(offset, limit)}
 
 
 READ_ONLY = ToolAnnotations(read_only_hint=True)

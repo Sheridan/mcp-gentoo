@@ -113,6 +113,19 @@ database lock killed it, `unknown` otherwise) and emerge's raw lines;
 `cancelled`; `orphaned` with the surviving pid. Strictly read-only — the
 install tools' `install_status` reports install, update, and pretend runs.
 
+Every response carries `observed_at` — the server's clock at the response
+moment, in every state. While the run is `running`, the payload carries a
+`history_hint`: the interval's history lives in the emerge log and
+`package_uninstall_history` reports it. The poll loop reports the current
+state **plus the interval**: window the history tool between the previous
+poll's `observed_at` and this one, bootstrapping the first window from
+`started_at`. Two caveats travel with the recipe: the package being
+unmerged may read `failed: true` in the history until its completion line
+lands — `uninstall_status` is authoritative for the run's state — and the
+log is host-wide, so an operator's direct emerge falls inside the window
+too, and its lines may lag slightly. Uninstall runs have no pretend mode,
+so every `running` response carries the hint.
+
 The leftover report diffs the journal snapshot against the disk: the files
 that survived the unmerge, per package, paginated with counts and total
 size. What survive is exactly what CONTENTS never recorded — runtime data,

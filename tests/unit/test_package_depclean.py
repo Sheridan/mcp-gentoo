@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,17 @@ CPV = "app-editors/nano-9.3"
 CPV2 = "app-doc/guide-1.0"
 
 SUMMARY = {"installed": 752, "world": 28, "system": 50, "required": 751, "to_remove": 1}
+
+_ISO_WITH_OFFSET = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
+
+
+def _assert_observed_at(result: dict[str, Any]) -> None:
+    """Every status response carries the server's clock at the response
+    moment — ISO-8601 with its UTC offset, the query-conventions
+    convention — so a history window can anchor on it without conversion."""
+    observed = result.get("observed_at")
+    assert isinstance(observed, str), f"observed_at missing or not a string: {observed!r}"
+    assert _ISO_WITH_OFFSET.match(observed), f"observed_at not ISO-8601 with offset: {observed!r}"
 
 
 @pytest.fixture
@@ -310,6 +322,8 @@ def test_depclean_refuses_behind_a_busy_slot(
 def test_status_idle(journal_session: str, host: dict[str, Any], slot_env: None) -> None:
     payload = package_depclean.handle_depclean_status()
     assert payload["status"] == "idle"
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_status_reports_another_kind_as_idle(
@@ -319,6 +333,8 @@ def test_status_reports_another_kind_as_idle(
     payload = package_depclean.handle_depclean_status()
     assert payload["status"] == "idle"
     assert "install" in payload["reason"]
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_status_running_planner(journal_session: str, host: dict[str, Any], slot_env: None) -> None:
@@ -328,6 +344,25 @@ def test_status_running_planner(journal_session: str, host: dict[str, Any], slot
     assert payload["state"] == "resolving"
     assert payload["pretend"] is True
     assert "removal list" in payload["reason"]
+    _assert_observed_at(payload)
+    # The planner unmerges nothing — a hint pointing at the unmerge history
+    # would promise what the run cannot deliver (design decision 4).
+    assert "history_hint" not in payload
+
+
+def test_status_running_executor_carries_the_history_hint(
+    journal_session: str, host: dict[str, Any], slot_env: None
+) -> None:
+    """The real (non-pretend) run's ``running`` payload points the poller at
+    the interval's unmerge history — the hint speaks of the interval as a
+    whole, never of one package."""
+    assert install_state.try_begin(RunKind.DEPCLEAN, (CPV,), False) is None
+    payload = package_depclean.handle_depclean_status()
+    assert payload["status"] == "running"
+    assert payload["pretend"] is False
+    assert "package_uninstall_history" in payload["history_hint"]
+    assert "unmerged since the last poll" in payload["history_hint"]
+    _assert_observed_at(payload)
 
 
 def _completed_planner_plan() -> DepcleanPlan:
@@ -359,6 +394,8 @@ def test_status_completed_planner_reports_the_removal_list(
     assert payload["summary"] == SUMMARY
     assert payload["notes"]
     assert "resolver" in payload["reason"]
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_status_completed_empty_planner_says_the_host_is_clean(
@@ -425,6 +462,8 @@ def test_status_completed_executor_reports_leftovers(
     assert leftovers["files"][0]["path"] == str(survivor)
     assert leftovers["by_package"] == [{"cpv": CPV, "count": 1, "size": survivor.stat().st_size}]
     assert "delete_path" in payload["reason"]
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_status_completed_executor_without_a_snapshot(
@@ -449,6 +488,8 @@ def test_status_failed_planner_and_executor_next_steps(
     assert payload["status"] == "failed"
     assert payload["problem_class"] == "unknown"
     assert "depclean_check again" in payload["next_step"]
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
     install_state.reset()
     assert install_state.try_begin(RunKind.DEPCLEAN, (CPV,), False) is None
@@ -456,6 +497,8 @@ def test_status_failed_planner_and_executor_next_steps(
     payload = package_depclean.handle_depclean_status()
     assert payload["problem_class"] == "lock"
     assert "depclean_check first" in payload["next_step"]
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_status_cancelled(journal_session: str, host: dict[str, Any], slot_env: None) -> None:
@@ -464,6 +507,8 @@ def test_status_cancelled(journal_session: str, host: dict[str, Any], slot_env: 
     payload = package_depclean.handle_depclean_status()
     assert payload["status"] == "cancelled"
     assert "cancel_install" in payload["reason"]
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_status_detects_an_orphan(
@@ -474,6 +519,8 @@ def test_status_detects_an_orphan(
     payload = package_depclean.handle_depclean_status()
     assert payload["status"] == "orphaned"
     assert payload["pid"] == os.getpid()
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 # --- registration and the operator contract (tasks 3.2, 3.4) ----------------------------

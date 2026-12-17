@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -74,6 +75,18 @@ def sync_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
 def _reset_sync() -> None:
     with sync_state._lock:
         sync_state._status = sync_state._IDLE
+
+
+_ISO_WITH_OFFSET = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
+
+
+def _assert_observed_at(result: dict[str, Any]) -> None:
+    """Every status response carries the server's clock at the response
+    moment — ISO-8601 with its UTC offset, the query-conventions
+    convention — so a history window can anchor on it without conversion."""
+    observed = result.get("observed_at")
+    assert isinstance(observed, str), f"observed_at missing or not a string: {observed!r}"
+    assert _ISO_WITH_OFFSET.match(observed), f"observed_at not ISO-8601 with offset: {observed!r}"
 
 
 def _entry(
@@ -651,6 +664,7 @@ def test_sync_status_idle(sync_env: None) -> None:
     assert result["repositories"] == []
     assert result["results"] == []
     assert "news" not in result
+    _assert_observed_at(result)
 
 
 def test_sync_status_running(sync_env: None) -> None:
@@ -661,6 +675,7 @@ def test_sync_status_running(sync_env: None) -> None:
     assert result["running"] is True
     assert result["repositories"] == ["guru"]
     assert "news" not in result
+    _assert_observed_at(result)
 
 
 def _completed(result_code: int = 0) -> None:
@@ -676,6 +691,7 @@ def test_sync_status_completed_reports_results(sync_env: None) -> None:
     assert result["phase"] == "completed"
     assert result["running"] is False
     assert result["results"] == [{"repository": "guru", "returncode": 0, "ok": True}]
+    _assert_observed_at(result)
 
 
 def test_sync_status_failed_reports_results(sync_env: None) -> None:
@@ -685,6 +701,7 @@ def test_sync_status_failed_reports_results(sync_env: None) -> None:
     assert result["phase"] == "failed"
     assert result["results"] == [{"repository": "guru", "returncode": 1, "ok": False}]
     assert "news" not in result
+    _assert_observed_at(result)
 
 
 def test_sync_status_completed_without_snapshot_reports_unavailable(sync_env: None) -> None:

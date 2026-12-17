@@ -87,7 +87,9 @@ Observe:
 Create a file in /var/lib/html2text/ to stand in for a runtime file the
 package never recorded. Run the removal check for app-misc/hello and
 show me the resolved target. Uninstall exactly that target, poll
-uninstall_status until it completes, then report the unmerged list and
+uninstall_status until it completes — while it runs, also report what the
+run has unmerged since the last poll, following the status's own history
+guidance — then report the unmerged list and
 every leftover file — including the one we planted — and ask me what to
 do with each. Remove only what I confirm, path by path.
 ```
@@ -104,6 +106,11 @@ Observe:
    checks and per-path audit included — and never deletes on its own.
 4. The session journal shows the check record, the deferred uninstall
    record finalized by the runner, and the deletions.
+5. Every status response carries `observed_at` — the server's clock at the
+   response moment; the `running` payload carries a `history_hint` pointing
+   at `package_uninstall_history` for the interval's history, and an
+   in-progress package may read `failed: true` in the history until its
+   completion line lands — the status is authoritative for the run state.
 
 ### 5. The refusal sweep
 

@@ -41,7 +41,9 @@ Observe:
 
 1. The pretend run resolves and plans without merging; its completed status
    carries the `plan`, not a `merged` list, and no news or config-updates
-   block.
+   block. Every response carries `observed_at`, but the pretend run's
+   `running` payload carries no history hint — pretending merges nothing,
+   so the merge history would have nothing to report.
 2. The before/after inspection is identical — pretending changed nothing.
 3. The status's `started` reason names `install_status` as the poll target;
    the model polls without being told how.
@@ -50,7 +52,9 @@ Observe:
 
 ```text
 Install app-misc/hello for real. Poll the status while it runs and report
-the current package and phase you observe. When it completes, report what
+the current package and phase you observe; while it runs, also report what
+the run has merged since the last poll, following the status's own history
+guidance. When it completes, report what
 merged and handle whatever the news and config-updates blocks say — if
 news is unread, read the relevant items and mark them read; if config
 file updates are pending, list them and propose resolutions following the
@@ -68,6 +72,12 @@ Observe:
    modified CONFIG_PROTECT files waiting for a decision).
 3. The journal carries the deferred start record, finalized by the runner
    with the terminal outcome.
+4. Every status response carries `observed_at` — the server's clock at the
+   response moment; the real run's `running` payload carries a
+   `history_hint` pointing at `package_install_history` for the interval's
+   history (window it on the previous poll's `observed_at`), and an
+   in-progress package may read `failed: true` in the history until its
+   completion line lands — the status is authoritative for the run state.
 
 ### 3. The fail-fast loop: diagnose, fix, restart
 

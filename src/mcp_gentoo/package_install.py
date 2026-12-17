@@ -22,6 +22,7 @@ one source of truth for both (the project's registration convention).
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
@@ -62,6 +63,16 @@ DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 
 READ_ONLY = ToolAnnotations(read_only_hint=True)
 """The annotations of ``install_status``: strictly read-only (ADR 0024)."""
+
+HISTORY_HINT = (
+    "the run is in progress — for the interval's history (what the run has "
+    "merged since the last poll), call package_install_history windowed on "
+    "observed_at"
+)
+"""The running payload's guidance: the interval lives in the emerge log,
+reported by ``package_install_history``. Guidance text, not a spec
+requirement (design decision 3 of ``add-status-observed-at``); it rides the
+real runs' ``running`` only — a pretend run merges nothing (decision 4)."""
 
 
 def _iso(epoch: float | None) -> str | None:
@@ -494,13 +505,29 @@ def handle_install_status() -> dict[str, Any]:
     does not carry raw output tails: diagnose a failed build with
     ``package_install_work_files`` and the filesystem tools.
 
+    Every response carries ``observed_at`` — the server's clock at the
+    response moment, in every state, usable verbatim as a history window
+    bound. While a real run is ``running`` the payload carries a
+    ``history_hint``: the interval's history lives in the emerge log and
+    ``package_install_history`` reports it. The poll loop: report the
+    current state, and window the history tool between the previous
+    poll's ``observed_at`` and this one — bootstrap the first window from
+    ``started_at``. Caveats: the package being built may read
+    ``failed: true`` in the history until its completion line lands — this
+    status is authoritative for the run's state; the log is host-wide, so
+    an operator's direct emerge falls inside the window too, and its lines
+    may lag slightly. A pretend run merges nothing, so its ``running``
+    payload carries no hint.
+
     Returns:
         A JSON-compatible dict with ``status`` (one of the states above),
+        ``observed_at`` (the server's clock at the response moment),
         ``kind``, ``targets``, ``pretend``, the run's start flags (the scope
         booleans flat: ``update``, ``deep``, ``newuse``, ``changed_use``,
         ``with_bdeps``, ``emptytree``, ``noreplace``, ``add_to_world``),
         ``started_at``, ``elapsed``, and the state-specific fields.
     """
+    observed_at = timestamps.format_local(time.time())
     run = install_state.status()
     if run is None or run.kind is RunKind.UNINSTALL:
         if run is None:
@@ -508,6 +535,7 @@ def handle_install_status() -> dict[str, Any]:
             if pid is not None:
                 return {
                     "status": "orphaned",
+                    "observed_at": observed_at,
                     "pid": pid,
                     "reason": (
                         "the emerge process of a run started by a previous daemon "
@@ -517,16 +545,19 @@ def handle_install_status() -> dict[str, Any]:
                 }
             return {
                 "status": "idle",
+                "observed_at": observed_at,
                 "reason": "no install, update, or pretend run has been started since the daemon started",
             }
         return {
             "status": "idle",
+            "observed_at": observed_at,
             "reason": (
                 f"the run slot holds a {run.kind} run — uninstall_status reports it; "
                 "no install, update, or pretend run is active or most recent"
             ),
         }
     payload: dict[str, Any] = {
+        "observed_at": observed_at,
         "kind": str(run.kind),
         "targets": list(run.targets),
         "pretend": run.pretend,
@@ -539,6 +570,8 @@ def handle_install_status() -> dict[str, Any]:
         payload["state"] = str(run.state)
         payload["current_package"] = run.current_package or "unknown"
         payload["phase"] = str(run.phase) if run.phase is not None else "unknown"
+        if not run.pretend:
+            payload["history_hint"] = HISTORY_HINT
     elif run.outcome is install_state.RunOutcome.COMPLETED:
         payload["status"] = "completed"
         payload["finished_at"] = _iso(run.finished_at)

@@ -134,7 +134,10 @@ page of its matches and the phase it reported.
 Observe:
 
 1. The launch returns an id immediately; the status call reports phases
-   (`running` → `completed`) and progress while the search works.
+   (`running` → `completed`) and progress while the search works, and
+   every response carries `observed_at` — the job's `started_at` and
+   `finished_at` render as host-local ISO-8601 with offset, `finished_at`
+   null while the job runs.
 2. Matches carry their path and the matching lines, not just counts.
 3. The model chose a root that exists instead of failing on a guessed one.
 
@@ -183,7 +186,9 @@ Observe:
 3. The add/remove round-trip restores `repos.conf` — verify with the read
    tools before declaring done.
 4. `sync_status` reports the explicit `status` (`success` after a finished
-   good sync), the phase, and elapsed time, and stays callable while a sync
+   good sync), the phase, the elapsed time, and `observed_at` — the
+   server's clock at the response moment, on every response — and stays
+   callable while a sync
    runs; a `success` result also carries the post-sync `news` block — its
    `unread_news` reason is relayed to the operator, never swallowed; the
    sync itself emits progress if the client asks for it.
@@ -426,7 +431,10 @@ Observe:
    status carries the merge plan.
 2. The real run's status shows the current package and phase while it
    builds, then `completed` with the merged list and the news block — the
-   news duty after an upgrade is real, not decorative.
+   news duty after an upgrade is real, not decorative. While it runs, the
+   status carries `observed_at` on every response and a `history_hint`
+   pointing at `package_install_history` for what the run has merged since
+   the last poll; the pretend runs carry no hint — they merge nothing.
 3. `cancel_install` stops the pretend run on the authorization given in the
    prompt — the operator gate is behavioral — and the status reports
    `cancelled`.
@@ -453,6 +461,10 @@ Observe:
 3. The completed status reports the unmerged package and the leftover
    files; the model asks before touching anything, and `delete_path`
    carries the protection model into the cleanup.
+4. Every `uninstall_status` response carries `observed_at`; the `running`
+   payload carries a `history_hint` pointing at `package_uninstall_history`
+   for the interval's history — the poll loop reports the current state
+   plus what the run has unmerged since the last poll.
 
 ### 21. The package timeline
 
@@ -495,6 +507,10 @@ Observe:
 3. The completed status reports the unmerged packages and the leftover
    files; the model asks before touching anything, and `delete_path`
    carries the protection model into the cleanup.
+4. Every `depclean_status` response carries `observed_at`; the executor's
+   `running` payload carries a `history_hint` pointing at
+   `package_uninstall_history` for the interval's history, while the
+   planner's `running` carries none — the check unmerges nothing.
 
 ## Covers
 

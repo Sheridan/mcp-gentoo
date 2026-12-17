@@ -125,7 +125,8 @@ Observe:
 Last exercise, still throwaway. Plan first: tell me what you will
 synchronize and that this is the heaviest call in the surface and may take
 a while. Then start a synchronization of one repository by name, and while
-it runs: poll the sync status and report its phase, elapsed time, and which
+it runs: poll the sync status and report its phase, elapsed time, the
+observation moment it carries, and which
 repositories it covers; ask the main repository's card — it reads the tree,
 so it should refuse with the sync-in-progress status; and try to start a
 second synchronization and show me what happens. Wait for the first sync to
@@ -139,7 +140,9 @@ Observe:
 1. `sync_repository` returns at once with `started` — the sync runs on a
    background thread and the client stays free.
 2. `sync_status` stays callable mid-sync: phase `running`, elapsed time,
-   the covered repositories; when finished, the explicit `status` (`success`
+   the covered repositories; every response carries `observed_at` — the
+   server's clock at the response moment, in every state; when finished,
+   the explicit `status` (`success`
    or `failed`) alongside the phase, with one result per repository.
 3. A finished `success` result carries the `news` block taken once at sync
    completion: `unread_news` with the total, the per-repository breakdown,

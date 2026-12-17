@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -823,12 +824,15 @@ def handle_sync_status() -> dict[str, Any]:
     Read only, and the pull-style window into a background sync: it stays
     callable while a synchronization runs, reporting its phase, the repositories
     it covers, how long it has been going, and — once finished — a result per
-    repository. It reads no tree, so a sync guard never refuses it.
+    repository. It reads no tree, so a sync guard never refuses it. Every
+    response carries ``observed_at`` — the server's clock at the response
+    moment, in every state (the status convention).
 
     Returns:
         A JSON-compatible dict with ``status`` (``idle``, ``running``,
         ``success``, or ``failed`` — the explicit outcome, mapped from
-        ``phase``), ``phase`` (``idle``, ``running``, ``completed``, or
+        ``phase``), ``observed_at`` (the server's clock at the response
+        moment), ``phase`` (``idle``, ``running``, ``completed``, or
         ``failed``), ``running``, ``repositories``, ``elapsed`` in seconds,
         and ``results`` — one ``{repository, returncode, ok}`` per
         repository, empty until the sync finishes. When ``status`` is
@@ -843,6 +847,7 @@ def handle_sync_status() -> dict[str, Any]:
         "status": (
             "success" if status.phase is sync_state.SyncPhase.COMPLETED else str(status.phase)
         ),
+        "observed_at": timestamps.format_local(time.time()),
         "phase": str(status.phase),
         "running": status.phase is sync_state.SyncPhase.RUNNING,
         "repositories": list(status.repositories),

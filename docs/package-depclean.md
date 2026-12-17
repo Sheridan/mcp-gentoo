@@ -121,6 +121,19 @@ otherwise — the reason carries emerge's raw lines); `cancelled`;
 never finalizes; `install_status` may surface a depclean run by kind, and
 `uninstall_status` never does.
 
+Every response carries `observed_at` — the server's clock at the response
+moment, in every state. While the executor run is `running`, the payload
+carries a `history_hint`: the interval's history lives in the emerge log
+and `package_uninstall_history` reports it. The poll loop reports the
+current state **plus the interval**: window the history tool between the
+previous poll's `observed_at` and this one, bootstrapping the first
+window from `started_at`. Two caveats travel with the recipe: the package
+being unmerged may read `failed: true` in the history until its
+completion line lands — `depclean_status` is authoritative for the run's
+state — and the log is host-wide, so an operator's direct emerge falls
+inside the window too, and its lines may lag slightly. The planner run
+unmerges nothing, so its `running` payload carries no hint.
+
 The leftover report is the removal capability's diff, over this
 capability's records: the check's journal snapshot against the disk, per
 package, paginated with counts and total size. What survives is exactly

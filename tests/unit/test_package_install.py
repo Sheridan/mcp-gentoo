@@ -10,6 +10,7 @@ The journal tests run inside the ``journal_session`` fixture.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,18 @@ def _no_portage(monkeypatch: pytest.MonkeyPatch, *, opts: str | None = None) -> 
     monkeypatch.setattr(package_install.portage_read, "is_valid_atom", lambda atom: True)
     monkeypatch.setattr(package_install.portage_read, "get_emerge_default_opts", lambda: opts)
     monkeypatch.setattr(package_install.portage_sets, "set_exists", lambda name: True)
+
+
+_ISO_WITH_OFFSET = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
+
+
+def _assert_observed_at(result: dict[str, Any]) -> None:
+    """Every status response carries the server's clock at the response
+    moment — ISO-8601 with its UTC offset, the query-conventions
+    convention — so a history window can anchor on it without conversion."""
+    observed = result.get("observed_at")
+    assert isinstance(observed, str), f"observed_at missing or not a string: {observed!r}"
+    assert _ISO_WITH_OFFSET.match(observed), f"observed_at not ISO-8601 with offset: {observed!r}"
 
 
 # --- validation ------------------------------------------------------------------------
@@ -336,6 +349,8 @@ def test_the_emptytree_description_carries_the_operator_gate() -> None:
 def test_status_idle_before_any_run(install_env: None) -> None:
     result = package_install.handle_install_status()
     assert result["status"] == "idle"
+    _assert_observed_at(result)
+    assert "history_hint" not in result
 
 
 def test_status_orphaned_from_the_pid_file(install_env: None) -> None:
@@ -344,6 +359,8 @@ def test_status_orphaned_from_the_pid_file(install_env: None) -> None:
     result = package_install.handle_install_status()
     assert result["status"] == "orphaned"
     assert result["pid"] == os.getpid()
+    _assert_observed_at(result)
+    assert "history_hint" not in result
 
 
 def test_status_idle_while_an_uninstall_run_holds_the_slot(install_env: None) -> None:
@@ -356,6 +373,7 @@ def test_status_idle_while_an_uninstall_run_holds_the_slot(install_env: None) ->
     assert "uninstall_status" in result["reason"]
     assert "merged" not in result
     assert "kind" not in result
+    _assert_observed_at(result)
 
 
 def test_status_idle_while_an_uninstall_run_is_running(install_env: None) -> None:
@@ -379,6 +397,21 @@ def test_status_running_reports_package_and_phase(install_env: None) -> None:
     assert result["current_package"] == "app-misc/hello-2.12.3"
     assert result["phase"] == "compile"
     assert result["kind"] == "install"
+    _assert_observed_at(result)
+    # A real run in progress points the poller at the interval's history.
+    assert "package_install_history" in result["history_hint"]
+    assert "merged since the last poll" in result["history_hint"]
+
+
+def test_status_running_pretend_carries_no_history_hint(install_env: None) -> None:
+    """A pretend run merges nothing — a hint pointing at the merge history
+    would promise what the run cannot deliver (design decision 4)."""
+    install_state.try_begin(RunKind.INSTALL, ("app-misc/hello",), True)
+    result = package_install.handle_install_status()
+    assert result["status"] == "running"
+    assert result["pretend"] is True
+    assert "history_hint" not in result
+    _assert_observed_at(result)
 
 
 def test_status_running_degrades_to_unknown(install_env: None) -> None:
@@ -431,6 +464,9 @@ def test_status_completed_carries_merged_and_news(install_env: None) -> None:
     assert result["config_updates"]["status"] == "unavailable"
     assert "no config-updates snapshot" in result["config_updates"]["reason"]
     assert not result["started_at"].endswith("Z")
+    _assert_observed_at(result)
+    # The hint rides the running state only — completed carries the list.
+    assert "history_hint" not in result
 
 
 def test_status_completed_carries_the_config_updates_snapshot(install_env: None) -> None:
@@ -545,6 +581,8 @@ def test_status_failed_classifies_with_next_steps(install_env: None) -> None:
     assert result["failed_package"] == "mcgtest/mcgtest-fail-1.0"
     assert result["phase"] == "compile"
     assert "package_install_work_files" in result["next_step"]
+    _assert_observed_at(result)
+    assert "history_hint" not in result
 
 
 def test_status_failed_resolution_points_at_the_reason(install_env: None) -> None:
@@ -567,6 +605,8 @@ def test_status_cancelled_explains_the_restart(install_env: None) -> None:
     result = package_install.handle_install_status()
     assert result["status"] == "cancelled"
     assert "restarting" in result["reason"]
+    _assert_observed_at(result)
+    assert "history_hint" not in result
 
 
 # --- cancel_install ----------------------------------------------------------------------------

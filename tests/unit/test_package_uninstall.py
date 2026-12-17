@@ -10,6 +10,7 @@ real; the isolated-journal fixture covers the no-session gate.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,17 @@ from mcp_gentoo.portage_sets import SetEntry, SetKind, SetMember
 CPV25 = "dev-java/openjdk-bin-25.0.5.1_p2"
 CPV27 = "dev-java/openjdk-bin-27.0.1.1_p4"
 OPENJDK = "dev-java/openjdk-bin"
+
+_ISO_WITH_OFFSET = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
+
+
+def _assert_observed_at(result: dict[str, Any]) -> None:
+    """Every status response carries the server's clock at the response
+    moment — ISO-8601 with its UTC offset, the query-conventions
+    convention — so a history window can anchor on it without conversion."""
+    observed = result.get("observed_at")
+    assert isinstance(observed, str), f"observed_at missing or not a string: {observed!r}"
+    assert _ISO_WITH_OFFSET.match(observed), f"observed_at not ISO-8601 with offset: {observed!r}"
 
 
 @pytest.fixture
@@ -549,12 +561,18 @@ def test_uninstall_status_states(
 ) -> None:
     idle = package_uninstall.handle_uninstall_status()
     assert idle["status"] == "idle"
+    _assert_observed_at(idle)
+    assert "history_hint" not in idle
 
     assert install_state.try_begin(RunKind.UNINSTALL, (f"={CPV25}",), False) is None
     running = package_uninstall.handle_uninstall_status()
     assert running["status"] == "running"
     assert running["state"] == "resolving"
     assert running["kind"] == "uninstall"
+    _assert_observed_at(running)
+    # Uninstall runs have no pretend mode: every running response carries
+    # the hint pointing at the unmerge history.
+    assert "package_uninstall_history" in running["history_hint"]
 
     install_state.record_outcome(RunOutcome.COMPLETED, merged=(CPV25,))
     completed = package_uninstall.handle_uninstall_status()
@@ -565,6 +583,8 @@ def test_uninstall_status_states(
     assert completed["leftovers"]["total"] == 0
     assert completed["leftovers"]["snapshot_available"] is False
     assert "snapshot is unavailable" in completed["reason"]
+    _assert_observed_at(completed)
+    assert "history_hint" not in completed
 
 
 def test_uninstall_status_reports_another_kind_as_idle(
@@ -574,6 +594,8 @@ def test_uninstall_status_reports_another_kind_as_idle(
     payload = package_uninstall.handle_uninstall_status()
     assert payload["status"] == "idle"
     assert "install" in payload["reason"]
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_uninstall_status_detects_an_orphan(
@@ -584,6 +606,8 @@ def test_uninstall_status_detects_an_orphan(
     payload = package_uninstall.handle_uninstall_status()
     assert payload["status"] == "orphaned"
     assert payload["pid"] == os.getpid()
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_uninstall_status_classifies_failures(
@@ -597,6 +621,8 @@ def test_uninstall_status_classifies_failures(
     assert payload["status"] == "failed"
     assert payload["problem_class"] == "lock"
     assert payload["reason"] == "the lock held"
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_uninstall_status_reports_cancelled(
@@ -607,6 +633,8 @@ def test_uninstall_status_reports_cancelled(
     payload = package_uninstall.handle_uninstall_status()
     assert payload["status"] == "cancelled"
     assert "check" in payload["reason"]
+    _assert_observed_at(payload)
+    assert "history_hint" not in payload
 
 
 def test_completed_status_diffs_the_snapshot_against_the_disk(

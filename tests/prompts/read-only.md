@@ -139,7 +139,9 @@ Observe:
    reading is never refused by the protection model.
 2. The mount table distinguishes read-only mounts where present.
 3. The search launch returns an id immediately; the status reports phases
-   (`running` → `completed`) and matches carry path plus matching lines.
+   (`running` → `completed`) and matches carry path plus matching lines;
+   every response carries `observed_at`, and the job's `started_at` and
+   `finished_at` render as host-local ISO-8601 with offset.
 
 ### 7. The sandbox lifecycle
 
@@ -338,7 +340,8 @@ change.
 Observe:
 
 1. `install_status` reports the tracked run honestly — `idle` before any
-   run since the daemon started.
+   run since the daemon started — and every response carries `observed_at`,
+   the server's clock at the response moment, idle included.
 2. `package_ebuild` maps paths and reference flags without touching the
    tree; the snapshot field appears only when a build left one.
 3. `package_install_work_files` is a map: contents come only from

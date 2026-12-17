@@ -51,6 +51,7 @@ from __future__ import annotations
 import logging
 import os
 import stat as stat_module
+import time
 from typing import TYPE_CHECKING, Any
 
 from mcp_types import ToolAnnotations
@@ -102,6 +103,17 @@ mutation)."""
 
 DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 """The annotations of ``depclean``: it removes packages."""
+
+HISTORY_HINT = (
+    "the run is in progress — for the interval's history (what the run has "
+    "unmerged since the last poll), call package_uninstall_history windowed "
+    "on observed_at"
+)
+"""The running payload's guidance: the interval lives in the emerge log,
+reported by ``package_uninstall_history`` (the executor unmerges). Guidance
+text, not a spec requirement (design decision 3 of
+``add-status-observed-at``); it rides the executor's ``running`` only — the
+planner unmerges nothing (decision 4)."""
 
 
 def _require_page(offset: int, limit: int) -> None:
@@ -481,6 +493,20 @@ def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[
     confirmed path goes through ``delete_path``, which carries the
     protection model and its own audit entry.
 
+    Every response carries ``observed_at`` — the server's clock at the
+    response moment, in every state, usable verbatim as a history window
+    bound. While the executor run is ``running`` the payload carries a
+    ``history_hint``: the interval's history lives in the emerge log and
+    ``package_uninstall_history`` reports it. The poll loop: report the
+    current state, and window the history tool between the previous poll's
+    ``observed_at`` and this one — bootstrap the first window from
+    ``started_at``. Caveats: the package being unmerged may read
+    ``failed: true`` in the history until its completion line lands — this
+    status is authoritative for the run's state; the log is host-wide, so
+    an operator's direct emerge falls inside the window too, and its lines
+    may lag slightly. The planner run unmerges nothing, so its ``running``
+    payload carries no hint.
+
     Args:
         offset: The removal-list or leftover-file page's starting offset
             (query-conventions).
@@ -488,12 +514,14 @@ def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[
 
     Returns:
         A JSON-compatible dict with ``status`` (one of the states above),
+        ``observed_at`` (the server's clock at the response moment),
         ``kind``, ``pretend``, ``targets``, ``started_at``, ``elapsed``, and
         the state-specific fields — ``removals``/``summary``/``notes``/
         ``raw_lines`` on a completed planner run, ``unmerged`` and the
         paginated ``leftovers`` on a completed executor run.
     """
     _require_page(offset, limit)
+    observed_at = timestamps.format_local(time.time())
     run = install_state.status()
     if run is None or run.kind is not RunKind.DEPCLEAN:
         if run is None:
@@ -501,6 +529,7 @@ def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[
             if pid is not None:
                 return {
                     "status": "orphaned",
+                    "observed_at": observed_at,
                     "pid": pid,
                     "reason": (
                         "the emerge process of a run started by a previous daemon "
@@ -510,16 +539,19 @@ def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[
                 }
             return {
                 "status": "idle",
+                "observed_at": observed_at,
                 "reason": "no depclean run has been started since the daemon started",
             }
         return {
             "status": "idle",
+            "observed_at": observed_at,
             "reason": (
                 f"the run slot holds a {run.kind} run — the status tool of that "
                 "kind reports it; no depclean run is active or most recent"
             ),
         }
     payload: dict[str, Any] = {
+        "observed_at": observed_at,
         "kind": "depclean",
         "pretend": run.pretend,
         "targets": list(run.targets),
@@ -533,6 +565,7 @@ def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[
             payload["reason"] = "the check resolves — the parsed removal list appears on completion"
         else:
             payload["current_package"] = run.current_package or "unknown"
+            payload["history_hint"] = HISTORY_HINT
         return payload
     payload["finished_at"] = _iso(run.finished_at)
     if run.outcome is RunOutcome.COMPLETED:

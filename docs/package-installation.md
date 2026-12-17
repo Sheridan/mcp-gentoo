@@ -122,6 +122,19 @@ Every reported state carries the run's **start flags** flat (`update`,
 varies run to run, and the status is the window clients poll — the flags
 ride it so the scope is inspectable without the journal.
 
+Every response also carries `observed_at` — the server's clock at the
+response moment, in every state. While a real run is `running`, the
+payload carries a `history_hint`: the interval's history lives in the
+emerge log and `package_install_history` reports it. The poll loop
+reports the current state **plus the interval**: window the history tool
+between the previous poll's `observed_at` and this one, bootstrapping the
+first window from `started_at`. Two caveats travel with the recipe: the
+package being built may read `failed: true` in the history until its
+completion line lands — `install_status` is authoritative for the run's
+state — and the log is host-wide, so an operator's direct emerge falls
+inside the window too, and its lines may lag slightly. A pretend run
+merges nothing, so its `running` payload carries no hint.
+
 ### The failure vocabulary
 
 The `problem_class` enum is stable and spec'd — fetch, digest, mask,

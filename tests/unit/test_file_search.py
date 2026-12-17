@@ -12,6 +12,7 @@ worker thread is polled to completion with a deadline so tests never hang.
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,16 @@ def launch(roots: list[str], name: str = "", content: str = "") -> dict[str, Any
 
 def status(search_id: str, offset: int = 0, limit: int = 512) -> dict[str, Any]:
     return file_search.handle_search_status(search_id, offset=offset, limit=limit)
+
+
+_ISO_WITH_OFFSET = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
+
+
+def _assert_convention_timestamp(value: Any) -> None:
+    """A reported timestamp renders through the project's convention:
+    host-local ISO-8601 with its UTC offset (ADR 0031)."""
+    assert isinstance(value, str), f"timestamp not a string: {value!r}"
+    assert _ISO_WITH_OFFSET.match(value), f"timestamp not ISO-8601 with offset: {value!r}"
 
 
 def wait_for(search_id: str, timeout: float = 10.0) -> dict[str, Any]:
@@ -59,6 +70,28 @@ def test_unknown_id_reports_not_found() -> None:
     result = status("doesnotexist")
     assert result["status"] == "not_found"
     assert "memory" in result["reason"]
+    # The not_found branch carries the observation moment like every other
+    # state; the job's timestamps never happened and pass through as None.
+    _assert_convention_timestamp(result["observed_at"])
+    assert result["started_at"] is None
+    assert result["finished_at"] is None
+
+
+def test_status_timestamps_follow_the_convention(tmp_path: Path) -> None:
+    """``started_at``/``finished_at`` render through the shared helper —
+    host-local ISO-8601 with offset — instead of raw epoch floats
+    (the normalization completing ADR 0031 for this tool)."""
+    search_id = launch([str(tmp_path)])["search_id"]
+    first = status(search_id)
+    _assert_convention_timestamp(first["observed_at"])
+    _assert_convention_timestamp(first["started_at"])
+    if first["phase"] == "running":
+        assert first["finished_at"] is None  # the moment has not happened yet
+    done = wait_for(search_id)
+    assert done["phase"] == "completed"
+    _assert_convention_timestamp(done["observed_at"])
+    _assert_convention_timestamp(done["started_at"])
+    _assert_convention_timestamp(done["finished_at"])
 
 
 def test_two_jobs_run_independently(tmp_path: Path) -> None:

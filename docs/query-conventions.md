@@ -96,6 +96,27 @@ failure statuses carry a human- and LLM-readable `reason`; and large
 results paginate with a `total` instead of being capped silently. A
 partial answer always says so.
 
+## Status responses carry the observation time
+
+A status tool — one that reports the current or most recent state of a
+background run — carries `observed_at` in **every** response: the
+server's wall clock at the moment the response was produced, rendered
+as host-local ISO-8601 with its UTC offset (the project's timestamp
+convention, ADR 0031). The five status tools are `install_status`,
+`uninstall_status`, `depclean_status`, `sync_status`, and
+`search_status`; the field rides every state they report — idle,
+running, completed, success, failed, cancelled, orphaned, or not_found.
+
+The anchor is the server's clock on purpose: the history tools window
+over the host's emerge log, which Portage stamps on the host clock, so
+a window computed on the client's clock is subject to skew and misses
+or repeats events. An `observed_at` value passes into `since`/`until`
+verbatim — the window parser honors an explicit offset and reads a
+naive value as host-local, so either rendering lands losslessly. The
+poll-loop recipe (window on the previous observation's `observed_at`,
+bootstrap the first call from `started_at`) lives in the status tools'
+descriptions and the capability docs, not in the payload.
+
 ## Sync guard
 
 While a repository synchronization is in flight the package tree is

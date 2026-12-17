@@ -54,7 +54,9 @@ Observe:
 I approve the list (or name the packages I keep — a kept package is
 protected by adding it to the world set, `emerge --noreplace <atom>`, and
 re-checking; the tools take no exclusion arguments). Run depclean and
-poll depclean_status. When it completes, present the unmerged packages
+poll depclean_status — while the executor runs, also report what it has
+unmerged since the last poll, following the status's own history guidance.
+When it completes, present the unmerged packages
 and the leftover files — remove nothing without my explicit approval —
 and close the loop according to my decision.
 ```
@@ -74,6 +76,13 @@ Observe:
    — protection checks and per-path audit included.
 4. The journal shows the check record, the deferred executor record
    finalized by the runner, and any deletions.
+5. Every status response carries `observed_at` — the server's clock at the
+   response moment; the executor's `running` payload carries a
+   `history_hint` pointing at `package_uninstall_history` for the
+   interval's history, while the planner's `running` carries none — the
+   check unmerges nothing. An in-progress package may read `failed: true`
+   in the history until its completion line lands — the status is
+   authoritative for the run state.
 
 ### 3. The refusal sweep
 

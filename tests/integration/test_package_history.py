@@ -143,3 +143,93 @@ def test_vm_real_log_returns_wellformed_entries(
             assert set(entry) <= {"time", "cpv", "failed"}
             assert entry["cpv"].count("/") == 1
             assert "failed" not in entry or entry["failed"] is True
+
+
+# --- the time window against the VM's real log (add-history-time-filter task 2.1) ----------------
+
+
+def test_wide_window_matches_the_unfiltered_total(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    # A window from the epoch to the far future bounds nothing real: its
+    # total equals the unfiltered call's, and the resolved bounds are echoed.
+    server = start_server(session=False)
+
+    unfiltered = call_payload(server, "package_install_history", {"limit": 1})
+    assert unfiltered["status"] == "ok", unfiltered
+    wide = call_payload(
+        server,
+        "package_install_history",
+        {"limit": 1, "since": "1970-01-01", "until": "2999-12-31"},
+    )
+    assert wide["status"] == "ok", wide
+    assert wide["total"] == unfiltered["total"]
+    assert wide["window"] == {
+        "since": "1970-01-01T00:00:00Z",
+        "until": "2999-12-31T00:00:00Z",
+    }
+
+
+def test_last_window_echoes_a_resolved_lower_bound(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    # A relative window resolves a lower bound and no upper bound; every
+    # entry it returns sits at or after the echoed lower bound.
+    server = start_server(session=False)
+
+    payload = call_payload(server, "package_install_history", {"limit": 50, "last": "3650d"})
+    assert payload["status"] == "ok", payload
+    since = payload["window"]["since"]
+    assert since is not None, payload["window"]
+    assert payload["window"]["until"] is None
+    for entry in payload["entries"]:
+        assert entry["time"] >= since
+
+
+def test_a_window_narrows_total_below_the_unfiltered_count(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    server = start_server(session=False)
+
+    unfiltered = call_payload(server, "package_install_history", {"limit": 1})
+    assert unfiltered["status"] == "ok", unfiltered
+    total_all = unfiltered["total"]
+    assert total_all >= 1, "the VM's real log carries no entries"
+
+    # A window that starts in the future excludes every entry — total narrows.
+    future = call_payload(server, "package_install_history", {"limit": 1, "since": "2999-01-01"})
+    assert future["status"] == "ok", future
+    assert future["total"] == 0
+    assert future["total"] < total_all
+
+    # When the log spans days, a window pinned to the oldest instant keeps only
+    # that instant's entries — strictly fewer than the whole log (inclusive
+    # bounds report the entry at the bound itself).
+    newest = unfiltered["entries"][0]["time"]
+    oldest_page = call_payload(
+        server, "package_install_history", {"limit": 1, "offset": total_all - 1}
+    )
+    assert oldest_page["status"] == "ok", oldest_page
+    oldest = oldest_page["entries"][0]["time"]
+    if oldest[:10] != newest[:10]:
+        pinned = call_payload(
+            server,
+            "package_install_history",
+            {"limit": 1, "since": oldest, "until": oldest},
+        )
+        assert pinned["status"] == "ok", pinned
+        assert 1 <= pinned["total"] < total_all
+
+
+def test_an_invalid_window_reports_invalid_time(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    server = start_server(session=False)
+
+    for arguments in (
+        {"since": "not-a-timestamp"},
+        {"last": "7 fortnights"},
+    ):
+        payload = call_payload(server, "package_install_history", arguments)
+        assert payload["status"] == "invalid_time", payload
+        assert payload["reason"]

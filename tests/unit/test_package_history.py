@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -234,6 +235,8 @@ def test_install_history_full_timeline(log_dir: str, fake_atom: None) -> None:
         {"time": "2023-11-14T22:13:23Z", "cpv": "app-admin/tool-1.0"},
         {"time": "2023-11-14T22:13:22Z", "cpv": "dev-python/fail-1.0", "failed": True},
     ]
+    # No time parameters: the full history, unbounded on both sides.
+    assert result["window"] == {"since": None, "until": None}
 
 
 def test_install_history_atom_filter(log_dir: str, fake_atom: None) -> None:
@@ -332,6 +335,8 @@ def test_uninstall_history_full_timeline(log_dir: str, fake_atom: None) -> None:
         {"time": "2023-11-14T22:20:03Z", "cpv": "dev-libs/lib-1.0", "failed": True},
         {"time": "2023-11-14T22:20:01Z", "cpv": "app-admin/tool-0.9"},
     ]
+    # No time parameters: the full history, unbounded on both sides.
+    assert result["window"] == {"since": None, "until": None}
 
 
 def test_uninstall_history_atom_filter(log_dir: str, fake_atom: None) -> None:
@@ -362,3 +367,241 @@ def test_same_epoch_sorts_deterministically(log_dir: str, fake_atom: None) -> No
     second = hist.handle_package_install_history()
     assert first["entries"] == second["entries"]
     assert [entry["cpv"] for entry in first["entries"]] == ["cat-a/p-1.0", "cat-b/p-1.0"]
+
+
+# --- the time window: refusals (add-history-time-filter task 1.1) --------------------------------
+
+#: Every time-window argument the tools must refuse with ``invalid_time``:
+#: an unparseable bound, each malformed ``last`` form, an inverted window,
+#: the ``since`` + ``last`` conflict, and a resolved bound outside the
+#: expressible range. Each asserts the refusal carries a non-empty reason
+#: (the spec: a human- and LLM-readable reason).
+_INVALID_WINDOW_KWARGS: list[dict[str, Any]] = [
+    # An unparseable since / until.
+    {"since": "not-a-date"},
+    {"until": "not-a-date"},
+    {"since": "2024-13-45"},  # impossible month and day
+    {"until": "yesterday-ish"},
+    # A malformed last — no unit.
+    {"last": "5"},
+    {"last": "7"},
+    # A malformed last — an unknown unit.
+    {"last": "5w"},
+    {"last": "5x"},
+    # A malformed last — zero.
+    {"last": "0s"},
+    {"last": "0d"},
+    # A malformed last — a negative value.
+    {"last": "-5s"},
+    {"last": "-7d"},
+    # A malformed last — the strict grammar: no whitespace, no fraction, no upper case.
+    {"last": "5 s"},
+    {"last": "1.5h"},
+    {"last": "5S"},
+    # An inverted window — since later than until.
+    {"since": "2024-06-02", "until": "2024-06-01"},
+    # A resolved-inverted window — last puts the lower bound after until.
+    {"last": "1000s", "until": "1970-01-01T00:01:40Z"},
+    # The since + last conflict.
+    {"since": "2024-01-01", "last": "7d"},
+    # A resolved bound outside the expressible range — refused, never crashed on.
+    {"last": "1000000d"},  # resolves before year 1 UTC
+    {"since": "0001-01-01T00:00:00+01:00"},  # offset pushes the bound below year 1
+    {"until": "9999-12-31T23:59:59-01:00"},  # offset pushes the bound past year 9999
+]
+
+
+@pytest.mark.parametrize("kwargs", _INVALID_WINDOW_KWARGS)
+def test_install_history_refuses_invalid_time_windows(
+    log_dir: str, fake_atom: None, kwargs: dict[str, Any]
+) -> None:
+    result = hist.handle_package_install_history(**kwargs)
+    assert result["status"] == "invalid_time"
+    assert result["reason"]
+
+
+@pytest.mark.parametrize("kwargs", _INVALID_WINDOW_KWARGS)
+def test_uninstall_history_refuses_invalid_time_windows(
+    log_dir: str, fake_atom: None, kwargs: dict[str, Any]
+) -> None:
+    result = hist.handle_package_uninstall_history(**kwargs)
+    assert result["status"] == "invalid_time"
+    assert result["reason"]
+
+
+# --- the time window: application and echo (add-history-time-filter task 1.2) -------------------
+
+WINDOW_LOG = (
+    "1000:  ::: completed emerge (1 of 4) cat-a/p-1.0 to /\n"
+    "2000:  ::: completed emerge (2 of 4) cat-b/p-2.0 to /\n"
+    "3000:  ::: completed emerge (3 of 4) cat-c/p-3.0 to /\n"
+    "4000:  ::: completed emerge (4 of 4) cat-d/p-4.0 to /\n"
+)
+"""Four completions a thousand seconds apart — the fixture for the window tests."""
+
+
+def test_window_bounds_are_inclusive(log_dir: str, fake_atom: None) -> None:
+    # An entry exactly at a bound is reported: since at cat-b's epoch keeps
+    # cat-b, cat-c, and cat-d and drops cat-a; until at the same epoch keeps
+    # cat-a and cat-b and drops cat-c and cat-d.
+    write_log(log_dir, WINDOW_LOG)
+    since = hist.handle_package_install_history(since=hist._iso(2000))
+    assert since["status"] == "ok"
+    assert since["total"] == 3
+    assert [entry["cpv"] for entry in since["entries"]] == [
+        "cat-d/p-4.0",
+        "cat-c/p-3.0",
+        "cat-b/p-2.0",
+    ]
+    assert since["window"] == {"since": hist._iso(2000), "until": None}
+    until = hist.handle_package_install_history(until=hist._iso(2000))
+    assert until["total"] == 2
+    assert [entry["cpv"] for entry in until["entries"]] == [
+        "cat-b/p-2.0",
+        "cat-a/p-1.0",
+    ]
+    assert until["window"] == {"since": None, "until": hist._iso(2000)}
+
+
+def test_last_window_resolves_against_the_frozen_now(
+    log_dir: str, fake_atom: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The cut is the frozen now minus the duration: "now" becomes visible fact.
+    monkeypatch.setattr(hist, "_now_epoch", lambda: 5000)
+    write_log(log_dir, WINDOW_LOG)
+    result = hist.handle_package_install_history(last="3000s")
+    assert result["status"] == "ok"
+    assert result["window"] == {"since": hist._iso(2000), "until": None}
+    assert result["total"] == 3
+    assert [entry["cpv"] for entry in result["entries"]] == [
+        "cat-d/p-4.0",
+        "cat-c/p-3.0",
+        "cat-b/p-2.0",
+    ]
+
+
+def test_last_with_until_binds_both_ends(
+    log_dir: str, fake_atom: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # last resolves the lower bound, until the upper: a window ending before
+    # a known past bound is coherent (design decision 5).
+    monkeypatch.setattr(hist, "_now_epoch", lambda: 5000)
+    write_log(log_dir, WINDOW_LOG)
+    result = hist.handle_package_install_history(last="3000s", until=hist._iso(3500))
+    assert result["status"] == "ok"
+    assert result["window"] == {"since": hist._iso(2000), "until": hist._iso(3500)}
+    assert result["total"] == 2
+    assert [entry["cpv"] for entry in result["entries"]] == ["cat-c/p-3.0", "cat-b/p-2.0"]
+
+
+def test_date_only_bound_is_midnight_utc(log_dir: str, fake_atom: None) -> None:
+    # A date-only since means that day's midnight UTC: the entry one second
+    # before is out, the one exactly at midnight is in (inclusive).
+    midnight = int(datetime(2023, 11, 15, tzinfo=UTC).timestamp())
+    write_log(
+        log_dir,
+        f"{midnight - 1}:  ::: completed emerge (1 of 2) cat-before/p-1.0 to /\n"
+        f"{midnight}:  ::: completed emerge (2 of 2) cat-at/p-2.0 to /\n",
+    )
+    result = hist.handle_package_install_history(since="2023-11-15")
+    assert result["status"] == "ok"
+    assert result["window"]["since"] == "2023-11-15T00:00:00Z"
+    assert result["total"] == 1
+    assert result["entries"][0]["cpv"] == "cat-at/p-2.0"
+
+
+def test_naive_datetime_bound_is_read_as_utc(log_dir: str, fake_atom: None) -> None:
+    # A datetime without an offset is read as UTC (spec: "a timestamp without
+    # a UTC offset SHALL be interpreted as UTC"); the entry exactly at the
+    # naive bound is reported — the bounds are inclusive.
+    write_log(
+        log_dir,
+        "1700000000:  ::: completed emerge (1 of 1) cat-a/p-1.0 to /\n",
+    )
+    result = hist.handle_package_install_history(since="2023-11-14T22:13:20")
+    assert result["status"] == "ok"
+    assert result["window"]["since"] == "2023-11-14T22:13:20Z"
+    assert result["total"] == 1
+
+
+def test_explicit_utc_offset_is_honored(log_dir: str, fake_atom: None) -> None:
+    # An explicit offset is honored, not rejected: 01:13:20+03:00 on the 15th
+    # is 22:13:20Z on the 14th — the same instant, expressed with an offset.
+    write_log(
+        log_dir,
+        "1700000000:  ::: completed emerge (1 of 1) cat-a/p-1.0 to /\n",
+    )
+    result = hist.handle_package_install_history(since="2023-11-15T01:13:20+03:00")
+    assert result["status"] == "ok"
+    assert result["window"]["since"] == "2023-11-14T22:13:20Z"
+    assert result["total"] == 1
+
+
+def test_omitted_parameters_leave_the_full_history_unbounded(log_dir: str, fake_atom: None) -> None:
+    write_log(log_dir, WINDOW_LOG)
+    result = hist.handle_package_install_history()
+    assert result["status"] == "ok"
+    assert result["total"] == 4
+    assert result["window"] == {"since": None, "until": None}
+
+
+def test_window_composes_with_the_atom_filter(log_dir: str, fake_atom: None) -> None:
+    # cat-a has events at epoch 1000 and 3000; the window keeps only the
+    # latter, so total counts the intersection — the atom's in-window events.
+    write_log(
+        log_dir,
+        "1000:  ::: completed emerge (1 of 4) cat-a/p-1.0 to /\n"
+        "2000:  ::: completed emerge (2 of 4) cat-b/p-2.0 to /\n"
+        "3000:  ::: completed emerge (3 of 4) cat-a/p-3.0 to /\n"
+        "4000:  ::: completed emerge (4 of 4) cat-b/p-4.0 to /\n",
+    )
+    result = hist.handle_package_install_history(package="cat-a/p", since=hist._iso(1500))
+    assert result["status"] == "ok"
+    assert result["total"] == 1
+    assert result["entries"] == [{"time": hist._iso(3000), "cpv": "cat-a/p-3.0"}]
+
+
+def test_paging_within_a_window(log_dir: str, fake_atom: None) -> None:
+    # total counts the in-window entries; the pages slice that one list.
+    write_log(log_dir, WINDOW_LOG)
+    first = hist.handle_package_install_history(since=hist._iso(1500), limit=2)
+    assert first["total"] == 3
+    assert [entry["cpv"] for entry in first["entries"]] == ["cat-d/p-4.0", "cat-c/p-3.0"]
+    second = hist.handle_package_install_history(since=hist._iso(1500), offset=2, limit=2)
+    assert second["total"] == 3
+    assert [entry["cpv"] for entry in second["entries"]] == ["cat-b/p-2.0"]
+
+
+def test_failed_entry_started_before_the_window_is_not_reported(
+    log_dir: str, fake_atom: None
+) -> None:
+    # Membership follows the entry's own recorded time: a failed merge's
+    # start precedes the window, so the window does not report it.
+    write_log(
+        log_dir,
+        "1700000000:  >>> emerge (1 of 2) dev-python/fail-1.0 to /\n"
+        "1700000001:  >>> emerge (2 of 2) app-admin/tool-1.0 to /\n"
+        "1700000002:  ::: completed emerge (2 of 2) app-admin/tool-1.0 to /\n",
+    )
+    result = hist.handle_package_install_history(since=hist._iso(1700000001))
+    assert result["status"] == "ok"
+    assert result["total"] == 1
+    assert result["entries"] == [{"time": "2023-11-14T22:13:22Z", "cpv": "app-admin/tool-1.0"}]
+
+
+def test_uninstall_history_honors_the_window(log_dir: str, fake_atom: None) -> None:
+    write_log(
+        log_dir,
+        "1700000400:  === Unmerging... (app-admin/tool-0.9)\n"
+        "1700000401:  >>> unmerge success: app-admin/tool-0.9\n"
+        "1700000402:  === Unmerging... (dev-libs/lib-1.0)\n"
+        "1700000403:  !!! unmerge FAILURE: dev-libs/lib-1.0\n",
+    )
+    result = hist.handle_package_uninstall_history(since=hist._iso(1700000401))
+    assert result["status"] == "ok"
+    assert result["total"] == 2
+    assert [entry["cpv"] for entry in result["entries"]] == [
+        "dev-libs/lib-1.0",
+        "app-admin/tool-0.9",
+    ]
+    assert result["window"] == {"since": hist._iso(1700000401), "until": None}

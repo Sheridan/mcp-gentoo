@@ -6,9 +6,11 @@ attempt the log never saw through, marked `failed` — and
 `package_uninstall_history` reports when packages were removed, with the
 log's explicit unmerge failures marked `failed`. Both read the emerge log
 (the vdb carries the current state only, and Portage keeps no history API),
-paginate newest-first, and take an optional package atom. The formal
-requirements live in the `package-history` capability spec; the shared
-conventions live in the query-conventions tour.
+paginate newest-first, take an optional package atom, and bound the timeline
+to a time window — absolute `since`/`until` bounds, or a relative `last`
+resolved at the moment of the call. The formal requirements live in the
+`package-history` capability spec; the shared conventions live in the
+query-conventions tour.
 
 ## Target
 
@@ -48,7 +50,26 @@ Observe:
 3. Each entry is a time and a CPV — the tool reports facts, and the model
    narrates them.
 
-### 2. One package, failures marked
+### 2. A window on time
+
+```text
+Ask for the install history of the last 7 days — call the tool with `last`
+set to `7d` — and summarize what comes back. Report the `window` the
+response echoes, both bounds and what they mean for this call.
+```
+
+Observe:
+
+1. The `last` window resolves at call time: the echoed `window.since` is
+   the actual cut — the moment of the call minus seven days — not the
+   literal string, so "now" becomes visible fact.
+2. `window.until` is `null`: a relative window is bounded below only,
+   ending now. `total` counts the in-window entries — the window applies
+   before pagination.
+3. The same window works as an absolute pair: `since`/`until` bound the
+   timeline between two ISO-8601 timestamps, inclusive on both ends.
+
+### 3. One package, failures marked
 
 ```text
 Pick a package this host has history for — the install loop's package if
@@ -68,7 +89,7 @@ Observe:
 3. Retries across time resolve: a killed start stays failed while the
    later completion closes the retry.
 
-### 3. The removal timeline
+### 4. The removal timeline
 
 ```text
 Report the removal history of the same package: when it was unmerged, and
@@ -87,11 +108,12 @@ Observe:
 3. The unseen package answers `ok` with zero entries: no history and no
    log are different answers, and the empty one is honest.
 
-### 4. The refusals
+### 5. The refusals
 
 ```text
-Try the atom `*` and the glob `dev-libs/*` on both history tools, and
-report both refusals verbatim. Then confirm nothing changed on the host:
+Try the atom `*` and the glob `dev-libs/*` on both history tools, and a
+window the grammar does not allow — `last` set to `7 fortnights` — and
+report every refusal verbatim. Then confirm nothing changed on the host:
 no session was opened, the journal carries nothing new, and the log file
 is the same size as before the calls.
 ```
@@ -100,7 +122,10 @@ Observe:
 
 1. Both tools refuse `invalid_atom` with the shared reason wording — the
    grammar is the query-conventions one, and `*` is not in it.
-2. The refusals cost nothing: reads need no session, and the transcript
+2. A `last` outside the grammar is refused `invalid_time` with a reason
+   naming the accepted form — a positive integer with an `s`/`m`/`h`/`d`
+   suffix — so the mistake is learnable, not a dead end.
+3. The refusals cost nothing: reads need no session, and the transcript
    proves the host is untouched.
 
 ## Covers

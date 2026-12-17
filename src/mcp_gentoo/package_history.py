@@ -54,6 +54,7 @@ READ_ONLY = ToolAnnotations(read_only_hint=True)
 
 OK = "ok"
 INVALID_ATOM = "invalid_atom"
+INVALID_TIME = "invalid_time"
 LOG_UNAVAILABLE = "log_unavailable"
 """The response vocabulary of the history tools (query-conventions)."""
 
@@ -76,6 +77,15 @@ _UNMERGE_OK_RE = re.compile(r"^(\d+):\s+>>> unmerge success: (\S+)")
 _UNMERGE_FAIL_RE = re.compile(r"^(\d+):\s+!!! unmerge FAILURE: (\S+)")
 """An explicitly failed unmerge — exact, no inference (design decision 2)."""
 
+_LAST_RE = re.compile(r"([0-9]+)([smhd])")
+"""A ``last`` duration: a positive integer plus a lowercase unit suffix —
+matched in full, so no whitespace, no fractions, no other units (design
+decision 4)."""
+
+_LAST_UNIT_SECONDS: dict[str, int] = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+"""The ``last`` unit suffixes and their seconds — months and weeks are
+deliberately absent (design decision 4)."""
+
 
 @dataclass(frozen=True, slots=True)
 class _Entry:
@@ -84,6 +94,27 @@ class _Entry:
     epoch: int
     cpv: str
     failed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Window:
+    """Resolved inclusive time bounds as epoch seconds; ``None`` = unbounded.
+
+    Both bounds inclusive (design decision 6): an entry belongs to the window
+    when ``since <= entry epoch <= until``. What the filter applies and the
+    response echoes (design decision 8).
+    """
+
+    since: int | None
+    until: int | None
+
+    def covers(self, epoch: int) -> bool:
+        """Whether *epoch* lies inside the window — both bounds inclusive."""
+        if self.since is not None and epoch < self.since:
+            return False
+        if self.until is not None and epoch > self.until:
+            return False
+        return True
 
 
 def _iso(epoch: int) -> str:
@@ -189,6 +220,147 @@ def _matcher_for(
     return matcher, None
 
 
+def _now_epoch() -> int:
+    """The moment of the call, as epoch seconds — what ``last`` resolves against.
+
+    A module-level seam the unit suite freezes (the ``_now_us`` precedent of
+    ``session_journal``); production reads the clock.
+    """
+    return int(datetime.now(UTC).timestamp())
+
+
+def _parse_iso_bound(raw: str) -> int | None:
+    """Parse an ISO-8601 bound to epoch seconds, or ``None`` when unparseable.
+
+    Lenient on input, strict on output (design decision 3): an explicit UTC
+    offset is honored, a naive value is read as UTC, a date-only value is
+    that day's midnight UTC.
+    """
+    try:
+        moment = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return int(moment.timestamp())
+
+
+def _parse_last(raw: str) -> int | None:
+    """Parse a ``last`` duration to seconds, or ``None`` when malformed.
+
+    Strict grammar (design decision 4): a positive integer plus a lowercase
+    ``s``/``m``/``h``/``d`` suffix — no whitespace, no fractions, no sign,
+    no other units. Zero is not a duration.
+    """
+    match = _LAST_RE.fullmatch(raw)
+    if match is None:
+        return None
+    amount = int(match.group(1))
+    if amount == 0:
+        return None
+    return amount * _LAST_UNIT_SECONDS[match.group(2)]
+
+
+def _invalid_time(reason: str) -> dict[str, Any]:
+    """The ``invalid_time`` refusal — one status for every window refusal,
+    the reason carrying the detail (design decision 7)."""
+    return {"status": INVALID_TIME, "reason": reason}
+
+
+def _invalid_bound(name: str, raw: str) -> dict[str, Any]:
+    """The ``invalid_time`` refusal for an unparseable ``since``/``until``."""
+    return _invalid_time(
+        f"{name} {raw!r} is not a valid ISO-8601 timestamp — the accepted grammar "
+        "is a date or date-time (e.g. '2026-01-15', '2026-01-15T08:30:00Z'); an "
+        "offset is honored, a naive value is read as UTC, and a date-only value "
+        "is that day's midnight UTC"
+    )
+
+
+def _unrenderable_bound(name: str, raw: str, epoch: int) -> dict[str, Any] | None:
+    """The ``invalid_time`` refusal for a resolved bound :func:`_iso` cannot
+    render — ``None`` when *epoch* is inside the expressible range.
+
+    The grammar sets no ceiling: ``last``'s integer is unbounded, and the
+    offsets ``since``/``until`` carry can resolve a bound past datetime's
+    ends (year 1 / year 9999 UTC). Such an argument is one the tools cannot
+    honor — echoing it would crash — so it is refused with a reason like
+    every other refusal (design decision 7).
+    """
+    try:
+        datetime.fromtimestamp(epoch, tz=UTC)
+    except (ValueError, OverflowError):
+        return _invalid_time(
+            f"{name} {raw!r} resolves to a moment outside the range the tools "
+            "can express as ISO-8601 UTC (years 1..9999) — choose a value "
+            "whose resolved bound falls inside the range"
+        )
+    return None
+
+
+def _resolve_window(
+    since: str | None,
+    until: str | None,
+    last: str | None,
+) -> tuple[_Window, dict[str, Any] | None]:
+    """The resolved window bounds, or the ``invalid_time`` refusal response.
+
+    The refusal-pair shape of :func:`_matcher_for`: success returns the
+    resolved window with a ``None`` refusal; a refusal returns a placeholder
+    window the caller never reaches, because it returns the refusal first.
+    Every refusal cause carries its own reason naming the accepted grammar.
+
+    ``last`` is shorthand for ``since = now − last`` resolved at call time,
+    so it combines with ``until`` but never with ``since`` (design decision
+    5). An inversion — the lower bound later than the upper, whether passed
+    explicitly or resolved from ``last`` — is refused rather than silently
+    answered with an empty window. A resolved bound outside the range
+    :func:`_iso` can render — ``last`` too large for it, or an offset
+    pushing ``since`` or ``until`` past the ends — is refused too: an
+    argument the tools cannot honor gets a reason, never a crash.
+    """
+    if since is not None and last is not None:
+        return _Window(None, None), _invalid_time(
+            "'since' and 'last' cannot be combined — 'last' is shorthand for "
+            "'since' set to now minus the duration; pass one or the other"
+        )
+    lower: int | None = None
+    if last is not None:
+        seconds = _parse_last(last)
+        if seconds is None:
+            return _Window(None, None), _invalid_time(
+                f"last {last!r} is not a valid duration — the accepted grammar is "
+                "a positive integer with a lowercase unit suffix: s (seconds), "
+                "m (minutes), h (hours), or d (days), e.g. '30m', '24h', or '7d'"
+            )
+        lower = _now_epoch() - seconds
+        refusal = _unrenderable_bound("last", last, lower)
+        if refusal is not None:
+            return _Window(None, None), refusal
+    if since is not None:
+        parsed = _parse_iso_bound(since)
+        if parsed is None:
+            return _Window(None, None), _invalid_bound("since", since)
+        lower = parsed
+        refusal = _unrenderable_bound("since", since, parsed)
+        if refusal is not None:
+            return _Window(None, None), refusal
+    upper: int | None = None
+    if until is not None:
+        parsed = _parse_iso_bound(until)
+        if parsed is None:
+            return _Window(None, None), _invalid_bound("until", until)
+        upper = parsed
+        refusal = _unrenderable_bound("until", until, parsed)
+        if refusal is not None:
+            return _Window(None, None), refusal
+    if lower is not None and upper is not None and lower > upper:
+        return _Window(None, None), _invalid_time(
+            "the window ends before it starts — the lower bound is later than the upper one"
+        )
+    return _Window(lower, upper), None
+
+
 def _response(
     entries: list[_Entry],
     log_path: str,
@@ -196,15 +368,23 @@ def _response(
     offset: int,
     limit: int,
     matcher: Callable[[str], bool] | None,
+    window: _Window,
 ) -> dict[str, Any]:
     """The tool's response: the filtered, newest-first page and full totals.
 
-    ``total`` counts every matching entry — successes and failures alike —
-    and the sort is deterministic (time descending, then CPV, then the
-    failed flag) so pages are stable for an unchanged log; each call
-    reflects the log as of that call (query-conventions).
+    ``total`` counts every matching entry — successes and failures alike,
+    inside the window — and the sort is deterministic (time descending, then
+    CPV, then the failed flag) so pages are stable for an unchanged log; each
+    call reflects the log as of that call (query-conventions). The window
+    applies before the sort and pagination (design decision 9), and the
+    response echoes the bounds actually applied — a ``last`` query reports
+    the cut its entries were made at (design decision 8).
     """
-    selected = [entry for entry in entries if matcher is None or matcher(entry.cpv)]
+    selected = [
+        entry
+        for entry in entries
+        if (matcher is None or matcher(entry.cpv)) and window.covers(entry.epoch)
+    ]
     selected.sort(key=lambda entry: (-entry.epoch, entry.cpv, entry.failed))
     return {
         "status": OK,
@@ -214,6 +394,10 @@ def _response(
         "entries": [_shape(entry) for entry in selected[offset : offset + limit]],
         "offset": offset,
         "limit": limit,
+        "window": {
+            "since": _iso(window.since) if window.since is not None else None,
+            "until": _iso(window.until) if window.until is not None else None,
+        },
     }
 
 
@@ -237,7 +421,12 @@ def _log_unavailable(source: str | None, exc: OSError | RuntimeError) -> dict[st
 
 
 def handle_package_install_history(
-    package: str | None = None, offset: int = 0, limit: int = DEFAULT_LIMIT
+    package: str | None = None,
+    offset: int = 0,
+    limit: int = DEFAULT_LIMIT,
+    since: str | None = None,
+    until: str | None = None,
+    last: str | None = None,
 ) -> dict[str, Any]:
     """Report when a package was installed or updated — the merge timeline from the emerge log.
 
@@ -256,16 +445,35 @@ def handle_package_install_history(
             ignored when matching (log CPVs carry no slot).
         offset: How many entries to skip — the newest-first page offset.
         limit: The page size, at least 1.
+        since: An ISO-8601 timestamp — the inclusive lower bound of the
+            time window. An explicit UTC offset is honored; a value without
+            one is read as UTC; a date-only value is that day's midnight
+            UTC. Omitted: unbounded below.
+        until: An ISO-8601 timestamp — the inclusive upper bound of the
+            time window, read exactly as ``since`` is. A date-only
+            ``until`` is that day's midnight UTC, so the day itself falls
+            outside — pass the next day's bound for the whole day.
+            Omitted: unbounded above.
+        last: A duration — a positive integer with a lowercase unit suffix
+            (``s``, ``m``, ``h``, or ``d``, e.g. ``7d``) — the window
+            ending now: its lower bound resolves to the moment of the call
+            minus the duration. Combines with ``until`` but not with
+            ``since``. Omitted: no relative bound.
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``invalid_atom``,
-        ``log_unavailable``), ``source`` (the log path read), ``package``
-        (the atom or ``null``), ``total`` (all matching entries, failures
-        included), ``entries`` — the page, newest first, each with ``time``
-        (ISO-8601 UTC) and ``cpv`` and ``failed`` only on failed entries —
-        ``offset``, and ``limit``.
+        ``invalid_time``, ``log_unavailable``), ``source`` (the log path
+        read), ``package`` (the atom or ``null``), ``total`` (all matching
+        entries inside the window, failures included), ``entries`` — the
+        page, newest first, each with ``time`` (ISO-8601 UTC) and ``cpv``
+        and ``failed`` only on failed entries — ``offset``, ``limit``, and
+        ``window`` — the bounds actually applied, ``since`` and ``until``
+        each an ISO-8601 UTC string or ``null`` when unbounded.
     """
     _require_page(offset, limit)
+    window, refusal = _resolve_window(since, until, last)
+    if refusal is not None:
+        return refusal
     matcher, refusal = _matcher_for(package)
     if refusal is not None:
         return refusal
@@ -275,11 +483,16 @@ def handle_package_install_history(
         installs, _ = _scan(log_path)
     except (OSError, RuntimeError) as exc:
         return _log_unavailable(log_path or None, exc)
-    return _response(installs, log_path, package, offset, limit, matcher)
+    return _response(installs, log_path, package, offset, limit, matcher, window)
 
 
 def handle_package_uninstall_history(
-    package: str | None = None, offset: int = 0, limit: int = DEFAULT_LIMIT
+    package: str | None = None,
+    offset: int = 0,
+    limit: int = DEFAULT_LIMIT,
+    since: str | None = None,
+    until: str | None = None,
+    last: str | None = None,
 ) -> dict[str, Any]:
     """Report when a package was removed — the unmerge timeline from the emerge log.
 
@@ -297,16 +510,35 @@ def handle_package_uninstall_history(
             ignored when matching (log CPVs carry no slot).
         offset: How many entries to skip — the newest-first page offset.
         limit: The page size, at least 1.
+        since: An ISO-8601 timestamp — the inclusive lower bound of the
+            time window. An explicit UTC offset is honored; a value without
+            one is read as UTC; a date-only value is that day's midnight
+            UTC. Omitted: unbounded below.
+        until: An ISO-8601 timestamp — the inclusive upper bound of the
+            time window, read exactly as ``since`` is. A date-only
+            ``until`` is that day's midnight UTC, so the day itself falls
+            outside — pass the next day's bound for the whole day.
+            Omitted: unbounded above.
+        last: A duration — a positive integer with a lowercase unit suffix
+            (``s``, ``m``, ``h``, or ``d``, e.g. ``7d``) — the window
+            ending now: its lower bound resolves to the moment of the call
+            minus the duration. Combines with ``until`` but not with
+            ``since``. Omitted: no relative bound.
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``invalid_atom``,
-        ``log_unavailable``), ``source`` (the log path read), ``package``
-        (the atom or ``null``), ``total`` (all matching entries, failures
-        included), ``entries`` — the page, newest first, each with ``time``
-        (ISO-8601 UTC) and ``cpv`` and ``failed`` only on failed entries —
-        ``offset``, and ``limit``.
+        ``invalid_time``, ``log_unavailable``), ``source`` (the log path
+        read), ``package`` (the atom or ``null``), ``total`` (all matching
+        entries inside the window, failures included), ``entries`` — the
+        page, newest first, each with ``time`` (ISO-8601 UTC) and ``cpv``
+        and ``failed`` only on failed entries — ``offset``, ``limit``, and
+        ``window`` — the bounds actually applied, ``since`` and ``until``
+        each an ISO-8601 UTC string or ``null`` when unbounded.
     """
     _require_page(offset, limit)
+    window, refusal = _resolve_window(since, until, last)
+    if refusal is not None:
+        return refusal
     matcher, refusal = _matcher_for(package)
     if refusal is not None:
         return refusal
@@ -316,7 +548,7 @@ def handle_package_uninstall_history(
         _, unmerges = _scan(log_path)
     except (OSError, RuntimeError) as exc:
         return _log_unavailable(log_path or None, exc)
-    return _response(unmerges, log_path, package, offset, limit, matcher)
+    return _response(unmerges, log_path, package, offset, limit, matcher, window)
 
 
 # --- registration ------------------------------------------------------------------------------

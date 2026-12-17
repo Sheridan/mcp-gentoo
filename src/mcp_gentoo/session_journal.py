@@ -7,9 +7,10 @@ involves — opened by ``start_session``, closed when the request is fulfilled,
 explicitly or by lapse, and the only context a host mutation may run in
 (``add-session-history``, design decisions 1–4).
 
-The layout of one session directory — named with the local start datetime
-``YYYY.MM.DD_HH.MM.SS.mmm``, milliseconds zero-padded so directory names
-sort chronologically — is:
+Sessions nest as ``<YYYY.MM.DD>/<HH.MM.SS.mmm>`` beneath the journal root —
+the local start datetime, milliseconds zero-padded so session ids sort
+chronologically (``nest-session-directories``, design decision 1). One
+session directory holds:
 
 - ``session.json`` — the lifecycle: ``started_at`` and ``closed_at`` as
   epoch microseconds (``closed_at`` stays ``null`` until the session closes);
@@ -27,7 +28,7 @@ project's atomic-write pattern, so a crash mid-write never leaves a torn
 journal file.
 
 Liveness derives from the journal alone (design decision 4): a session is
-active when its directory is the most recent by name, carries no close time,
+active when its directory is the most recent by id, carries no close time,
 and its newest file was modified within 24 hours. Nothing keys on file create
 time, which the host does not expose reliably (``st_birthtime`` is absent and
 ``st_ctime`` is inode-change time), and a restart adopts the most recent
@@ -85,8 +86,15 @@ After the window an unclosed session is lapsed: no session is active, and a
 mutation refuses with :data:`NO_ACTIVE_SESSION` until ``start_session`` opens
 a new one (design decision 4)."""
 
-_SESSION_NAME_RE = re.compile(r"\d{4}\.\d{2}\.\d{2}_\d{2}\.\d{2}\.\d{2}\.\d{3}")
-"""The session-directory name grammar — also the traversal guard for ids."""
+_DATE_NAME_RE = re.compile(r"\d{4}\.\d{2}\.\d{2}")
+"""The date-directory grammar — the journal's first nesting level."""
+
+_SESSION_NAME_RE = re.compile(r"\d{4}\.\d{2}\.\d{2}/\d{2}\.\d{2}\.\d{2}\.\d{3}")
+"""The session-id grammar — the ``<date>/<time>`` path under the journal
+root, and the traversal guard for ids."""
+
+_TIME_NAME_RE = re.compile(r"\d{2}\.\d{2}\.\d{2}\.\d{3}")
+"""The session-leaf grammar — the time component beneath a date directory."""
 
 _ID_RE = re.compile(r"\d+")
 """The record- and comment-id grammar: epoch-microsecond digits."""
@@ -114,9 +122,9 @@ class SessionNotFound(Exception):
     """The named session directory does not exist in the journal.
 
     The tool layer turns this into a ``not_found`` status; the id grammar
-    (:data:`_SESSION_NAME_RE`) rejects every path-traversal form before the
-    filesystem is consulted, so a missing session is the only failure a
-    session id can carry.
+    (:data:`_SESSION_NAME_RE` — the ``<date>/<time>`` path form) rejects
+    every path-traversal form before the filesystem is consulted, so a
+    missing session is the only failure a session id can carry.
     """
 
     def __init__(self, session: str) -> None:
@@ -198,13 +206,15 @@ def _now_us() -> int:
 
 
 def _session_name(now_us: int) -> str:
-    """The directory name for *now_us*: local datetime, milliseconds zero-padded.
+    """The session id for *now_us*: local datetime, milliseconds zero-padded.
 
-    Every field is fixed-width, so lexicographic order of the names equals
-    chronological order of the sessions — the fact the liveness rule keys on.
+    The id is the session directory's path under the journal root —
+    ``YYYY.MM.DD/HH.MM.SS.mmm``. Every field is fixed-width, so
+    lexicographic order of the ids equals chronological order of the
+    sessions — the fact the liveness rule keys on.
     """
     moment = datetime.fromtimestamp(now_us / 1_000_000).astimezone()
-    return f"{moment:%Y.%m.%d_%H.%M.%S}.{moment.microsecond // 1000:03d}"
+    return f"{moment:%Y.%m.%d}/{moment:%H.%M.%S}.{moment.microsecond // 1000:03d}"
 
 
 def local_time_str(now_us: int) -> str:
@@ -268,7 +278,7 @@ class SessionMeta:
     """One session's lifecycle, from its ``session.json``.
 
     Attributes:
-        session: The session id — the directory name.
+        session: The session id — the directory's path under the journal root.
         started_at: The start time, epoch microseconds.
         closed_at: The close time, or ``None`` while the session is open.
     """
@@ -278,7 +288,7 @@ class SessionMeta:
     closed_at: int | None
 
 
-def _read_meta(path: Path) -> SessionMeta | None:
+def _read_meta(root: Path, path: Path) -> SessionMeta | None:
     raw = _read_json_object(path / SESSION_FILE)
     if raw is None:
         return None
@@ -288,26 +298,72 @@ def _read_meta(path: Path) -> SessionMeta | None:
         return None
     if closed is not None and (isinstance(closed, bool) or not isinstance(closed, int)):
         return None
-    return SessionMeta(session=path.name, started_at=started, closed_at=closed)
+    return SessionMeta(session=_session_id(root, path), started_at=started, closed_at=closed)
+
+
+def _session_id(root: Path, path: Path) -> str:
+    """The session id of *path*: its path relative to the journal root."""
+    return str(path.relative_to(root))
+
+
+def _date_dirs(root: Path) -> list[Path]:
+    """The date directories under *root*, oldest first, grammar-matched.
+
+    Directories whose names violate the date grammar are not date directories
+    and are ignored — a stray directory can neither block nor become the home
+    of the active session.
+    """
+    if not root.is_dir():
+        return []
+    return sorted(
+        (path for path in root.iterdir() if path.is_dir() and _DATE_NAME_RE.fullmatch(path.name)),
+        key=lambda path: path.name,
+    )
+
+
+def _session_leaves(date_dir: Path) -> list[Path]:
+    """The session directories inside one date directory, oldest first.
+
+    Directories whose names violate the time grammar are not sessions and are
+    ignored, like strays at the root.
+    """
+    return sorted(
+        (
+            path
+            for path in date_dir.iterdir()
+            if path.is_dir() and _TIME_NAME_RE.fullmatch(path.name)
+        ),
+        key=lambda path: path.name,
+    )
 
 
 def _session_dirs(root: Path) -> list[Path]:
     """The session directories under *root*, oldest first, grammar-matched.
 
-    Directories whose names violate the session grammar are not sessions and
-    are ignored — a stray directory can neither block nor become the active
-    session.
+    Sessions nest as ``<date>/<time>`` beneath the root: both components are
+    fixed-width, so date directories sorted by name and the leaves inside
+    each sorted by name give the ``(date, time)`` chronological order the
+    liveness rule keys on.
     """
-    if not root.is_dir():
-        return []
-    return sorted(
-        (
-            path
-            for path in root.iterdir()
-            if path.is_dir() and _SESSION_NAME_RE.fullmatch(path.name)
-        ),
-        key=lambda path: path.name,
-    )
+    leaves: list[Path] = []
+    for date_dir in _date_dirs(root):
+        leaves.extend(_session_leaves(date_dir))
+    return leaves
+
+
+def _newest_session_dir(root: Path) -> Path | None:
+    """The newest session directory under *root*, or ``None``.
+
+    Walks the date directories backwards and takes the newest leaf of the
+    first one that holds a session — an empty newest date directory (only
+    reachable through manual cleanup) must not hide an older day's session
+    (design decision 3 of ``nest-session-directories``).
+    """
+    for date_dir in reversed(_date_dirs(root)):
+        leaves = _session_leaves(date_dir)
+        if leaves:
+            return leaves[-1]
+    return None
 
 
 def _newest_mtime(path: Path) -> float | None:
@@ -331,18 +387,18 @@ def _newest_mtime(path: Path) -> float | None:
 def current_session() -> str | None:
     """The active session id, or ``None`` when no session is active.
 
-    A session is active only when its directory is the most recent by name,
+    A session is active only when its directory is the most recent by id,
     carries no close time, and its newest file was modified within
     :data:`LIVENESS_WINDOW_SECONDS` (design decision 4). The evaluation is
     derived from the journal on every call, which is what makes a restart
     adopt the most recent qualifying session without extra state — and what
     keeps a late comment into an older closed session from reviving it.
     """
-    dirs = _session_dirs(journal_root())
-    if not dirs:
+    root = journal_root()
+    latest = _newest_session_dir(root)
+    if latest is None:
         return None
-    latest = dirs[-1]
-    meta = _read_meta(latest)
+    meta = _read_meta(root, latest)
     if meta is None or meta.closed_at is not None:
         return None
     newest = _newest_mtime(latest)
@@ -350,7 +406,7 @@ def current_session() -> str | None:
         return None
     if time.time() - newest > LIVENESS_WINDOW_SECONDS:
         return None
-    return latest.name
+    return _session_id(root, latest)
 
 
 def refusal() -> dict[str, Any]:
@@ -371,9 +427,11 @@ def start_session() -> str:
 
     The caller refuses with :data:`SESSION_ALREADY_ACTIVE` first when
     :func:`current_session` is not ``None`` — the core assumes the refusal
-    decision was made. The directory name comes from the local start datetime;
-    a taken name (two starts within one millisecond, only reachable after a
-    manual journal edit) bumps by one millisecond until free.
+    decision was made. The id is the session directory's path —
+    ``<date>/<time>`` from the local start datetime, the date directory
+    created on demand; a taken id (two starts within one millisecond, only
+    reachable after a manual journal edit) bumps by one millisecond until
+    free.
     """
     root = journal_root()
     with _journal_lock:
@@ -388,19 +446,20 @@ def start_session() -> str:
         else:
             raise OSError(f"cannot allocate a session directory under {root}")
         path = root / name
+        path.parent.mkdir(parents=True, mode=DATA_DIR_MODE, exist_ok=True)
         path.mkdir(mode=DATA_DIR_MODE)
         _write_json(path / SESSION_FILE, {"started_at": now, "closed_at": None})
         _write_json(path / CALLS_FILE, {})
-    logger.info("session %s opened", path.name)
-    return path.name
+    logger.info("session %s opened", name)
+    return name
 
 
 def _require_session_dir(session: str) -> Path:
     """The directory for *session*, or :class:`SessionNotFound`.
 
     The grammar check comes before the filesystem: an id that is not a
-    session-directory name never resolves to a path, so no caller-supplied
-    string can escape the journal root.
+    ``<date>/<time>`` session path never resolves to a path, so no
+    caller-supplied string can escape the journal root.
     """
     if not isinstance(session, str) or not _SESSION_NAME_RE.fullmatch(session):
         raise SessionNotFound(session)
@@ -420,7 +479,7 @@ def close_session(session: str) -> tuple[int, int]:
     """
     path = _require_session_dir(session)
     with _journal_lock:
-        meta = _read_meta(path)
+        meta = _read_meta(journal_root(), path)
         if meta is None:
             raise SessionNotFound(session)
         if meta.closed_at is None:
@@ -564,7 +623,7 @@ def session_meta(session: str) -> SessionMeta | None:
         path = _require_session_dir(session)
     except SessionNotFound:
         return None
-    return _read_meta(path)
+    return _read_meta(journal_root(), path)
 
 
 # --- Comments -------------------------------------------------------------------------
@@ -624,7 +683,8 @@ class SessionInfo:
     """One session's index entry, for ``list_sessions``.
 
     Attributes:
-        session: The session id — the directory name.
+        session: The session id — the directory's path under the journal
+            root.
         started_at: The start time in epoch microseconds, or ``None`` when
             ``session.json`` is missing or malformed (a session that died
             mid-start, surfaced rather than hidden).
@@ -655,15 +715,16 @@ def session_infos() -> list[SessionInfo]:
     active = current_session()
     infos: list[SessionInfo] = []
     for path in reversed(_session_dirs(root)):
-        meta = _read_meta(path)
+        meta = _read_meta(root, path)
         records, comments = session_counts(path)
+        session = _session_id(root, path)
         if meta is None:
             state = "unreadable"
             started: int | None = None
             closed: int | None = None
         else:
             started, closed = meta.started_at, meta.closed_at
-            if path.name == active:
+            if session == active:
                 state = "active"
             elif closed is not None:
                 state = "closed"
@@ -671,7 +732,7 @@ def session_infos() -> list[SessionInfo]:
                 state = "lapsed"
         infos.append(
             SessionInfo(
-                session=path.name,
+                session=session,
                 started_at=started,
                 closed_at=closed,
                 state=state,
@@ -684,5 +745,6 @@ def session_infos() -> list[SessionInfo]:
 
 def iter_session_ids() -> Iterator[str]:
     """Every session id in the journal, most recent first."""
-    for path in reversed(_session_dirs(journal_root())):
-        yield path.name
+    root = journal_root()
+    for path in reversed(_session_dirs(root)):
+        yield _session_id(root, path)

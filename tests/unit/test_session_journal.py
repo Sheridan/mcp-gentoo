@@ -17,6 +17,7 @@ import logging
 import os
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -157,6 +158,40 @@ def test_two_starts_yield_distinct_sorted_ids() -> None:
     assert session_journal.current_session() == second
 
 
+def test_start_session_creates_the_date_directory() -> None:
+    session = session_journal.start_session()
+    root = session_journal.journal_root()
+    date_part, time_part = session.split("/")
+    date_dir = root / date_part
+    assert date_dir.is_dir()
+    assert date_dir.stat().st_mode & 0o777 == session_journal.DATA_DIR_MODE
+    assert (date_dir / time_part).is_dir()
+
+
+def test_a_taken_name_bumps_across_midnight(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two starts within one millisecond: the bump recomputes the whole
+    # nested id, so a bump at 23:59:59.999 rolls the date over. The clock
+    # is pinned to UTC so the wall-clock rendering is deterministic.
+    original_tz = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC"
+    time.tzset()
+    try:
+        frozen = int(
+            datetime(2025, 12, 14, 23, 59, 59, 999_000, tzinfo=UTC).timestamp() * 1_000_000
+        )
+        monkeypatch.setattr(session_journal, "_now_us", lambda: frozen)
+        first = session_journal.start_session()
+        second = session_journal.start_session()
+        assert first == "2025.12.14/23.59.59.999"
+        assert second == "2025.12.15/00.00.00.000"
+    finally:
+        if original_tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = original_tz
+        time.tzset()
+
+
 # --- 2.2 the record writer -----------------------------------------------------------
 
 
@@ -295,7 +330,7 @@ def test_comment_is_accepted_for_a_closed_session() -> None:
 
 def test_comment_unknown_session_raises() -> None:
     with pytest.raises(SessionNotFound):
-        session_journal.add_comment("2026.12.14_14.30.05.000", "text")
+        session_journal.add_comment("2026.12.14/14.30.05.000", "text")
 
 
 # --- 2.5 liveness, lapse, and restart adoption -------------------------------------------
@@ -337,21 +372,41 @@ def test_a_late_comment_does_not_revive_an_older_session() -> None:
     assert _meta(older)["closed_at"] is not None
 
 
+def test_an_empty_date_directory_does_not_hide_the_newest_session() -> None:
+    # A newest date directory emptied by manual cleanup must not hide the
+    # most recent session under an older day (design decision 3).
+    session = session_journal.start_session()
+    (session_journal.journal_root() / "2099.01.01").mkdir()
+    assert session_journal.current_session() == session
+
+
 def test_a_malformed_latest_directory_blocks_nothing_silently() -> None:
     """A grammar-matching directory without a readable ``session.json`` —
     a session that died mid-start — is not active, and is surfaced by the
     index as ``unreadable`` rather than hidden."""
-    stray = session_journal.journal_root() / "2099.01.01_00.00.00.000"
+    stray = session_journal.journal_root() / "2099.01.01" / "00.00.00.000"
     stray.mkdir(parents=True)
     assert session_journal.current_session() is None
     infos = {info.session: info for info in session_journal.session_infos()}
-    assert infos["2099.01.01_00.00.00.000"].state == "unreadable"
+    assert infos["2099.01.01/00.00.00.000"].state == "unreadable"
 
 
 def test_session_id_grammar_rejects_traversal() -> None:
-    for bad in ("../evil", "a/b", "", "2026.12.14_14.30.05", "2026.12.14_14.30.05.000/../../x"):
+    for bad in (
+        "../evil",
+        "a/b",
+        "a/b/c",
+        "",
+        "/2026.12.14/14.30.05.000",
+        "2026.12.14_14.30.05.000",
+        "2026.12.14/14.30.05",
+        "2026.12.14//14.30.05.000",
+        "2026.12.14/14.30.05.000/",
+        "2026.12.14/14.30.05.000/../../x",
+    ):
         with pytest.raises(SessionNotFound):
             session_journal._require_session_dir(bad)
+    assert session_journal._SESSION_NAME_RE.fullmatch("2026.12.15/09.14.23.456")
 
 
 # --- The index states ---------------------------------------------------------------------

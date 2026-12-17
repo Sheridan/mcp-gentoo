@@ -393,7 +393,7 @@ def test_data_directory_rule_covers_the_directory_and_its_subtree(tmp_path: Path
     for target in (
         str(data),
         str(data / "history"),
-        str(data / "history" / "2026.12.14_14.30.05.000" / "tools_called.json"),
+        str(data / "history" / "2026.12.14" / "14.30.05.000" / "tools_called.json"),
     ):
         violation = path_protection.data_dir_violation(target)
         assert violation is not None, target

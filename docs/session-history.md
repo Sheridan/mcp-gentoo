@@ -37,15 +37,17 @@ refuses `session_already_active`, naming the running session.
   comment explains the request, not the step.
 - A session **lapses** 24 hours after the modification of its newest file.
   Liveness derives from the journal alone: a session is active only when
-  its directory is the most recent by name, carries no close time, and its
+  its directory is the most recent by id, carries no close time, and its
   newest file was modified within the window.
 - A **restart** adopts the most recent qualifying session — nothing beyond
   the directory itself is needed, and the trail survives a daemon restart.
-- Directory names are local `YYYY.MM.DD_HH.MM.SS.mmm` with zero-padded
-  milliseconds: a human reads the timeline with the service broken,
-  lexicographic order equals chronological order, and the millisecond
-  component keeps a close-and-restart within one second from colliding.
-  Nothing keys on create time, which the host does not expose reliably.
+- Sessions nest as `<YYYY.MM.DD>/<HH.MM.SS.mmm>` beneath the journal root —
+  the local start datetime with zero-padded milliseconds, and the id is the
+  directory's relative path. A human reads the timeline with the service
+  broken, lexicographic order equals chronological order, and the
+  millisecond component keeps a close-and-restart within one second from
+  colliding. Nothing keys on create time, which the host does not expose
+  reliably.
 - A comment written into an older closed session never makes it active
   again.
 
@@ -53,10 +55,11 @@ refuses `session_already_active`, naming the running session.
 
 ```text
 <data>/history/
-  2026.12.14_14.30.05.123/
-    session.json          started_at / closed_at (epoch microseconds)
-    tools_called.json     the records, keyed by record id
-    1765718405123456.md   one file per comment
+  2026.12.14/
+    14.30.05.123/
+      session.json          started_at / closed_at (epoch microseconds)
+      tools_called.json     the records, keyed by record id
+      1765718405123456.md   one file per comment
 ```
 
 Every successful mutation appends one record to the active session's

@@ -44,14 +44,15 @@ What this commits to:
   a daemon death before any observation leaves `finished: false` — the
   visible crash signal the two failure modes must not share.
 - **Liveness derives from the journal alone.** A session is active only when
-  its directory is the most recent by name, is unclosed, and its newest file
+  its directory is the most recent by id, is unclosed, and its newest file
   was modified within 24 hours; a restart adopts the most recent qualifying
   session. Nothing keys on create time, which the host does not expose
   reliably (verified: `os.stat` has no `st_birthtime`, and `st_ctime` is
-  inode-change time). Directory names are sortable timestamps —
-  `YYYY.MM.DD_HH.MM.SS.mmm`, milliseconds zero-padded — so lexicographic
-  order equals chronological order, and a human reads the timeline with the
-  service broken.
+  inode-change time). Directory ids are sortable timestamps —
+  `<YYYY.MM.DD>/<HH.MM.SS.mmm>`, sessions nested one level deep so no
+  directory listing grows without bound, milliseconds zero-padded — so
+  lexicographic order equals chronological order, and a human reads the
+  timeline with the service broken.
 - **Comments are session-level and ungated.** One reason usually covers a
   whole request, not one call; the duty outlives the session (a comment lands
   in a closed session without reopening it), and every comment is its own

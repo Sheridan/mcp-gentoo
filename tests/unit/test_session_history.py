@@ -44,6 +44,7 @@ def test_start_session_returns_the_id_and_the_duty() -> None:
     assert result["status"] == "ok"
     assert result["reason"] is None
     session = result["session"]
+    assert session_journal._SESSION_NAME_RE.fullmatch(session)
     instructions = result["instructions"]
     assert session in instructions
     assert "add_session_comment" in instructions
@@ -149,7 +150,7 @@ def test_get_session_record_reports_a_closed_session() -> None:
 
 
 def test_get_session_record_reports_an_unknown_session() -> None:
-    result = session_history.handle_get_session_record("2026.12.14_14.30.05.000")
+    result = session_history.handle_get_session_record("2026.12.14/14.30.05.000")
     assert result["status"] == "not_found"
     assert "list_sessions" in result["reason"]
 
@@ -180,7 +181,7 @@ def test_get_session_meta_reports_unknown_ids() -> None:
     session = _start()
     missing_record = session_history.handle_get_session_meta(session, "12345")
     assert missing_record["status"] == "not_found"
-    missing_session = session_history.handle_get_session_meta("2026.12.14_14.30.05.000", "1")
+    missing_session = session_history.handle_get_session_meta("2026.12.14/14.30.05.000", "1")
     assert missing_session["status"] == "not_found"
 
 
@@ -261,7 +262,7 @@ def test_get_session_comment_reports_unknown_ids() -> None:
     session = _start()
     missing = session_history.handle_get_session_comment(session, "12345")
     assert missing["status"] == "not_found"
-    missing_session = session_history.handle_get_session_comment("2026.12.14_14.30.05.000", "1")
+    missing_session = session_history.handle_get_session_comment("2026.12.14/14.30.05.000", "1")
     assert missing_session["status"] == "not_found"
 
 
@@ -288,7 +289,7 @@ def test_add_session_comment_refuses_empty_text() -> None:
 
 
 def test_add_session_comment_reports_an_unknown_session() -> None:
-    result = session_history.handle_add_session_comment("2026.12.14_14.30.05.000", "why")
+    result = session_history.handle_add_session_comment("2026.12.14/14.30.05.000", "why")
     assert result["status"] == "not_found"
 
 

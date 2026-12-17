@@ -35,26 +35,33 @@ startup when it is absent.
 
 ### Requirement: start_session opens the session and carries the annotation duty
 
-`start_session` SHALL create the session directory named with the local
-datetime `YYYY.MM.DD_HH.MM.SS.mmm` — milliseconds zero-padded so directory
-names sort chronologically — record the start time in `session.json`, and
-return the session id together with English instruction text: the session
-spans the user's whole request, `close_session` comes only when that request
-is fully fulfilled, and any change whose purpose is not evident from the
+`start_session` SHALL create the session directory under the journal root
+as `<YYYY.MM.DD>/<HH.MM.SS.mmm>`, milliseconds zero-padded so session ids
+sort chronologically — record the start time in `session.json`, and return
+the session id together with English instruction text: the session spans
+the user's whole request, `close_session` comes only when that request is
+fully fulfilled, and any change whose purpose is not evident from the
 change itself is commented via `add_session_comment`.
 
 #### Scenario: A session is started
 
 - **WHEN** a client calls `start_session` and no session is active
-- **THEN** a session directory with a zero-padded local datetime name is
-  created, `session.json` records the start, and the result carries the
-  session id and the instruction text
+- **THEN** a session directory `<YYYY.MM.DD>/<HH.MM.SS.mmm>` with
+  zero-padded components is created, `session.json` records the start, and
+  the result carries the session id `YYYY.MM.DD/HH.MM.SS.mmm` and the
+  instruction text
+
+#### Scenario: The date directory is created on demand
+
+- **WHEN** a session starts on a date that has no directory yet
+- **THEN** the date directory and the session directory beneath it are both
+  created
 
 #### Scenario: Directory names sort chronologically
 
 - **WHEN** sessions are started minutes and hours apart
-- **THEN** their directory names, sorted lexicographically, are in the order
-  the sessions were started
+- **THEN** their session ids — the directories' relative paths — sorted
+  lexicographically, are in the order the sessions were started
 
 ### Requirement: Only one session is active at a time
 
@@ -87,9 +94,9 @@ With no active session it SHALL refuse with a `no_active_session` status.
 ### Requirement: A session lives a day past its last write
 
 A session SHALL be active only when it is the most recent session directory
-by name, is not closed, and its newest file was modified within the last 24
+by path, is not closed, and its newest file was modified within the last 24
 hours. After a restart the server SHALL adopt the most recent qualifying
-session as active — liveness keys on directory names and file modification
+session as active — liveness keys on session ids and file modification
 times, never on create time, which the host does not expose reliably. A
 comment added to an older closed session SHALL NOT make it active.
 

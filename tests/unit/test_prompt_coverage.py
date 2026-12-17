@@ -178,12 +178,12 @@ WRITE_TOOLS = frozenset(
         "start_session",
         "close_session",
         "add_session_comment",
-        # The installation mutators (ADR 0024 in ``add-package-installation``):
-        # the two start tools merge packages onto the host, and the cancel
+        # The installation mutators (ADR 0024 in ``add-package-installation``,
+        # unified in ``unify-install-tools``): the start tool merges packages
+        # onto the host (and upgrades them under ``update``), and the cancel
         # kills a running process group; install_status is a read and is not
         # here, and neither are the two build-diagnostics maps.
         "install_packages",
-        "install_updates",
         "cancel_install",
         # The removal mutators (ADR 0025 in ``add-package-removal``): the
         # uninstall removes packages and their recorded files from the host;
@@ -204,7 +204,7 @@ WRITE_TOOLS = frozenset(
         "update_package_configuration",
     }
 )
-"""The 43 write tools, hardcoded by design decision 4.
+"""The 42 write tools, hardcoded by design decision 4.
 
 Authoritative sources: the ``destructive_hint`` annotations on the
 filesystem capability, and the write-boundary records for sets (ADR 0009),

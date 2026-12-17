@@ -76,11 +76,83 @@ def test_invalid_atom_refused(install_env: None, capture: list[RunRequest]) -> N
     assert not capture
 
 
-def test_unknown_set_refused(install_env: None, capture: list[RunRequest]) -> None:
-    result = package_install.handle_install_updates("no_such_set")
-    assert result["status"] == "invalid_set"
-    assert result["set"] == "no_such_set"
+def test_bare_set_name_goes_the_atom_grammar(
+    install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A set is a set only behind ``@``; a bare name follows the atom grammar."""
+    _no_portage(monkeypatch)
+    monkeypatch.setattr(package_install.portage_read, "is_valid_atom", lambda atom: "/" in atom)
+    result = package_install.handle_install_packages(["world"])
+    assert result["status"] == "invalid_atom"
+    assert result["atom"] == "world"
     assert not capture
+
+
+def test_set_target_without_update_refused(
+    install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_portage(monkeypatch)
+    result = package_install.handle_install_packages(["@world"])
+    assert result["status"] == "update_required"
+    assert "update: true" in result["reason"]
+    assert not capture
+
+
+def test_set_validation_precedes_the_update_guard(
+    install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_portage(monkeypatch)
+    monkeypatch.setattr(package_install.portage_sets, "set_exists", lambda name: False)
+    result = package_install.handle_install_packages(["@no_such_set"])
+    assert result["status"] == "invalid_set"
+    assert result["set"] == "@no_such_set"
+    assert not capture
+
+
+@pytest.mark.usefixtures("journal_session")
+def test_atom_target_with_update_starts_as_update_kind(
+    install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The kind derives from ``update``: an atom upgrade is an update run."""
+    _no_portage(monkeypatch)
+    result = package_install.handle_install_packages(
+        ["app-misc/hello"], update=True, newuse=True, pretend=True
+    )
+    assert result["status"] == "started"
+    assert result["kind"] == "update"
+    assert result["newuse"] is True  # the echo is flat
+    request = capture[0]
+    assert request.kind is RunKind.UPDATE
+    assert request.update is True
+    assert request.newuse is True
+
+
+@pytest.mark.usefixtures("journal_session")
+def test_started_echo_carries_every_scope_boolean(
+    install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_portage(monkeypatch)
+    result = package_install.handle_install_packages(
+        ["@world"],
+        update=True,
+        deep=True,
+        newuse=True,
+        changed_use=True,
+        with_bdeps=True,
+        emptytree=True,
+        noreplace=False,
+        add_to_world=False,
+    )
+    assert result["status"] == "started"
+    assert result["kind"] == "update"
+    for key in ("update", "deep", "newuse", "changed_use", "with_bdeps", "emptytree"):
+        assert result[key] is True
+    assert result["noreplace"] is False
+    assert result["add_to_world"] is False
+    request = capture[0]
+    assert request.targets == ("@world",)  # the normalized form: the @ stays
+    assert (request.deep, request.newuse, request.changed_use) == (True, True, True)
+    assert (request.with_bdeps, request.emptytree) == (True, True)
 
 
 # --- the guard order ---------------------------------------------------------------------
@@ -173,7 +245,7 @@ def test_second_start_refuses_with_install_in_progress(
 ) -> None:
     _no_portage(monkeypatch)
     assert package_install.handle_install_packages(["app-misc/hello"])["status"] == "started"
-    result = package_install.handle_install_updates("world")
+    result = package_install.handle_install_packages(["@world"], update=True)
     assert result["status"] == "install_in_progress"
     assert result["kind"] == "install"
     assert result["targets"] == ["app-misc/hello"]
@@ -221,19 +293,24 @@ def test_install_started_maps_the_request_and_journals_deferred(
 
 
 @pytest.mark.usefixtures("journal_session")
-def test_update_started_maps_typed_flags_and_set(
+def test_set_update_started_maps_typed_flags(
     install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _no_portage(monkeypatch)
-    result = package_install.handle_install_updates(
-        "@world", deep=True, changed_use=True, with_bdeps=True
+    result = package_install.handle_install_packages(
+        ["@world"], update=True, deep=True, newuse=True, with_bdeps=True
     )
     assert result["status"] == "started"
     assert result["kind"] == "update"
     request = capture[0]
     assert request.kind is RunKind.UPDATE
-    assert request.targets == ("world",)  # the @ prefix normalized
-    assert (request.deep, request.changed_use, request.with_bdeps) == (True, True, True)
+    assert request.targets == ("@world",)  # targets pass through verbatim
+    assert (request.update, request.deep, request.newuse, request.with_bdeps) == (
+        True,
+        True,
+        True,
+        True,
+    )
     assert request.emptytree is False
 
 
@@ -242,13 +319,12 @@ def test_emptytree_flows_to_the_request(
     install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _no_portage(monkeypatch)
-    package_install.handle_install_updates("world", emptytree=True)
+    package_install.handle_install_packages(["@world"], update=True, emptytree=True)
     assert capture[0].emptytree is True
 
 
-@pytest.mark.usefixtures("journal_session")
 def test_the_emptytree_description_carries_the_operator_gate() -> None:
-    description = package_install.handle_install_updates.__doc__ or ""
+    description = package_install.handle_install_packages.__doc__ or ""
     assert "explicit operator command" in description
     assert package_install.handle_cancel_install.__doc__ is not None
     assert "explicit operator command" in (package_install.handle_cancel_install.__doc__ or "")
@@ -312,6 +388,34 @@ def test_status_running_degrades_to_unknown(install_env: None) -> None:
     assert result["state"] == "resolving"
     assert result["current_package"] == "unknown"
     assert result["phase"] == "unknown"
+
+
+def test_status_reports_the_start_flags_flat(install_env: None) -> None:
+    """The scope a run started with rides the status in every reported
+    state — the poller never needs the journal to see it."""
+    flags = {
+        "update": True,
+        "deep": True,
+        "newuse": True,
+        "changed_use": False,
+        "with_bdeps": False,
+        "emptytree": False,
+        "noreplace": True,
+        "add_to_world": True,
+    }
+    install_state.try_begin(RunKind.UPDATE, ("@world",), False, flags)
+    result = package_install.handle_install_status()
+    assert result["status"] == "running"
+    assert result["kind"] == "update"
+    assert result["update"] is True
+    assert result["deep"] is True
+    assert result["newuse"] is True
+    assert result["noreplace"] is True
+    assert result["add_to_world"] is True
+    install_state.record_outcome(RunOutcome.COMPLETED, merged=())
+    result = package_install.handle_install_status()
+    assert result["status"] == "completed"
+    assert result["update"] is True  # the flags persist with the run
 
 
 def test_status_completed_carries_merged_and_news(install_env: None) -> None:
@@ -473,89 +577,74 @@ def test_cancel_without_a_run_reports_it(install_env: None) -> None:
     assert result["status"] == "no_active_run"
 
 
-# --- list_packages_updates: the planning query --------------------------------------------------
+# --- the planning mode and the tool surface ------------------------------------------------
 
 
-def test_list_query_starts_without_a_session(
+def test_pretend_set_update_starts_without_a_session(
     install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Planning is a mode: a pretend set update needs no session and writes
+    no journal record — the report arrives through install_status."""
     _no_portage(monkeypatch)
-    result = package_install.handle_list_packages_updates("world")
+    result = package_install.handle_install_packages(
+        ["@world"], update=True, deep=True, newuse=True, pretend=True
+    )
     assert result["status"] == "started"
     assert result["kind"] == "update"
-    assert result["targets"] == ["world"]
     assert result["pretend"] is True
     request = capture[0]
     assert request.kind is RunKind.UPDATE
     assert request.pretend is True
-    assert request.targets == ("world",)
-    # The canonical update scope is the default (design decision 18).
-    assert request.deep is True
-    assert request.changed_use is True
-    assert request.with_bdeps is False
-    assert request.emptytree is False
+    assert request.targets == ("@world",)
 
 
-def test_list_query_flags_can_narrow_the_scope(
+@pytest.mark.usefixtures("journal_session")
+def test_scope_flags_default_to_off(
     install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The base run is a plain install: every scope flag defaults false."""
     _no_portage(monkeypatch)
-    package_install.handle_list_packages_updates("world", deep=False, changed_use=False)
+    result = package_install.handle_install_packages(["app-misc/hello"])
+    assert result["status"] == "started"
+    for key in ("update", "deep", "newuse", "changed_use", "with_bdeps", "emptytree"):
+        assert result[key] is False
     request = capture[0]
-    assert request.deep is False
-    assert request.changed_use is False
+    assert request.kind is RunKind.INSTALL
+    assert request.noreplace is True  # the install default stands
+    assert request.add_to_world is True
 
 
-def test_list_query_maps_the_typed_flags(
-    install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _no_portage(monkeypatch)
-    package_install.handle_list_packages_updates(
-        "@selected", deep=True, changed_use=True, with_bdeps=True, emptytree=True
-    )
-    request = capture[0]
-    assert request.targets == ("selected",)
-    assert (request.deep, request.changed_use, request.with_bdeps, request.emptytree) == (
-        True,
-        True,
-        True,
-        True,
-    )
-
-
-def test_list_query_refuses_an_unknown_set(
-    install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(package_install.portage_sets, "set_exists", lambda name: False)
-    result = package_install.handle_list_packages_updates("nope")
-    assert result["status"] == "invalid_set"
-    assert not capture
-
-
-def test_list_query_is_exempt_from_the_jobs_gate(
+def test_pretend_set_update_is_exempt_from_the_jobs_gate(
     install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _no_portage(monkeypatch, opts="--jobs=8")
-    result = package_install.handle_list_packages_updates("world")
+    result = package_install.handle_install_packages(["@world"], update=True, pretend=True)
     assert result["status"] == "started"  # nothing merges — the gate does not apply
 
 
-def test_list_query_refuses_during_an_active_run(
+def test_pretend_refuses_during_an_active_run(
     install_env: None, capture: list[RunRequest], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _no_portage(monkeypatch)
     busy = package_install.handle_install_packages(["app-misc/hello"], pretend=True)
     assert busy["status"] == "started"
-    result = package_install.handle_list_packages_updates("world")
+    result = package_install.handle_install_packages(["@world"], update=True, pretend=True)
     assert result["status"] == "install_in_progress"
     assert len(capture) == 1
 
 
-def test_list_query_is_registered_read_only() -> None:
-    table = dict((name, annotations) for name, _, annotations in package_install._TOOL_HANDLERS)
-    assert "list_packages_updates" in package_install.TOOL_NAMES
-    assert table["list_packages_updates"].read_only_hint is True
-    assert table["list_packages_updates"].destructive_hint is not True
+def test_tool_surface_is_the_unified_trio() -> None:
+    """The capability is three tools: the start tool, the read-only status
+    window, and the operator-gated cancel — the set-update and planning-query
+    tools were unified away."""
+    assert package_install.TOOL_NAMES == (
+        "install_packages",
+        "install_status",
+        "cancel_install",
+    )
+    table = {name: annotations for name, _, annotations in package_install._TOOL_HANDLERS}
+    assert table["install_packages"].read_only_hint is False
+    assert table["install_status"].read_only_hint is True
 
 
 def test_cancel_reports_the_terminated_pid(

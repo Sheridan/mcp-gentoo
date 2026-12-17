@@ -81,7 +81,7 @@ def test_pretend_install_reports_a_plan_and_changes_nothing(
     server = start_server()
     installed_before = _installed(server, INSTALL_ATOM)
 
-    started = call_payload(server, "install_packages", {"atoms": [INSTALL_ATOM], "pretend": True})
+    started = call_payload(server, "install_packages", {"targets": [INSTALL_ATOM], "pretend": True})
     assert started["status"] == "started", started
     assert started["pretend"] is True
 
@@ -102,7 +102,7 @@ def test_real_install_lifecycle_news_and_journal(start_server: Any) -> None:
     server = start_server()
     installed_before = _installed(server, INSTALL_ATOM)
 
-    started = call_payload(server, "install_packages", {"atoms": [INSTALL_ATOM]})
+    started = call_payload(server, "install_packages", {"targets": [INSTALL_ATOM]})
     assert started["status"] == "started", started
     assert started["kind"] == "install"
     assert INSTALL_ATOM in started["targets"]
@@ -147,7 +147,7 @@ def test_masked_package_fails_resolution_as_mask(start_server: Any) -> None:
     assert masked["status"] == "ok", masked
     try:
         started = call_payload(
-            server, "install_packages", {"atoms": [MASK_ATOM], "noreplace": False}
+            server, "install_packages", {"targets": [MASK_ATOM], "noreplace": False}
         )
         assert started["status"] == "started", started
         status = _poll_terminal(server, FAILURE_TIMEOUT_S)
@@ -179,8 +179,15 @@ def test_cancel_stops_a_running_run(start_server: Any) -> None:
     server = start_server()
     started = call_payload(
         server,
-        "install_updates",
-        {"set": "world", "pretend": True, "deep": True, "changed_use": True, "with_bdeps": True},
+        "install_packages",
+        {
+            "targets": ["@world"],
+            "update": True,
+            "pretend": True,
+            "deep": True,
+            "newuse": True,
+            "with_bdeps": True,
+        },
     )
     assert started["status"] == "started", started
 
@@ -199,21 +206,33 @@ def test_cancel_stops_a_running_run(start_server: Any) -> None:
 
 
 def test_guards_and_refusals(start_server: Any) -> None:
-    """The refusal vocabulary end to end: the session gate, the atom and
-    set grammars, and the single slot (spec: the guard requirements)."""
+    """The refusal vocabulary end to end: the session gate, the target
+    grammars, the set guard, and the single slot (spec: the guard
+    requirements)."""
     sessionless = start_server(session=False)
-    refused = call_payload(sessionless, "install_packages", {"atoms": [INSTALL_ATOM]})
+    refused = call_payload(sessionless, "install_packages", {"targets": [INSTALL_ATOM]})
     assert refused["status"] == "no_active_session", refused
     # Validation precedes the gates: the grammar refusals need no session.
-    bad_atom = call_payload(sessionless, "install_packages", {"atoms": ["category/*"]})
+    bad_atom = call_payload(sessionless, "install_packages", {"targets": ["category/*"]})
     assert bad_atom["status"] == "invalid_atom", bad_atom
-    bad_set = call_payload(sessionless, "install_updates", {"set": "no_such_set_xyz"})
+    bad_set = call_payload(
+        sessionless, "install_packages", {"targets": ["@no_such_set_xyz"], "update": True}
+    )
     assert bad_set["status"] == "invalid_set", bad_set
+    # The set guard also precedes the gates: a sessionless set target
+    # without update reports update_required, not no_active_session.
+    set_guard = call_payload(sessionless, "install_packages", {"targets": ["@world"]})
+    assert set_guard["status"] == "update_required", set_guard
+    assert "update: true" in set_guard["reason"], set_guard
 
     server = start_server()
-    first = call_payload(server, "install_updates", {"set": "world", "pretend": True, "deep": True})
+    first = call_payload(
+        server,
+        "install_packages",
+        {"targets": ["@world"], "update": True, "deep": True, "pretend": True},
+    )
     assert first["status"] == "started", first
-    second = call_payload(server, "install_packages", {"atoms": [INSTALL_ATOM], "pretend": True})
+    second = call_payload(server, "install_packages", {"targets": [INSTALL_ATOM], "pretend": True})
     assert second["status"] == "install_in_progress", second
     assert second["kind"] == "update", second
     assert INSTALL_ATOM not in second["targets"]
@@ -247,13 +266,18 @@ def test_diagnostics_maps_answer_for_curated_packages(start_server: Any, atom: s
         assert work["artifacts"], work
 
 
-def test_list_packages_updates_reports_the_plan(start_server: Any) -> None:
-    """The planning-query lifecycle on the real host: started without a
+def test_pretend_set_update_reports_the_plan(start_server: Any) -> None:
+    """The planning lifecycle on the real host: started without a
     session (it changes nothing), the report arrives through
     install_status — entries, portage's own totals, issues (spec:
-    list_packages_updates)."""
+    the pretend requirements). Planning is the pretend mode of the
+    unified start tool (unify-install-tools)."""
     server = start_server(session=False)
-    started = call_payload(server, "list_packages_updates", {"set": "world", "deep": True})
+    started = call_payload(
+        server,
+        "install_packages",
+        {"targets": ["@world"], "update": True, "deep": True, "newuse": True, "pretend": True},
+    )
     assert started["status"] == "started", started
     assert started["pretend"] is True
 
@@ -261,6 +285,11 @@ def test_list_packages_updates_reports_the_plan(start_server: Any) -> None:
     assert status["status"] == "completed", status
     assert status["kind"] == "update"
     assert status["pretend"] is True
+    # The run's start flags ride the status — the scope is inspectable
+    # without the journal (unify-install-tools).
+    assert status["update"] is True
+    assert status["deep"] is True
+    assert status["newuse"] is True
     for key in ("plan", "blocks", "totals", "resolution", "issues", "notes", "news_notices"):
         assert key in status, f"the report lacks {key}"
     for entry in status["plan"]:
@@ -274,6 +303,8 @@ def test_list_packages_updates_reports_the_plan(start_server: Any) -> None:
     # second query starts cleanly.
     again = call_payload(server, "install_status", {})
     assert again["status"] == "completed"
-    second = call_payload(server, "list_packages_updates", {"set": "world"})
+    second = call_payload(
+        server, "install_packages", {"targets": ["@world"], "update": True, "pretend": True}
+    )
     assert second["status"] == "started", second
     _poll_terminal(server, PLAN_TIMEOUT_S)

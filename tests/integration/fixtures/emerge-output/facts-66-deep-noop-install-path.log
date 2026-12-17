@@ -1,0 +1,21 @@
+# Fact 66 (--deep is a no-op on the install path) — QEMU stand, 2026-12-17T07:05:42Z
+# Portage 3.0.83; installed app-arch/gzip-1.15; --noreplace skips it, --deep adds nothing
+$ emerge --color=n --pretend --noreplace app-arch/gzip
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 0.44 s (backtrack: 0/20).
+
+
+
+
+$ emerge --color=n --pretend --noreplace --deep app-arch/gzip
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 0.42 s (backtrack: 0/20).
+
+
+

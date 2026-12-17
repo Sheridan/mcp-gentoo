@@ -1,0 +1,25 @@
+# Fact 67 (--newuse strictly subsumes --changed-use) — QEMU stand, 2026-12-17T07:05:59Z
+# Portage 3.0.83; same drift as facts-64 (PORTAGE_CONFIGROOT=/tmp/cr, 'app-arch/gzip static');
+# the two runs must plan identical merge sets — newuse's branch reaches the same
+# enabled-flags XOR (plus IUSE changes), and the changed_use branch is unreachable with --newuse
+$ PORTAGE_CONFIGROOT=/tmp/cr emerge --color=n --pretend --newuse app-arch/gzip
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 0.80 s (backtrack: 0/20).
+
+[ebuild   R    ] app-arch/gzip-1.15  USE="static*" 
+
+
+
+$ PORTAGE_CONFIGROOT=/tmp/cr emerge --color=n --pretend --newuse --changed-use app-arch/gzip
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 0.78 s (backtrack: 0/20).
+
+[ebuild   R    ] app-arch/gzip-1.15  USE="static*" 
+
+

@@ -9,10 +9,11 @@ the API is not partitioned by scope, so ``cancel_install`` and the
 ``emptytree`` flag say "only upon an explicit operator command" in their
 descriptions and the prompts reinforce it.
 
-The pre-launch guard order is deterministic and documented: session gate
-(real runs only) → sync guard → ``EMERGE_DEFAULT_OPTS`` jobs gate (real runs
-only) → slot claim. The jobs gate runs before the claim so a refusal never
-leaves the slot taken.
+The pre-launch guard order is deterministic and documented: target
+validation (``invalid_atom`` / ``invalid_set``) → the ``update_required``
+set guard → session gate (real runs only) → sync guard →
+``EMERGE_DEFAULT_OPTS`` jobs gate (real runs only) → slot claim. The jobs
+gate runs before the claim so a refusal never leaves the slot taken.
 
 Every handler docstring is what MCP clients see as the tool description —
 one source of truth for both (the project's registration convention).
@@ -49,11 +50,12 @@ INSTALL_IN_PROGRESS = install_state.INSTALL_IN_PROGRESS
 PARALLEL_JOBS_UNSUPPORTED = "parallel_jobs_unsupported"
 INVALID_SET = "invalid_set"
 INVALID_ATOM = "invalid_atom"
+UPDATE_REQUIRED = "update_required"
 NO_ACTIVE_RUN = "no_active_run"
 """The refusal vocabulary of the installation tools (query-conventions)."""
 
 MUTATING = ToolAnnotations(read_only_hint=False, destructive_hint=False)
-"""The annotations of the two start tools: host mutations, nothing destroyed."""
+"""The annotations of the start tool: host mutations, nothing destroyed."""
 
 DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 """The annotations of ``cancel_install``: it kills a running process group."""
@@ -164,11 +166,16 @@ def _prelaunch(pretend: bool) -> dict[str, Any] | None:
 def _start(
     tool: str, parameters: dict[str, Any], request: RunRequest, echo: dict[str, Any]
 ) -> dict[str, Any]:
-    """Guard, claim, journal, and spawn — the shared body of both start tools."""
+    """Guard, claim, journal, and spawn — the shared body of the start tool.
+
+    The echo doubles as the run's recorded flags: ``try_begin`` stores them
+    on the tracked run, so ``install_status`` can report the scope a run
+    started with.
+    """
     refusal = _prelaunch(request.pretend)
     if refusal is not None:
         return refusal
-    busy = install_state.try_begin(request.kind, request.targets, request.pretend)
+    busy = install_state.try_begin(request.kind, request.targets, request.pretend, echo)
     if busy is not None:
         return _busy_payload(busy)
     started: dict[str, Any] = {
@@ -203,248 +210,173 @@ def _start(
 
 
 def handle_install_packages(
-    atoms: list[str],
-    add_to_world: bool = True,
-    noreplace: bool = True,
-    pretend: bool = False,
-) -> dict[str, Any]:
-    """Install packages by starting an asynchronous emerge run and returning at once.
-
-    Starts ``emerge`` in the background for one or more package atoms and
-    answers ``started`` immediately — poll ``install_status`` for progress,
-    the current package, and the outcome. The run fails fast: emerge stops at
-    the first problem, and the status reports the classified problem, the
-    failed package, and the marker reason; diagnose with
-    ``package_install_work_files`` and the filesystem tools, fix with the
-    configuration tools (keywords, masks, USE flags, licenses), and restart
-    the same call — already-merged atoms are skipped, so a restart only
-    builds what is missing. Only one run (install, update, or pretend) is
-    active at a time; a start while one runs reports ``install_in_progress``.
-    Real runs require an active session and are journaled.
-
-    Args:
-        atoms: One or more package atoms (``category/package`` and the
-            Portage atom forms the query conventions accept).
-        add_to_world: Whether the atoms join the ``@world`` set for later
-            updates; false installs oneshot (``--oneshot``), leaving them
-            outside ``@world``.
-        noreplace: Whether already-installed atoms are skipped instead of
-            remerged (``--noreplace``, the default — a restart of a failed
-            run then builds only what is missing); false lets installed
-            atoms remerge.
-        pretend: Plan only: the run resolves and reports the merge plan
-            through ``install_status`` without merging anything, and needs
-            no session.
-
-    Returns:
-        A JSON-compatible dict with ``status`` (``started``,
-        ``no_active_session``, ``sync_in_progress``,
-        ``parallel_jobs_unsupported``, ``invalid_atom``, or
-        ``install_in_progress``), ``reason``, and — when started — ``kind``,
-        ``targets``, ``pretend``, ``add_to_world``, and ``noreplace``.
-    """
-    if not atoms:
-        return {
-            "status": INVALID_ATOM,
-            "reason": "at least one package atom is required — pass the atoms to install",
-        }
-    for atom in atoms:
-        if not portage_read.is_valid_atom(atom):
-            return {
-                "status": INVALID_ATOM,
-                "atom": atom,
-                "reason": (
-                    f"{atom!r} is not a valid package atom — the accepted forms are "
-                    "category/package, =category/package-version, operator forms, slot "
-                    "suffixes, and USE-dependency suffixes (query conventions)"
-                ),
-            }
-    request = RunRequest(
-        kind=install_state.RunKind.INSTALL,
-        targets=tuple(atoms),
-        pretend=pretend,
-        noreplace=noreplace,
-        add_to_world=add_to_world,
-    )
-    echo = {"add_to_world": add_to_world, "noreplace": noreplace}
-    return _start(
-        "install_packages",
-        {
-            "atoms": list(atoms),
-            "add_to_world": add_to_world,
-            "noreplace": noreplace,
-            "pretend": pretend,
-        },
-        request,
-        echo,
-    )
-
-
-def handle_install_updates(
-    set: str,
+    targets: list[str],
+    update: bool = False,
     deep: bool = False,
+    newuse: bool = False,
     changed_use: bool = False,
     with_bdeps: bool = False,
     emptytree: bool = False,
+    noreplace: bool = True,
+    add_to_world: bool = True,
     pretend: bool = False,
 ) -> dict[str, Any]:
-    """Update a package set by starting an asynchronous ``emerge --update`` run.
+    """Install or upgrade packages by starting an asynchronous emerge run over atoms and sets, answering at once.
 
-    Starts the set update in the background and answers ``started``; poll
-    ``install_status`` for progress and the outcome. Dependency upgrades are
-    not obstructed: pulling newer dependency versions is part of the update
-    semantics. The run fails fast like every install run — diagnose, fix,
-    and restart the same call. Real runs require an active session and are
-    journaled; only one run is active at a time.
+    Starts ``emerge`` in the background for one or more targets and answers
+    ``started`` immediately — poll ``install_status`` for progress, the
+    current package, and the outcome. A target is a bare package atom
+    (``category/package`` and the Portage atom forms the query conventions
+    accept) or an ``@``-prefixed set name (``@world``, ``@selected``,
+    ``@system``, or a user set — ``list_sets`` shows what the host carries;
+    the ``@`` is what identifies a set). Mixed lists are allowed. A set
+    target requires ``update: true`` — without it the call is refused with
+    ``update_required``, because ``emerge`` against a set without
+    ``--update`` merges nothing on a healthy host and the run would
+    complete with an empty list that reads as a success.
+
+    The run fails fast: emerge stops at the first problem, and the status
+    reports the classified problem, the failed package, and the marker
+    reason; diagnose with ``package_install_work_files`` and the filesystem
+    tools, fix with the configuration tools (keywords, masks, USE flags,
+    licenses), and restart the same call — already-merged atoms are skipped
+    (``noreplace``), so a restart only builds what is missing. Only one run
+    (install, update, or pretend) is active at a time; a start while one
+    runs reports ``install_in_progress``. Real runs require an active
+    session and are journaled.
+
+    The base run is a plain install of the targets — every scope flag
+    defaults false, and false means the flag is absent and the host default
+    applies. The canonical deep update is ``update``+``deep``+``newuse``
+    (emerge's ``-uDN``); name the scope explicitly.
 
     Args:
-        set: The set name to update — ``world``, ``selected``, ``system``,
-            ``profile``, or a user set from ``/etc/portage/sets`` (the ``@``
-            prefix is optional). An unknown set reports ``invalid_set``;
-            ``list_sets`` shows what the host carries.
+        targets: One or more targets — bare package atoms (query
+            conventions) and/or ``@``-prefixed set names.
+        update: Upgrade the targets to the best available version
+            (``--update``). Implies ``--selective``, so ``noreplace`` is
+            moot: installed atoms rebuild only for a newer version or a
+            USE-change rebuild.
         deep: Consider the entire dependency tree (``--deep``), catching
-            updates in libraries no package lists directly.
-        changed_use: Rebuild installed members whose USE flags changed
+            updates in libraries no package lists directly. Meaningful with
+            ``update``; a no-op without it (the install path resolves
+            dependencies transitively anyway).
+        newuse: Rebuild installed members whose USE flags changed since
+            compilation (``--newuse``) — IUSE changes and toggled disabled
+            flags included. Strictly subsumes ``changed_use``: passing both
+            behaves as ``newuse`` alone.
+        changed_use: The narrower rebuild — enabled-flag changes only
             (``--changed-use``).
         with_bdeps: Account for build-time dependencies in the calculation
             (``--with-bdeps=y``).
-        emptytree: Rebuild the set and its deep dependency tree as though
-            nothing were installed (``--emptytree``). **Only call this upon
-            an explicit operator command** — it reinstalls everything the
-            set resolves to; run a pretend update first and show the plan to
-            the operator.
-        pretend: Plan only: resolve and report the update plan through
-            ``install_status`` without merging anything.
+        emptytree: Rebuild the targets and their deep dependency tree as
+            though nothing were installed (``--emptytree``). **Only call
+            this upon an explicit operator command** — run a pretend run
+            first and show the plan to the operator.
+        noreplace: Whether already-installed atoms are skipped instead of
+            remerged (``--noreplace``, the default — a restart of a failed
+            run then builds only what is missing); false lets installed
+            atoms remerge — unless ``update``, ``newuse``, or
+            ``changed_use`` is set: all three imply ``--selective``, so
+            with a rebuild flag, false skips up-to-date atoms instead of
+            remerging them. Under ``update`` the runner omits the flag.
+        add_to_world: Whether atom targets join the ``@world`` set for later
+            updates; false installs oneshot (``--oneshot``), leaving them
+            outside ``@world``.
+        pretend: Plan only: the run resolves and reports the planning report
+            through ``install_status`` without merging anything, and needs
+            no session.
 
-    Returns:
-        A JSON-compatible dict with ``status`` (``started``,
-        ``no_active_session``, ``sync_in_progress``,
-        ``parallel_jobs_unsupported``, ``invalid_set``, or
-        ``install_in_progress``), ``reason``, and — when started — ``kind``,
-        ``targets``, and ``pretend``.
-    """
-    name = set[1:] if set.startswith("@") else set
-    if not name or not portage_sets.set_exists(name):
-        return {
-            "status": INVALID_SET,
-            "set": set,
-            "reason": (
-                f"the host carries no set named {set!r} — list_sets shows the "
-                "configured sets (built-in and user), and the @ prefix is optional"
-            ),
-        }
-    request = RunRequest(
-        kind=install_state.RunKind.UPDATE,
-        targets=(name,),
-        pretend=pretend,
-        deep=deep,
-        changed_use=changed_use,
-        with_bdeps=with_bdeps,
-        emptytree=emptytree,
-    )
-    return _start(
-        "install_updates",
-        {
-            "set": set,
-            "deep": deep,
-            "changed_use": changed_use,
-            "with_bdeps": with_bdeps,
-            "emptytree": emptytree,
-            "pretend": pretend,
-        },
-        request,
-        {},
-    )
-
-
-def handle_list_packages_updates(
-    set: str,
-    deep: bool = True,
-    changed_use: bool = True,
-    with_bdeps: bool = False,
-    emptytree: bool = False,
-) -> dict[str, Any]:
-    """List what updating a set would do — the full planning report, asynchronously.
-
-    Starts a pretend update run and answers ``started`` immediately; poll
-    ``install_status`` for the report. Nothing merges: the run needs no
-    session, writes no journal record, and the parallelism gate does not
-    apply. It occupies the single run slot like every run — a query while
-    an install or update is active reports ``install_in_progress``, because
-    a plan read against a mutating database would be dishonest.
-
-    The completed result carries emerge's own planning output, parsed: one
-    ``plan`` entry per merge line with its source (``ebuild`` or
+    The completed pretend run carries emerge's own planning output, parsed:
+    one ``plan`` entry per merge line with its source (``ebuild`` or
     ``binary``), the verbatim symbol field and its parsed positions, the
     package identity (cpv, slot, repository), the old installed specs, the
-    ``VAR="…"`` variables with USE-change markers (``*`` transitions,
-    ``%`` added or removed), and the per-package download size; plus
-    ``blocks`` (emerge's blocker annotations, verbatim), ``totals`` (its
-    own ``Total: …`` counts and download size — never recomputed),
+    ``VAR="…"`` variables with USE-change markers (``*`` transitions, ``%``
+    added or removed), and the per-package download size; plus ``blocks``
+    (emerge's blocker annotations, verbatim), ``totals`` (its own
+    ``Total: …`` counts and download size — never recomputed),
     ``resolution`` (the timing and backtrack counters), ``issues`` (the
     derived advisories: downgrades, fetch-restricted packages, interactive
     packages, forced reinstalls, unstable or missing keywords, unresolved
     blockers), ``notes`` (any ``!!!`` problem notices, such as a broken
     world file or masked members), and ``news_notices``.
 
-    Args:
-        set: The set name to plan the update for — ``world``, ``selected``,
-            ``system``, ``profile``, or a user set (the ``@`` prefix is
-            optional). An unknown set reports ``invalid_set``; ``list_sets``
-            shows what the host carries.
-        deep: Consider the entire dependency tree (``--deep``). Default
-            **true** — the canonical update scope; false narrows the plan
-            to the set's direct members.
-        changed_use: Account for members whose USE flags changed
-            (``--changed-use``). Default **true**, like ``deep``; false
-            leaves the host default in place.
-        with_bdeps: Account for build-time dependencies (``--with-bdeps=y``).
-            Default false.
-        emptytree: Plan against an empty system (``--emptytree``). Planning
-            only — nothing merges, so the operator gate on the real update
-            does not apply here; still, show the operator the plan before
-            any real update it justifies.
-
-    The typed flags map to the same emerge options ``install_updates``
-    takes, with the canonical update scope defaulted on (``deep`` and
-    ``changed_use``): a planning query answers "what would the normal
-    update do", not "what would the narrowest update do".
-
     Returns:
-        A JSON-compatible dict with ``status`` (``started``, ``invalid_set``,
-        ``sync_in_progress``, or ``install_in_progress``), ``reason``, and —
-        when started — ``kind``, ``targets``, and ``pretend``.
+        A JSON-compatible dict with ``status`` (``started``,
+        ``no_active_session``, ``sync_in_progress``,
+        ``parallel_jobs_unsupported``, ``invalid_atom``, ``invalid_set``,
+        ``update_required``, or ``install_in_progress``), ``reason``, and —
+        when started — ``kind``, ``targets``, ``pretend``, and the eight
+        scope booleans echoed flat.
     """
-    name = set[1:] if set.startswith("@") else set
-    if not name or not portage_sets.set_exists(name):
+    if not targets:
         return {
-            "status": INVALID_SET,
-            "set": set,
+            "status": INVALID_ATOM,
+            "reason": "at least one target is required — pass the atoms or @sets to merge",
+        }
+    for target in targets:
+        if target.startswith("@"):
+            name = target[1:]
+            if not name or not portage_sets.set_exists(name):
+                return {
+                    "status": INVALID_SET,
+                    "set": target,
+                    "reason": (
+                        f"the host carries no set named {target!r} — list_sets shows the "
+                        "configured sets (built-in and user), and a set target carries "
+                        "its @ prefix"
+                    ),
+                }
+        elif not portage_read.is_valid_atom(target):
+            return {
+                "status": INVALID_ATOM,
+                "atom": target,
+                "reason": (
+                    f"{target!r} is not a valid package atom — the accepted forms are "
+                    "category/package, =category/package-version, operator forms, slot "
+                    "suffixes, and USE-dependency suffixes (query conventions); a set "
+                    "target carries the @ prefix"
+                ),
+            }
+    if not update and any(target.startswith("@") for target in targets):
+        return {
+            "status": UPDATE_REQUIRED,
             "reason": (
-                f"the host carries no set named {set!r} — list_sets shows the "
-                "configured sets (built-in and user), and the @ prefix is optional"
+                "a set target requires update: true — emerge against a set without "
+                "--update merges nothing on a healthy host, so the run would complete "
+                "with an empty list and read as a success; pass update to upgrade the "
+                "set's members (deep and newuse widen the scope), or drop the @ "
+                "targets to install atoms"
             ),
         }
     request = RunRequest(
-        kind=install_state.RunKind.UPDATE,
-        targets=(name,),
-        pretend=True,
+        kind=RunKind.UPDATE if update else RunKind.INSTALL,
+        targets=tuple(targets),
+        pretend=pretend,
+        noreplace=noreplace,
+        add_to_world=add_to_world,
+        update=update,
         deep=deep,
+        newuse=newuse,
         changed_use=changed_use,
         with_bdeps=with_bdeps,
         emptytree=emptytree,
     )
+    echo = {
+        "update": update,
+        "deep": deep,
+        "newuse": newuse,
+        "changed_use": changed_use,
+        "with_bdeps": with_bdeps,
+        "emptytree": emptytree,
+        "noreplace": noreplace,
+        "add_to_world": add_to_world,
+    }
     return _start(
-        "list_packages_updates",
-        {
-            "set": set,
-            "deep": deep,
-            "changed_use": changed_use,
-            "with_bdeps": with_bdeps,
-            "emptytree": emptytree,
-        },
+        "install_packages",
+        {"targets": list(targets), **echo, "pretend": pretend},
         request,
-        {},
+        echo,
     )
 
 
@@ -563,8 +495,10 @@ def handle_install_status() -> dict[str, Any]:
 
     Returns:
         A JSON-compatible dict with ``status`` (one of the states above),
-        ``kind``, ``targets``, ``pretend``, ``started_at``, ``elapsed``, and
-        the state-specific fields.
+        ``kind``, ``targets``, ``pretend``, the run's start flags (the scope
+        booleans flat: ``update``, ``deep``, ``newuse``, ``changed_use``,
+        ``with_bdeps``, ``emptytree``, ``noreplace``, ``add_to_world``),
+        ``started_at``, ``elapsed``, and the state-specific fields.
     """
     run = install_state.status()
     if run is None or run.kind is RunKind.UNINSTALL:
@@ -595,6 +529,7 @@ def handle_install_status() -> dict[str, Any]:
         "kind": str(run.kind),
         "targets": list(run.targets),
         "pretend": run.pretend,
+        **run.flags,
         "started_at": _iso(run.started_at),
         "elapsed": run.elapsed,
     }
@@ -694,10 +629,8 @@ def handle_cancel_install() -> dict[str, Any]:
 
 _TOOL_HANDLERS: tuple[tuple[str, Any, ToolAnnotations], ...] = (
     ("install_packages", handle_install_packages, MUTATING),
-    ("install_updates", handle_install_updates, MUTATING),
     ("install_status", handle_install_status, READ_ONLY),
     ("cancel_install", handle_cancel_install, DESTRUCTIVE),
-    ("list_packages_updates", handle_list_packages_updates, READ_ONLY),
 )
 """Each installation tool's client-facing name, handler, and annotations."""
 

@@ -1,0 +1,39 @@
+# Tasks
+
+## 1. Runner and state layer (pure, Portage-independent)
+
+- [x] 1.1 Extend `RunRequest` (`src/mcp_gentoo/install_runner.py`) with `update` and `newuse` boolean fields (default false) and revise the docstrings: `deep`/`changed_use` are no longer update-kind-only, and `noreplace` documents the under-update rule (`--update` implies `--selective`, so the runner omits `--noreplace`). Verification: `make check` passes (mypy strict, ruff, existing unit suite) with no behavioral change yet.
+- [x] 1.2 Rewrite `build_command`'s flag assembly: shared scope-flag mapping for both kinds (`--update`, `--deep`, `--newuse`, `--changed-use`, `--with-bdeps=y`, `--emptytree` appended when true, absent when false); the INSTALL branch omits `--noreplace` when `update` is set; `--oneshot` when `add_to_world` is false for both kinds; the UPDATE branch passes targets through verbatim (no `@` prefixing — the handler normalizes). Verification: new cases in `tests/unit/test_install_runner.py` cover install+update, install+newuse, install+changed_use, update+newuse, noreplace-omitted-under-update, oneshot-under-update, and verbatim set/atom targets; `uv run pytest tests/unit/test_install_runner.py` passes.
+- [x] 1.3 Extend `src/mcp_gentoo/install_state.py`: `InstallRun` carries the run's start flags (mapping of the scope booleans), `try_begin` records them, and the status snapshot exposes them. Verification: unit tests assert the flags ride from `try_begin` into the snapshot; `make check` passes.
+
+## 2. Handler layer, status, and the tools catalog
+
+- [x] 2.1 Rewrite `handle_install_packages` (`src/mcp_gentoo/package_install.py`) as the unified start tool: `targets` parameter (list of strings); per-target validation — `@`-prefixed names go to `portage_sets.set_exists` (`invalid_set` refusal), bare names to `portage_read.is_valid_atom` (`invalid_atom` refusal); a set target without `update=true` refuses with the new `update_required` status; the deterministic order stays validation → `update_required` → prelaunch guards → slot claim; kind derives from `update` (`RunKind.UPDATE` / `INSTALL`); the `RunRequest` carries `update`/`newuse`; the docstring is the full client-facing contract — targets grammar, flag semantics (`update` implies selective so `noreplace` is moot; `newuse` subsumes `changed_use`; `deep` is a no-op without `update`; base is a plain install; the canonical `-uDN` scope named for upgraders), the `emptytree` operator gate, and the complete planning-report contract (plan entries, blocks, totals, resolution, issues, notes, news notices). Verification: unit tests with the portage facade seams mocked cover invalid atom, invalid set, `update_required`, kind derivation, the `started` echo, and the empty-targets refusal; `make check` passes.
+- [x] 2.2 Remove `handle_install_updates` and `handle_list_packages_updates` — handlers, `_TOOL_HANDLERS`/`TOOL_NAMES` entries, registrations — and correct the `RunKind.UPDATE` docstring («update a set» → «update a set or atoms»). Verification: unit tests updated (the planning-query section replaced by unified-tool cases); `TOOL_NAMES` equals the three remaining tools; `make check` passes.
+- [x] 2.3 Extend the response contracts: the `started` echo carries every effective boolean flat, and `handle_install_status` reports the run's flags flat in every reported state (from `InstallRun`). Verification: unit tests assert the echo keys and the status payload flags for a running and a completed run; `make check` passes.
+- [x] 2.4 Regenerate the README tools section between the `tools:start`/`tools:end` markers: the `install_updates` and `list_packages_updates` rows go, the `install_packages` row is rewritten (targets plus flags, first-sentence summary), domain grouping and module tables keep every module linked to its docs page. Verification: manual review that the section equals `build_server(...).list_tools()` and every module links to its docs page (the `openspec/config.yaml` rule).
+
+## 3. Docs
+
+- [x] 3.1 Rewrite `docs/package-installation.md` for the unified surface: one start-tool section (targets grammar, flag table with defaults, interaction matrix — subsumption, selective implications, the `--noreplace`-under-update rule, `deep` no-op), a «Planning: the pretend mode» section replacing the `list_packages_updates` section (the report description moves here, single DRY copy), the guards table gains `update_required`, and a migration note for the removed tools. Verification: `make doc` builds without warnings; manual review against the delta spec.
+- [x] 3.2 Add the verified traps to `docs/portage-api-traps.md` under the next free numbers (after 57): `--update`/`--newuse`/`--changed-use` each imply `--selective`; `--noreplace` does not cancel USE-change rebuilds; without `--update` an explicit atom resolves to its installed version (`avoid_update`); `--deep` is a no-op on the install path; `--newuse` strictly subsumes `--changed-use`; `--complete-graph-if-new-use=y` default. Each cites its Portage 3.0.83 evidence (source lines and live `--pretend` A/B runs from the design.md context table). Verification: `make doc` builds; trap numbers unique and contiguous.
+- [x] 3.3 Update `TODO.md`: close «Deep, newuse не только для сетов» and add a «диагностика резолвера» section recording the deferred flag work (`--backtrack=N`, `--verbose-conflicts`, capture extensions for conflict details and rebuild-causes) with a pointer to the design.md evidence table. Verification: manual review of the file.
+
+## 4. Prompts (SHALL — tools removed)
+
+- [x] 4.1 Review and update `tests/prompts/`: the `groups/package-installation.md` scenarios (1: pretend install and pretend set plan through the unified tool; 4: refusal probes including `update_required`; 6: the update path via `install_packages` with explicit flags; 7: planning as the pretend mode) and the Covers blocks; remove the `list_packages_updates` entries from the Covers of `read-only.md` and `global.md`. Verification: `uv run pytest tests/unit/test_prompt_coverage.py` passes.
+
+## 5. Integration and the QEMU stand
+
+- [x] 5.1 Update `tests/integration/test_package_install.py`: the `list_packages_updates` lifecycle test becomes an `install_packages` pretend lifecycle (set target with update flags), the `install_updates` calls take the unified form, and new cases cover the `update_required` refusal and `@`-set target starts. Verification: `uv run pytest tests/integration/test_package_install.py` passes.
+- [x] 5.2 Update the pinned tool list in `tests/integration/test_package_inspection.py` (the two removed tools). Verification: `uv run pytest tests/integration/test_package_inspection.py` passes.
+- [x] 5.3 QEMU-stand verification: re-verify the design.md evidence-table facts on the stand (it pins Portage 3.0.83) and exercise the unified lifecycle — pretend plans for atom and `@`-set targets, a real small install, and a set update with `update`+`deep`+`newuse`. Verification: `make qemu_test` passes; the captures back the new trap entries (capture paths recorded in the traps doc).
+
+## 6. Final verification
+
+- [x] 6.1 Full gate: `make check` passes, `openspec validate "unify-install-tools" --type change` passes, and a manual review confirms the tool description contract matches the delta spec and the migration notes. Verification: both commands exit 0; review recorded in the change.
+
+## Workflow follow-up
+
+- Archive the change through the openspec-archive workflow; its delta specs sync into `openspec/specs/package-installation/spec.md`.
+- The `commit-and-push` lifecycle action (openspec/config.yaml) triggers on archive completion and commits the archived change plus the synced specs.

@@ -10,36 +10,62 @@ journal and news integration that close a run.
 
 ## Requirements
 
-### Requirement: install_packages starts a background install of one or more atoms
+### Requirement: install_packages starts a background merge run over atoms and sets
 
-The tool SHALL accept one or more package atoms per the query-conventions
-atom grammar (a rejected atom is reported as `invalid_atom`), SHALL require
-an active session, and SHALL start Portage as a background subprocess and
-answer `started` immediately so the caller polls `install_status`. The merge
-itself runs as an `emerge` subprocess, never through the in-process Portage
-API.
+The tool SHALL accept one or more targets: bare package atoms in the
+query-conventions grammar (a rejected atom is reported as `invalid_atom`) and
+`@`-prefixed set names validated against the host's configured sets (an
+unknown set is reported as `invalid_set`). Mixed target lists are allowed.
+The merge itself runs as an `emerge` subprocess and the tool SHALL answer
+`started` immediately so the caller polls `install_status`.
 
-#### Scenario: Install starts
+#### Scenario: An atom install starts
 
-- **GIVEN** an active session and valid atoms
+- **GIVEN** an active session and a valid atom
 - **WHEN** the tool is called
-- **THEN** the response reports `started` with the atoms and a reason naming `install_status` as the poll target, and the install runs in the background
+- **THEN** the response reports `started` with a reason naming `install_status` as the poll target, and the install runs in the background
 
-#### Scenario: Invalid atom
+#### Scenario: A set update starts
+
+- **GIVEN** an active session, a configured set name, and `update: true`
+- **WHEN** the tool is called with the `@`-prefixed set as its only target
+- **THEN** the response reports `started` with kind `update`, and the run upgrades the set's members, pulling newer dependency versions as part of the update semantics
+
+#### Scenario: An invalid atom is refused
 
 - **WHEN** the caller passes an atom the Portage parser rejects
 - **THEN** the response reports `invalid_atom` with a readable reason and no run is started
 
-#### Scenario: No active session
+#### Scenario: An unknown set is refused
 
-- **WHEN** no session is active
-- **THEN** the call is refused with the session refusal and no run is started
+- **WHEN** a target names a set the host does not carry
+- **THEN** the response reports `invalid_set` and no run is started
+
+### Requirement: Set targets require an explicit update
+
+A run whose targets include a set SHALL require `update: true`. Without it
+the call SHALL be refused with `update_required` and no run started: an
+`emerge` against a set without `--update` merges nothing on a healthy host,
+so the run would complete with an empty merge list and read as a success.
+
+#### Scenario: A set target without update is refused
+
+- **GIVEN** a configured set name
+- **WHEN** the caller starts a run with the set target and no `update`
+- **THEN** the response reports `update_required` with a reason naming `update: true`, and no run is started
+
+#### Scenario: An atom target is unaffected
+
+- **WHEN** the caller starts a run with atom targets and no `update`
+- **THEN** the run starts as a plain install
 
 ### Requirement: Restarted installs skip already-merged atoms unless noreplace is disabled
 
-The install run SHALL pass `--noreplace` by default so that restarting a
-failed install does not rebuild atoms that already merged; `noreplace: false`
-SHALL omit the flag, letting already-installed atoms remerge. The
+Install runs SHALL pass `--noreplace` by default so that restarting a failed
+install does not rebuild atoms that already merged; `noreplace: false` SHALL
+omit the flag, letting already-installed atoms remerge. Under `update`,
+emerge implies `--selective`: the runner SHALL omit `--noreplace`, and
+installed atoms rebuild only for a newer version or a USE change. The
 `add_to_world` parameter SHALL default to true and map `false` to
 `--oneshot`.
 
@@ -54,56 +80,64 @@ SHALL omit the flag, letting already-installed atoms remerge. The
 - **WHEN** the caller passes `noreplace: false` for an atom that is installed
 - **THEN** the run remerges it
 
-### Requirement: install_updates starts a background update of a selected set
+#### Scenario: noreplace is moot under update
 
-The tool SHALL accept a set name validated against the host's configured sets
-(an unknown set is reported as `invalid_set`), SHALL require an active
-session, and SHALL start `emerge --update` against the set as a background
-subprocess, answering `started` immediately. The update SHALL NOT obstruct
-dependency upgrades: pulling newer dependency versions is part of `--update`
-semantics.
+- **WHEN** the caller starts a run with `update: true` and `noreplace: false`
+- **THEN** the emerge command carries `--update` and no `--noreplace`
 
-#### Scenario: Update starts
+### Requirement: Scope flags map to emerge options
 
-- **GIVEN** an active session and a configured set name
-- **WHEN** the tool is called
-- **THEN** the response reports `started` and the set update runs in the background
+The typed boolean parameters `update`, `deep`, `newuse`, `changed_use`,
+`with_bdeps`, and `emptytree` SHALL each map to the corresponding emerge
+flag when true and be absent when false. All SHALL default to false, so the
+base run is a plain install of the targets.
 
-#### Scenario: Unknown set
+#### Scenario: update maps to --update
 
-- **WHEN** the caller names a set the host does not carry
-- **THEN** the response reports `invalid_set` and no run is started
+- **WHEN** the tool is called with `update` true
+- **THEN** the background run's emerge command carries `--update`
 
-#### Scenario: Dependency upgrades are not obstructed
+#### Scenario: newuse maps to --newuse
 
-- **GIVEN** a set member whose dependency has a newer version in the tree
-- **WHEN** a pretend update of the set is planned
-- **THEN** the plan includes the newer dependency version
-
-### Requirement: Update flags map to emerge options
-
-The typed boolean parameters `deep`, `changed_use`, `with_bdeps`, and
-`emptytree` SHALL each map to the corresponding emerge flag when true and be
-absent when false.
+- **WHEN** the tool is called with `newuse` true
+- **THEN** the background run's emerge command carries `--newuse`
 
 #### Scenario: deep maps to --deep
 
 - **WHEN** the tool is called with `deep` true
-- **THEN** the background run's emerge command carries `--deep` and considers the deep dependency tree
+- **THEN** the background run's emerge command carries `--deep`
 
 #### Scenario: Flags absent by default
 
 - **WHEN** the tool is called with no flags set
-- **THEN** the emerge command carries none of `--deep`, `--changed-use`, `--with-bdeps`, or `--emptytree`
+- **THEN** the emerge command carries none of `--update`, `--deep`, `--newuse`, `--changed-use`, `--with-bdeps`, or `--emptytree`
 
 #### Scenario: emptytree is operator-gated in the contract
 
 - **WHEN** the tool description is read
 - **THEN** the `emptytree` parameter is documented as callable only upon an explicit operator command, with a pretend run recommended first
 
+### Requirement: Run kind follows the update flag
+
+A started run SHALL report kind `update` when `update` is true and kind
+`install` otherwise. `install_status`, the `install_in_progress` refusal,
+and the journal record SHALL carry that kind.
+
+#### Scenario: An update run reports kind update
+
+- **GIVEN** a run started with `update: true`
+- **WHEN** the caller polls `install_status`
+- **THEN** the status reports kind `update`
+
+#### Scenario: A plain install reports kind install
+
+- **GIVEN** a run started without `update`
+- **WHEN** the caller polls `install_status`
+- **THEN** the status reports kind `install`
+
 ### Requirement: pretend starts a planning run that merges nothing
 
-Both start tools SHALL accept a `pretend` parameter. A pretend run SHALL
+The start tool SHALL accept a `pretend` parameter. A pretend run SHALL
 resolve the operation and report the plan through `install_status` without
 merging anything: the run is asynchronous like a real run, and the host
 state SHALL be unchanged when it completes.
@@ -158,44 +192,6 @@ tool reports emerge's numbers, never a recomputation.
 - **GIVEN** a merge list containing `[blocks b      ]` annotation lines
 - **WHEN** the run completes
 - **THEN** the plan lists each block line's text verbatim
-
-### Requirement: list_packages_updates starts an update-planning query
-
-The tool SHALL accept a set name validated as `install_updates` does (an
-unknown set reports `invalid_set`), SHALL start a pretend update run
-through the runner and the single slot — `install_in_progress` while a run
-is active, `sync_in_progress` during a sync — and SHALL require neither a
-session nor a journal record; the jobs gate SHALL NOT apply.
-
-#### Scenario: The query answers through the status
-
-- **GIVEN** no active run
-- **WHEN** the caller starts a `list_packages_updates` query for `world`
-- **THEN** the response reports `started`, and the completed `install_status` carries the enriched plan, the blocks, the totals, and the issues
-
-#### Scenario: The query needs no session
-
-- **WHEN** the caller starts the query with no session active
-- **THEN** the run starts, because nothing on the host changes
-
-#### Scenario: The query is refused during an active run
-
-- **GIVEN** an install or update run is active
-- **WHEN** the caller starts a planning query
-- **THEN** the response reports `install_in_progress`, because a plan read against a mutating database would be dishonest
-
-### Requirement: The planning query defaults to the canonical update scope
-
-The `deep` and `changed_use` parameters of `list_packages_updates` SHALL
-default to true — the scope of a normal update — while `with_bdeps` and
-`emptytree` SHALL default to false: a caller passing no flags gets the plan
-a normal update would produce.
-
-#### Scenario: The default query covers the deep scope
-
-- **GIVEN** a host tree offering updates deep in the dependency tree
-- **WHEN** the caller starts a planning query for a set without naming flags
-- **THEN** the run plans the deep, changed-use scope, and an explicit `deep: false` narrows it
 
 ### Requirement: One active run at a time
 
@@ -282,12 +278,12 @@ The runner SHALL NOT pass `--ignore-default-opts` and SHALL NOT pass
 ### Requirement: install_status reports the current or most recent run
 
 The status tool SHALL report `idle` when no run has started since daemon
-start, and otherwise the current or most recent run with its kind and
-targets and one of these states: `running` (with state `resolving`,
-`building`, or `finishing`; the current package and phase when emerge's
-output markers are recognized, `unknown` when they are not), `completed`,
-`failed`, `cancelled`, or `orphaned`. The tool SHALL be strictly read-only
-toward the host and the journal.
+start, and otherwise the current or most recent run with its kind, targets,
+effective start flags, and one of these states: `running` (with state
+`resolving`, `building`, or `finishing`; the current package and phase when
+emerge's output markers are recognized, `unknown` when they are not),
+`completed`, `failed`, `cancelled`, or `orphaned`. The tool SHALL be
+strictly read-only toward the host and the journal.
 
 #### Scenario: Running with a recognized package
 
@@ -300,6 +296,12 @@ toward the host and the journal.
 - **GIVEN** a run is building and no marker is recognized
 - **WHEN** the caller polls the status
 - **THEN** the response reports state `running` with current package `unknown`, and the run is not failed
+
+#### Scenario: The status reports the run's flags
+
+- **GIVEN** a run started with `update`, `deep`, and `newuse` enabled
+- **WHEN** the caller polls the status
+- **THEN** the response reports kind `update` and the flags showing update, deep, and newuse in effect
 
 #### Scenario: Last run persists
 
@@ -424,7 +426,7 @@ outcome is unknown because the daemon died before conclusion.
 
 ### Requirement: Real starts require an active session
 
-Both start tools SHALL refuse without an active session, like every host
+The start tool SHALL refuse without an active session, like every host
 mutation; pretend runs are planning operations that change nothing and
 SHALL NOT require a session.
 

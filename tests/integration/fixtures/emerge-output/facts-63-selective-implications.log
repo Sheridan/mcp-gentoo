@@ -1,0 +1,26 @@
+# Fact 63 (--update/--newuse/--changed-use imply --selective) — QEMU stand, 2026-12-17T07:04:47Z
+# Portage 3.0.83; installed app-arch/gzip-1.15; tree offers 1.14-r1/1.14/1.15 (no newer)
+$ emerge --color=n --pretend app-arch/gzip
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 0.98 s (backtrack: 0/20).
+
+[binary   Rg   ] app-arch/gzip-1.15-1 
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+
+
+$ emerge --color=n --pretend --changed-use app-arch/gzip
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 0.46 s (backtrack: 0/20).
+
+
+ * IMPORTANT: 26 news items need reading for repository 'gentoo'.
+ * Use eselect news read to view new items.
+

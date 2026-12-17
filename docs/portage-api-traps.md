@@ -1285,6 +1285,100 @@ merge duplicate is not a second application), and prepends the `*/*` env names
 recovered from the scan (least specific first). The QEMU parity test asserts the
 reported `envs` equal the env files Portage's own settings apply.
 
+## 63. `--update`, `--newuse`, and `--changed-use` each imply `--selective`
+
+Portage 3.0.83, `_emerge/create_depgraph_params.py`: the `selective`
+parameter is set when any of `--update`, `--newrepo`, `--newuse`,
+`--reinstall` (`--changed-use` maps to `--reinstall=changed-use` in
+`_emerge/main.py`), `--noreplace`, `--changed-deps`, `--changed-slot`, or
+`--selective` is present; the man page agrees for each («This option also
+implies the --selective option»). Verified live: `emerge --pretend
+--changed-use <installed atom>` with unchanged USE plans **nothing**,
+where the same call without the flag plans `[ebuild   R    ]` (trap 48).
+Stand capture: `tests/integration/fixtures/emerge-output/facts-63-selective-implications.log`.
+
+**Resolution:** the runner omits `--noreplace` when `update` is set (the
+flag would be redundant), and the tool contract documents that
+`noreplace: false` loses its remerge meaning whenever `update`, `newuse`,
+or `changed_use` is set — `--selective` is implied in all three.
+
+## 64. `--noreplace` does not cancel a USE-change rebuild
+
+Verified live on Portage 3.0.83: with an installed package whose enabled
+USE differs from its build (forced through a throwaway `PORTAGE_CONFIGROOT`
+copy with one `package.use` entry — the host vdb untouched, `--pretend`
+only), `emerge --pretend --noreplace --changed-use <pkg>` still plans
+`[ebuild   R    ]` for the package **and its USE-changed dependency
+chain**. The rebuild-node bookkeeping (`_reinstall_nodes`,
+`_emerge/depgraph.py`) outranks the selective skip: a package marked for a
+USE rebuild rebuilds under `--noreplace` too. Stand capture:
+`tests/integration/fixtures/emerge-output/facts-64-noreplace-does-not-cancel-drift.log`.
+
+**Resolution:** `install_packages` with `changed_use`/`newuse` rebuilds
+USE-drifted atoms even under the default `noreplace: true` — the restart
+loop stays cheap (nothing drifted, nothing merges), and USE drift gets
+repaired by a restart instead of being skipped forever.
+
+## 65. Without `--update`, an explicit atom resolves to its installed version
+
+`_emerge/depgraph.py` (`avoid_update`): when `--update` is absent, the
+matcher returns the installed package for an atom it matches — an installed
+atom remerges at its installed version and is never upgraded to a newer
+one in the tree (verified live: `emerge --pretend` of an installed atom
+plans `R` of the installed cpv; the upgrade semantics belong to `--update`
+alone — man page: «Updates packages to the best version available»).
+
+**Resolution:** the tool's base behavior is a plain install — an installed
+atom remerges at its version (trap 48), and upgrades happen only under
+`update: true`. The docstring says so; «just install» never means
+«upgrade».
+
+## 66. `--deep` is a no-op on the install path
+
+`--deep` deepens *update* decisions — «instead of checking only the
+immediate dependencies of the packages» (man page) — catching library
+upgrades no package lists directly. Without `--update` there are no
+update decisions to deepen (trap 65), and fresh-install dependencies are
+resolved transitively anyway. Verified live: `emerge --pretend --noreplace
+[--deep] <atom>` plans identically with and without the flag. Stand
+capture: `tests/integration/fixtures/emerge-output/facts-66-deep-noop-install-path.log`.
+
+**Resolution:** the tool documents `deep` as meaningful only with
+`update`. The flag still passes through verbatim — the caller's intent is
+preserved in the argv, and the docs state the no-op rather than hiding it.
+
+## 67. `--newuse` strictly subsumes `--changed-use`
+
+`_emerge/depgraph.py` (`_reinstall_for_flags`): the `newuse` branch
+computes the IUSE symmetric difference (a flag added to or removed from
+the ebuild) **unioned with** the enabled-flags symmetric difference the
+`changed_use` branch computes, and the `changed_use` branch is an `elif` —
+unreachable when `--newuse` is set. So `emerge --newuse --changed-use
+<atom>` behaves as `--newuse` alone, and `--newuse` fires in strictly more
+cases: IUSE changes across a revbump and toggles of disabled flags
+included. Verified live: both flags plan the same `R` set for an enabled-
+flag change. Stand capture:
+`tests/integration/fixtures/emerge-output/facts-67-newuse-subsumption.log`.
+
+**Resolution:** the tool documents the subsumption in its description
+(«passing both behaves as `newuse` alone»); the runner passes both flags
+through verbatim when both are set — harmless, and identical to emerge's
+own CLI.
+
+## 68. USE changes among merge nodes switch the resolver to complete-graph mode
+
+`--complete-graph-if-new-use` defaults to `y` (man page;
+`_emerge/depgraph.py`): when an installed package among the graph's merge
+nodes will change USE or IUSE, the resolver enables complete traversal
+even without `--deep`. This is why the rebuild flags reach USE-drifted
+*dependencies*: verified live, a forced `package.use` change re-planned
+the package and its dependency chain (`R` entries with `*` transition
+markers) with no `--deep` in the command.
+
+**Resolution:** no server code depends on this; it explains the plan shape
+when `changed_use`/`newuse` is set — dependency rebuilds appear without
+`--deep`, and the resolution time grows with the complete graph.
+
 ## When the traps resurface
 
 A routine `emerge -u sys-apps/portage` can move this API. The typed adapter

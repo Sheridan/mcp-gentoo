@@ -1,0 +1,24 @@
+# Fact 64 (--noreplace does not cancel a USE-change rebuild) — QEMU stand, 2026-12-17T07:05:45Z
+# Portage 3.0.83; drift forced via throwaway PORTAGE_CONFIGROOT=/tmp/cr with
+# package.use entry 'app-arch/gzip static' (installed USE has static off); host vdb untouched, --pretend only
+$ PORTAGE_CONFIGROOT=/tmp/cr emerge --color=n --pretend --changed-use app-arch/gzip
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 0.78 s (backtrack: 0/20).
+
+[ebuild   R    ] app-arch/gzip-1.15  USE="static*" 
+
+
+
+$ PORTAGE_CONFIGROOT=/tmp/cr emerge --color=n --pretend --noreplace --changed-use app-arch/gzip
+
+These are the packages that would be merged, in order:
+
+Calculating dependencies ... done!
+Dependency resolution took 0.78 s (backtrack: 0/20).
+
+[ebuild   R    ] app-arch/gzip-1.15  USE="static*" 
+
+

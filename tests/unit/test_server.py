@@ -209,16 +209,15 @@ def test_fetch_url_carries_the_read_only_annotation() -> None:
 
 
 def test_installation_tools_carry_their_annotations() -> None:
-    """The install tools' annotations state the run model: the starts mutate
+    """The install tools' annotations state the run model: the start mutates
     without destroying, the status is strictly read-only, and the cancel is
     the destructive one (add-package-installation task 6.1, ADR 0024)."""
     server = build_server(CONFIG)
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
-    for name in ("install_packages", "install_updates"):
-        annotations = tools[name].annotations
-        assert annotations is not None
-        assert annotations.read_only_hint is False
-        assert annotations.destructive_hint is False
+    start = tools["install_packages"].annotations
+    assert start is not None
+    assert start.read_only_hint is False
+    assert start.destructive_hint is False
     status = tools["install_status"].annotations
     assert status is not None
     assert status.read_only_hint is True
@@ -230,9 +229,6 @@ def test_installation_tools_carry_their_annotations() -> None:
         annotations = tools[name].annotations
         assert annotations is not None
         assert annotations.read_only_hint is True
-    planning = tools["list_packages_updates"].annotations
-    assert planning is not None
-    assert planning.read_only_hint is True
 
 
 def test_removal_tools_carry_their_annotations() -> None:

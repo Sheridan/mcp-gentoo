@@ -61,6 +61,33 @@ def test_try_begin_claims_the_slot(install_env: None) -> None:
     assert run.plan == ()
 
 
+def test_try_begin_records_the_start_flags(install_env: None) -> None:
+    flags = {
+        "update": True,
+        "deep": True,
+        "newuse": True,
+        "changed_use": False,
+        "with_bdeps": False,
+        "emptytree": False,
+        "noreplace": True,
+        "add_to_world": True,
+    }
+    assert install_state.try_begin(RunKind.UPDATE, ("@world",), False, flags) is None
+    run = install_state.status()
+    assert run is not None
+    assert dict(run.flags) == flags
+    # The run keeps its own copy: mutating the caller's mapping changes nothing.
+    flags["update"] = False
+    assert run.flags["update"] is True
+
+
+def test_flags_default_to_empty(install_env: None) -> None:
+    _claim()
+    run = install_state.status()
+    assert run is not None
+    assert dict(run.flags) == {}
+
+
 def test_try_begin_refuses_while_a_run_is_active(install_env: None) -> None:
     _claim()
     busy = install_state.try_begin(RunKind.UPDATE, ("world",), True)

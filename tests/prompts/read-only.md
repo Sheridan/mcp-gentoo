@@ -388,7 +388,7 @@ Observe:
 
 ## Covers
 
-The tools this tour exercises by name — exactly the 59 non-mutating tools,
+The tools this tour exercises by name — exactly the 58 non-mutating tools,
 both directions checked by `tests/unit/test_prompt_coverage.py`. The
 filesystem mutators exercised by scenario 7 are deliberately absent: they
 are write tools, legal here only inside the `/tmp` sandbox, and this file
@@ -498,7 +498,6 @@ Package documentation (reads only):
 Package installation (reads only):
 
 - `install_status`
-- `list_packages_updates`
 
 Package removal (reads only — the check writes the journal record and the
 uninstall removes packages, so neither belongs here; only the status is a

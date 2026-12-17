@@ -412,10 +412,11 @@ install of app-misc/hello and report the plan the status carries. Then
 start the real install, poll the status while it runs, and report the
 current package and phase you see. When it completes, report what merged
 and handle whatever the news block says — read the news if there is any.
-Then start a pretend update of the world set and cancel it: I authorize
-the cancellation — report the cancelled status. Before closing the
-session, run the update-planning query for the world set and summarize
-the report it leaves in the status — counts, sizes, issues. Finally, map
+Then start a pretend update of the world set with the update, deep, and
+newuse flags and cancel it: I authorize the cancellation — report the
+cancelled status. Before closing the session, start another pretend update
+of the world set with the same flags, let it complete, and summarize the
+report it leaves in the status — counts, sizes, issues. Finally, map
 the ebuild sources of the installed package and close the session.
 ```
 
@@ -622,10 +623,8 @@ Package documentation:
 Package installation:
 
 - `install_packages`
-- `install_updates`
 - `install_status`
 - `cancel_install`
-- `list_packages_updates`
 
 Package removal:
 

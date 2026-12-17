@@ -217,11 +217,13 @@ def test_the_tool_is_listed_with_its_schema(start_server: Callable[..., LiveServ
         "extract_package_source",
         "get_package_documentation",
         "read_package_documentation",
+        # Unified (unify-install-tools): install_updates and
+        # list_packages_updates were removed — install_packages is the
+        # single start tool (atom and @-set targets, the scope flags,
+        # planning through the pretend mode).
         "install_packages",
-        "install_updates",
         "install_status",
         "cancel_install",
-        "list_packages_updates",
         "uninstall_packages_check",
         "uninstall_packages",
         "uninstall_status",

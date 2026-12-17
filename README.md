@@ -114,11 +114,9 @@ regeneration never moves or removes it.
 
 | Tool | What it does |
 |---|---|
-| `install_packages` | Install packages by starting an asynchronous emerge run and returning at once. |
-| `install_updates` | Update a package set by starting an asynchronous ``emerge --update`` run. |
+| `install_packages` | Install or upgrade packages by starting an asynchronous emerge run over atoms and sets, answering at once. |
 | `install_status` | Report the current or most recent install, update, or pretend run. |
 | `cancel_install` | Stop the active install, update, or pretend run. |
-| `list_packages_updates` | List what updating a set would do — the full planning report, asynchronously. |
 
 **Build diagnostics** — full contract: [package-build-diagnostics](docs/package-build-diagnostics.md)
 

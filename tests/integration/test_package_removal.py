@@ -86,7 +86,7 @@ def _ensure_installed(server: LiveServer) -> None:
     polled to its terminal state (the install suite's discipline)."""
     if _installed(server, REMOVAL_ATOM):
         return
-    started = call_payload(server, "install_packages", {"atoms": [REMOVAL_ATOM]})
+    started = call_payload(server, "install_packages", {"targets": [REMOVAL_ATOM]})
     assert started["status"] == "started", started
     status = _poll_install_terminal(server, INSTALL_TIMEOUT_S)
     assert status["status"] == "completed", status

@@ -168,10 +168,10 @@ def test_build_command_never_carries_jobs_or_default_opts_overrides() -> None:
         _install_request(),
         _install_request(noreplace=False, add_to_world=False),
         _install_request(pretend=True),
-        RunRequest(kind=RunKind.UPDATE, targets=("world",), pretend=False),
+        RunRequest(kind=RunKind.UPDATE, targets=("@world",), pretend=False),
         RunRequest(
             kind=RunKind.UPDATE,
-            targets=("world",),
+            targets=("@world",),
             pretend=True,
             deep=True,
             changed_use=True,
@@ -213,13 +213,15 @@ def test_build_command_install_flag_matrix() -> None:
 
 
 def test_build_command_update_maps_typed_flags() -> None:
-    base = RunRequest(kind=RunKind.UPDATE, targets=("world",), pretend=False)
+    base = RunRequest(kind=RunKind.UPDATE, targets=("@world",), pretend=False)
     assert build_command(base) == ["emerge", "--color=n", "--keep-going=n", "--update", "@world"]
     full = RunRequest(
         kind=RunKind.UPDATE,
-        targets=("world",),
+        targets=("@world",),
         pretend=True,
+        update=True,
         deep=True,
+        newuse=True,
         changed_use=True,
         with_bdeps=True,
         emptytree=True,
@@ -235,6 +237,7 @@ def test_build_command_update_maps_typed_flags() -> None:
         "--verbose",
         "--update",
         "--deep",
+        "--newuse",
         "--changed-use",
         "--with-bdeps=y",
         "--emptytree",
@@ -252,6 +255,56 @@ def test_build_command_update_maps_typed_flags() -> None:
     ]
     real = RunRequest(kind=RunKind.INSTALL, targets=("app-misc/hello",), pretend=False)
     assert "--verbose" not in build_command(real)
+
+
+def test_build_command_update_under_install_drops_noreplace() -> None:
+    """``--update`` implies ``--selective``: ``--noreplace`` is moot and
+    omitted; the scope flags ride the same assembly on either kind."""
+    command = build_command(
+        RunRequest(
+            kind=RunKind.INSTALL,
+            targets=("app-misc/hello",),
+            update=True,
+            deep=True,
+            newuse=True,
+        )
+    )
+    assert command == [
+        "emerge",
+        "--color=n",
+        "--keep-going=n",
+        "--update",
+        "--deep",
+        "--newuse",
+        "app-misc/hello",
+    ]
+
+
+def test_build_command_scope_flags_map_on_the_install_path() -> None:
+    command = build_command(
+        RunRequest(kind=RunKind.INSTALL, targets=("app-misc/hello",), changed_use=True)
+    )
+    assert "--changed-use" in command
+    assert "--update" not in command
+    assert "--noreplace" in command  # no update: the install default stands
+
+
+def test_build_command_oneshot_applies_to_both_merge_kinds() -> None:
+    assert "--oneshot" in build_command(
+        RunRequest(kind=RunKind.UPDATE, targets=("@world",), update=True, add_to_world=False)
+    )
+    assert "--oneshot" not in build_command(
+        RunRequest(kind=RunKind.UPDATE, targets=("@world",), update=True)
+    )
+
+
+def test_build_command_targets_pass_through_verbatim() -> None:
+    """The handler normalizes: sets keep their ``@`` prefix, atoms stay
+    bare; the builder never prefixes ``@`` itself (design decision 5)."""
+    command = build_command(
+        RunRequest(kind=RunKind.UPDATE, targets=("@world", "app-misc/hello"), update=True)
+    )
+    assert command[-2:] == ["@world", "app-misc/hello"]
 
 
 # --- the run body: success ----------------------------------------------------------

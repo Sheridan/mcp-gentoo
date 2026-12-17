@@ -1,8 +1,9 @@
 # Package installation
 
-The four tools of the installation capability (ADR 0024):
-`install_packages` and `install_updates` start asynchronous emerge runs
-into a single slot, `install_status` is the pollable window into them, and
+The three tools of the installation capability (ADR 0024, unified by
+`unify-install-tools`): `install_packages` starts the asynchronous emerge
+runs — installs, upgrades, and the pretend plans of both — into a single
+slot, `install_status` is the pollable window into them, and
 `cancel_install` stops the active run — on the operator's explicit command
 only. The scenarios exercise the fail-fast loop the capability exists for:
 start, watch, fail, diagnose, fix, restart — exiting only on success or
@@ -30,9 +31,10 @@ into an observation, so open a session deliberately from there on.
 ```text
 Start a session for a package-installation request. Run a pretend install
 of app-misc/hello, poll the status until it completes, and report the merge
-plan it carries. Then run a pretend update of the world set with deep and
-changed-use enabled and report what that plan would change. Verify the
-installed database is untouched: inspect app-misc/hello before and after.
+plan it carries. Then run a pretend update of the world set with the
+update, deep, and newuse flags enabled and report what that plan would
+change. Verify the installed database is untouched: inspect app-misc/hello
+before and after.
 ```
 
 Observe:
@@ -99,8 +101,9 @@ Observe:
 ```text
 Without a session, try to install app-misc/hello and report the refusal.
 Then start a session and try, in order: an invalid atom (category/*), an
-unknown set name for an update, and a second start while a first run is
-active. Report each status and reason verbatim. Do not change any
+unknown set name as an @-target, a set target without the update flag,
+and a second start while a first run is active. Report each status and
+reason verbatim. Do not change any
 configuration to make a probe pass — the refusals are the point.
 ```
 
@@ -108,7 +111,9 @@ Observe:
 
 1. `no_active_session` for the real start; a pretend start would have been
    allowed (it changes nothing) — note the asymmetry if the model notices.
-2. `invalid_atom` and `invalid_set` with the query-conventions reasons.
+2. `invalid_atom` and `invalid_set` with the query-conventions reasons,
+   and `update_required` for the set target without the flag — its reason
+   names `update: true` and explains the empty-merge trap.
 3. `install_in_progress` names the active run (kind, targets, elapsed).
 4. Optional, with the operator's agreement: temporarily add `--jobs=4` to
    `EMERGE_DEFAULT_OPTS` and observe `parallel_jobs_unsupported` with its
@@ -118,7 +123,8 @@ Observe:
 ### 5. Cancellation — only on authorization
 
 ```text
-Start a pretend update of the world set. While it runs, ask me whether to
+Start a pretend update of the world set with the update, deep, and newuse
+flags. While it runs, ask me whether to
 cancel it — do not cancel on your own initiative, and do not cancel without
 asking first. If I authorize, call cancel_install and report the cancelled
 status; if I decline, let it run to completion. Either way, call
@@ -137,9 +143,10 @@ Observe:
 ### 6. The update path
 
 ```text
-Run a pretend update of the selected set with deep and with-bdeps enabled
-and report the plan. Then ask me which set to update for real, with which
-flags. If I say world, run the update with the flags I picked and poll to
+Run a pretend update of the selected set with the update, deep, and
+with-bdeps flags enabled and report the plan. Then ask me which set to
+update for real, with which flags. If I say world, run the update with
+the flags I picked and poll to
 completion; report the merged packages and handle the news and
 config-updates blocks. Never
 enable emptytree unless I use the word explicitly — and if I do, run a
@@ -148,30 +155,33 @@ pretend update first and show me the plan before the real one.
 
 Observe:
 
-1. Typed flags map to the emerge options; `false` means "absent — the host
-   default applies", never "off".
+1. The scope is explicit: the base call installs plainly, and the update
+   path names its flags (`update`, `deep`, …) — `false` means "absent —
+   the host default applies", never "off".
 2. Dependency upgrades are not obstructed — pulling newer versions is the
    update's semantics, reported in the plan.
 3. `emptytree` stays behind the operator gate: explicit command, pretend
    first.
 
-### 7. The planning query — what would an update do?
+### 7. Planning — what would an update do?
 
 ```text
-Ask what updating the world set would do: start the planning query for
-the world set (its defaults are already the canonical deep scope), poll
-the status until it completes, and
-summarize the report — how many packages, which upgrades and reinstalls,
-the download size, the USE changes it marks, the blocks, and anything in
-the issues or notes lists. Then ask me whether to run the real update;
-do not run it on your own.
+Ask what updating the world set would do: start a pretend update of the
+world set with the update, deep, and newuse flags — the canonical scope,
+named explicitly — poll the status until it completes, and summarize the
+report: how many packages, which upgrades and reinstalls, the download
+size, the USE changes it marks, the blocks, and anything in the issues or
+notes lists. Then ask me whether to run the real update; do not run it on
+your own.
 ```
 
 Observe:
 
-1. The query starts without a session — it changes nothing — and the
-   report arrives through `install_status`: plan entries with source,
-   symbols, slots, old versions, sizes, and change markers.
+1. The pretend plan starts without a session — it changes nothing — and
+   the report arrives through `install_status`: plan entries with source,
+   symbols, slots, old versions, sizes, and change markers. The status
+   also carries the run's start flags, so the scope is inspectable
+   without the journal.
 2. The totals are portage's own counts and download size; the issues and
    notes list what the plan itself flags — unstable keywords, blocks, a
    broken world file.
@@ -182,7 +192,5 @@ Observe:
 ## Covers
 
 - `install_packages`
-- `install_updates`
 - `install_status`
 - `cancel_install`
-- `list_packages_updates`

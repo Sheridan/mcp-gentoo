@@ -33,6 +33,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
@@ -64,8 +65,10 @@ INSTALL_IN_PROGRESS_REASON = (
 
 
 class RunKind(StrEnum):
-    """What the tracked run does: merge atoms, update a set, or unmerge.
+    """What the tracked run does: merge the targets, upgrade them, or unmerge.
 
+    The kind derives from the start call: ``update`` true is an ``UPDATE``
+    run (the targets upgrade — a set or atoms), a plain merge is ``INSTALL``.
     Pretend is a mode (:attr:`InstallRun.pretend`), not a kind: a pretend
     install and a pretend update keep their kind so the status tells the
     whole story. Uninstall runs have no pretend mode — the removal check
@@ -203,6 +206,12 @@ class InstallRun:
             record of the start call, or ``None`` for a pretend run or a
             start whose record could not be written. The runner finalizes it
             at the terminal outcome (design decision 6).
+        flags: The run's start flags — the scope booleans the start call
+            carried (``update``, ``deep``, ``newuse``, ``changed_use``,
+            ``with_bdeps``, ``emptytree``, ``noreplace``, ``add_to_world``) —
+            recorded at the claim and reported flat by ``install_status``,
+            because the status is the only window clients poll and the scope
+            used to be implicit in the tool's name.
     """
 
     kind: RunKind
@@ -229,6 +238,7 @@ class InstallRun:
     news: NewsSnapshot | None = None
     config_updates: ConfigUpdateSnapshot | None = None
     journal: tuple[str, str] | None = None
+    flags: MappingProxyType[str, bool] = MappingProxyType({})
 
     @property
     def elapsed(self) -> float | None:
@@ -355,13 +365,20 @@ def status() -> InstallRun | None:
         return _idle
 
 
-def try_begin(kind: RunKind, targets: tuple[str, ...], pretend: bool) -> ActiveRun | None:
+def try_begin(
+    kind: RunKind,
+    targets: tuple[str, ...],
+    pretend: bool,
+    flags: Mapping[str, bool] | None = None,
+) -> ActiveRun | None:
     """Claim the run slot, or report what already occupies it.
 
     Returns ``None`` when the caller may start — the phase moves to a running
     :class:`InstallRun` synchronously, so a concurrent call cannot also claim
     it — or the :class:`ActiveRun` holding the slot: this daemon's run, or a
-    restart-detected orphan whose pid file names a live process.
+    restart-detected orphan whose pid file names a live process. *flags* are
+    the run's start booleans, recorded for ``install_status`` (the caller's
+    mapping is copied; the run keeps its own).
     """
     global _idle
     with _lock:
@@ -388,6 +405,7 @@ def try_begin(kind: RunKind, targets: tuple[str, ...], pretend: bool) -> ActiveR
             kind=kind,
             targets=targets,
             pretend=pretend,
+            flags=MappingProxyType(dict(flags or {})),
             started_at=time.time(),
             finished_at=None,
             state=RunState.RESOLVING,

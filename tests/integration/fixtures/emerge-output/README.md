@@ -45,6 +45,10 @@ the live stream, plain in the end-of-run summary; trap 50):
 | `u2-lock-contention.log` | lock contention captured with an `fcntl.lockf` holder: `* waiting for lock on /var/db/.pkg.portage_lockfile ... [ ok ]` — emerge waits, then proceeds and exits 0; the wait is informational, the `lock` class is for a run that fails on the lock |
 | `u3-no-match.log` | an unmerge atom matching nothing installed: exit 1, `--- Couldn't find '<atom>' to unmerge.` and `>>> No packages selected for removal by unmerge` |
 | `c0`–`c4` logs, `c1`–`c4` layouts, `c5-vdb-md5.txt`, `c6-blk.txt`, `c7-final-state.txt` | config-conflict research for `add-config-file-updates` (captured 2026-12-16 on the stand against a rebuilt throwaway `mcgtest` overlay, Portage 3.0.83): the basic conflict and its aggregated notice (trap 58), the confmem remerge rejection (trap 59), multi-version `._cfgNNNN_` numbering and symlink forcing (trap 60), the vdb CONTENTS md5 semantics (trap 59), the absent `.blk` files (trap 60), and the final `/etc` state after three upgrades |
+| `facts-63-selective-implications.log` | `unify-install-tools` fact battery (captured 2026-12-17 on the stand, Portage 3.0.83): a plain `--pretend` of an installed atom plans its remerge — as a binhost binary `Rg` revision there, the local tree offering no `-1` — while `--changed-use` plans nothing: `--selective` is implied (trap 63) |
+| `facts-64-noreplace-does-not-cancel-drift.log` | USE drift forced through a throwaway `PORTAGE_CONFIGROOT=/tmp/cr` copy with one `package.use` entry (`app-arch/gzip static`) — the vdb untouched, `--pretend` only: `--changed-use` and `--noreplace --changed-use` both plan `[ebuild R]` with the `static*` marker (trap 64) |
+| `facts-66-deep-noop-install-path.log` | `--noreplace` and `--noreplace --deep` plan identically (nothing): `--deep` is a no-op on the install path (trap 66) |
+| `facts-67-newuse-subsumption.log` | under the same drift, `--newuse` and `--newuse --changed-use` plan identical merge sets: subsumption (trap 67) |
 
 The unit suite's marker fixtures are inline strings derived from these
 captures; these raw logs stay here as the provenance the parsers were

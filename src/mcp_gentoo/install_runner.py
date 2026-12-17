@@ -92,21 +92,30 @@ class RunRequest:
     written when this arrives; :func:`start_run` only spawns.
 
     Attributes:
-        kind: Install (explicit atoms), update (a set), or uninstall
-            (concrete removal targets — the handler never sends a pretend
-            uninstall: the removal check call is its planning mode, ADR 0025).
-        targets: The atoms, the set name without its ``@``, or for uninstall
-            the concrete package atoms (cpv or slot-qualified) the operator
-            chose from a check report.
+        kind: Install (a plain merge of the targets), update (``update``
+            true — the targets upgrade), or uninstall (concrete removal
+            targets — the handler never sends a pretend uninstall: the
+            removal check call is its planning mode, ADR 0025).
+        targets: The targets in final emerge form — bare atoms or
+            ``@``-prefixed set names, normalized by the handler — or for
+            uninstall the concrete package atoms (cpv or slot-qualified)
+            the operator chose from a check report.
         pretend: Resolve and plan only; nothing merges.
-        noreplace: Install kind — skip already-merged atoms on the command
-            line (design decision 5); ignored for updates, where
-            ``--update`` implies ``--selective``.
-        add_to_world: Install kind — ``False`` maps to ``--oneshot``.
-        deep: Update kind — ``--deep``.
-        changed_use: Update kind — ``--changed-use``.
-        with_bdeps: Update kind — ``--with-bdeps=y``.
-        emptytree: Update kind — ``--emptytree`` (operator-gated upstream).
+        noreplace: Skip already-merged atoms on the command line (design
+            decision 5); moot under ``update``, where ``--update`` implies
+            ``--selective`` and the runner omits the flag.
+        add_to_world: ``False`` maps to ``--oneshot`` (both merge kinds).
+        update: ``--update`` — upgrade the targets to the best available
+            version; implies ``--selective``.
+        deep: ``--deep`` — consider the entire dependency tree; meaningful
+            with ``update``, a no-op on the install path (no update
+            decisions to deepen).
+        newuse: ``--newuse`` — rebuild installed members whose USE flags
+            changed since compilation; strictly subsumes ``changed_use``.
+        changed_use: ``--changed-use`` — the narrower rebuild, enabled-flag
+            changes only; subsumed when ``newuse`` is set.
+        with_bdeps: ``--with-bdeps=y``.
+        emptytree: ``--emptytree`` (operator-gated upstream).
     """
 
     kind: RunKind
@@ -114,7 +123,9 @@ class RunRequest:
     pretend: bool = False
     noreplace: bool = True
     add_to_world: bool = True
+    update: bool = False
     deep: bool = False
+    newuse: bool = False
     changed_use: bool = False
     with_bdeps: bool = False
     emptytree: bool = False
@@ -128,6 +139,14 @@ def build_command(request: RunRequest) -> list[str]:
     ``--jobs`` and no ``--ignore-default-opts`` ever (the host's parallelism
     policy is judged by the pre-launch gate, not overridden — design
     decision 4), ``LC_ALL=C`` in the environment.
+
+    The merge kinds share one flag assembly: ``--update`` (the UPDATE kind
+    or ``update`` true), ``--noreplace`` only for an INSTALL kind without
+    update (under update, ``--update`` implies ``--selective`` and the flag
+    would be moot), ``--oneshot`` when ``add_to_world`` is false, then the
+    scope flags in emerge's conventional order, then the targets verbatim —
+    the handler normalizes set names to their ``@``-prefixed form, so the
+    builder never prefixes ``@`` itself.
     """
     command = [EMERGE, "--color=n", "--keep-going=n"]
     if request.pretend:
@@ -136,29 +155,30 @@ def build_command(request: RunRequest) -> list[str]:
         # slots, repositories, the mask column, sizes, and the USE change
         # markers the planning report carries (design decision 17, trap 57).
         command.append("--verbose")
-    if request.kind is RunKind.INSTALL:
-        if request.noreplace:
-            command.append("--noreplace")
-        if not request.add_to_world:
-            command.append("--oneshot")
-        command.extend(request.targets)
-    elif request.kind is RunKind.UNINSTALL:
+    if request.kind is RunKind.UNINSTALL:
         # The concrete targets go through verbatim: they are the cpvs and
         # slot-qualified atoms the check resolved and the operator chose, so
         # the unmerge acts on exactly what the operator approved (ADR 0025).
         command.append("--unmerge")
         command.extend(request.targets)
-    else:
+        return command
+    if request.kind is RunKind.INSTALL and request.noreplace and not request.update:
+        command.append("--noreplace")
+    if request.update or request.kind is RunKind.UPDATE:
         command.append("--update")
-        if request.deep:
-            command.append("--deep")
-        if request.changed_use:
-            command.append("--changed-use")
-        if request.with_bdeps:
-            command.append("--with-bdeps=y")
-        if request.emptytree:
-            command.append("--emptytree")
-        command.extend(f"@{target}" for target in request.targets)
+    if not request.add_to_world:
+        command.append("--oneshot")
+    if request.deep:
+        command.append("--deep")
+    if request.newuse:
+        command.append("--newuse")
+    if request.changed_use:
+        command.append("--changed-use")
+    if request.with_bdeps:
+        command.append("--with-bdeps=y")
+    if request.emptytree:
+        command.append("--emptytree")
+    command.extend(request.targets)
     return command
 
 

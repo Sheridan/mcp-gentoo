@@ -1,6 +1,6 @@
 ---
 name: GitHub Feedback Triage
-description: 'Triage what GitHub made of a commit or PR — check runs, CodeQL alerts, Dependabot PRs, PR reviews — read-only fetch, local diagnosis, operator gate before any side effect. Use when the operator reports or asks about GitHub feedback on commits or PRs — "github lint не прошёл", "CI упал", "проверь реакцию на коммит", "CI failed", "checks failed". One target per run. Boundary: GitHub issues (#N) are github-issue''s territory, not this skill''s.'
+description: 'Triage what GitHub made of a commit or PR — check runs, CodeQL alerts, Dependabot PRs, PR reviews — read-only fetch, local diagnosis, operator gate before any side effect. Use when the operator reports or asks about GitHub feedback on commits or PRs — "github lint не прошёл", "CI упал", "проверь реакцию на коммит", "CI failed", "checks failed". One target per run. Boundary: GitHub issues (#N) are github-issue''s territory, merge requests are github-merge''s — not this skill''s.'
 ---
 
 # GitHub Feedback Triage
@@ -19,8 +19,9 @@ diagnosis, the gate. It delegates planning to the openspec skills by id
 never restates them; those skills carry the project's planning conventions
 and evolve independently.
 
-Boundary: GitHub issues (#N) belong to the `github-issue` skill — a prompt
-about an issue loads that one instead.
+Boundary: GitHub issues (#N) belong to the `github-issue` skill, and merge
+requests belong to the `github-merge` skill — a matching prompt loads that
+one instead.
 
 One target per run: batch prompts are out of scope for v1; if the prompt
 names several targets, ask the operator which one to start with.
@@ -135,7 +136,7 @@ performed as part of either path without asking:
 
 ```sh
 gh run rerun <run-id> --failed         # infra-flake retry
-gh pr merge <N> ...                    # Dependabot PRs — never auto-merge
+gh pr merge <N> ...                    # Dependabot PRs — never auto-merge; merging delegates to the github-merge skill, still gated by the operator answer
 gh pr comment <N> ...                  # posted replies
 ```
 

@@ -33,10 +33,12 @@ context: |
   (`make doc`). Load-bearing decisions are recorded as short numbered ADRs in
   docs/adr/.
 
-  Git workflow (docs/git-workflow.md, ADR 0035): every change lives on a
-  `<login>/<slug>` branch and integrates into `master` through a pull
-  request; merging is human-only. At explore start, verify the current branch
-  is `master` before anything else — a mismatch or a detached HEAD means stop
+  Git workflow (docs/git-workflow.md, ADR 0035, ADR 0036): every change
+  lives on a `<login>/<slug>` branch and integrates into `master` through a
+  pull request; merging is never autonomous — only on explicit operator
+  request through the `github-merge` skill, under its gates. At explore
+  start, verify the current branch is `master` before anything else — a
+  mismatch or a detached HEAD means stop
   and ask the operator (switch to master / continue on this branch without
   pulling / abort); then run `git pull --ff-only` — a dirty tree, a missing
   upstream, or a failed pull means report and ask; never stash, merge, rebase,

@@ -33,6 +33,18 @@ context: |
   (`make doc`). Load-bearing decisions are recorded as short numbered ADRs in
   docs/adr/.
 
+  Git workflow (docs/git-workflow.md, ADR 0035): every change lives on a
+  `<login>/<slug>` branch and integrates into `master` through a pull
+  request; merging is human-only. At explore start, verify the current branch
+  is `master` before anything else — a mismatch or a detached HEAD means stop
+  and ask the operator (switch to master / continue on this branch without
+  pulling / abort); then run `git pull --ff-only` — a dirty tree, a missing
+  upstream, or a failed pull means report and ask; never stash, merge, rebase,
+  or force. The pull happens once, at explore start: the branch pins HEAD at
+  change creation (the snapshot principle), there is no master->branch sync
+  during work, and conflicts are resolved exactly once, at PR time. The apply
+  and archive phases gate on the change's branch via lifecycle actions.
+
 rules:
   proposal:
     - State explicitly whether the change introduces spec-level behavior or is pure tooling (skip_specs).
@@ -54,25 +66,86 @@ rules:
 
 lifecycle:
   actions:
-    commit-and-push:
-      title: Commit and push after archiving
+    cut-work-branch:
+      title: Cut the work branch for the new change
       description: >-
-        Commits the archived change and its synced specs, then pushes the
-        current branch to origin.
+        Cuts the <login>/<slug> work branch from the current master snapshot
+        before the change is created.
+      instructions: >-
+        This runs before a new change is created; it cuts the change's work
+        branch. First the branch gate: verify the current branch is `master`
+        (`git branch --show-current`); an empty output (detached HEAD) counts
+        as a mismatch. On mismatch stop, report the current branch, whether
+        the tree is dirty or clean, and any unpushed commits, then ask the
+        operator: switch to master, continue on this branch, or abort. Never
+        auto-decide. Then run `git fetch` (it does not touch the working
+        tree) and compare HEAD with `origin/master`: equal -> proceed;
+        otherwise (behind or diverged) stop and ask the operator whether to
+        fast-forward master and branch from the updated snapshot, or branch
+        from the current HEAD (the explore snapshot). Never fast-forward or
+        merge automatically. Derive the branch owner from GitHub: run
+        `gh api user --jq .login` and lowercase the result; this is `<login>`.
+        If gh is not authenticated (the command fails), stop and ask the
+        operator to authenticate (`gh auth login`); never fall back to
+        `git config user.name` - it is not the GitHub identity and its current
+        value is unusable as a branch prefix. Finally cut the branch:
+        `git switch -c <login>/<slug>`, where `<slug>` is the change name
+        about to be created (the `openspec/changes/<slug>` directory). If the
+        branch already exists, stop and report instead of forcing or reusing
+        it.
+    verify-work-branch:
+      title: Verify the work branch before applying
+      description: >-
+        Verifies the working tree is on the change's <login>/<slug> branch
+        before implementation.
+      instructions: >-
+        This runs before applying the change; it verifies the working tree is
+        on the change's branch. Discover the expected branch: `git branch
+        --list '*/<slug>'`, where `<slug>` is the change name. Exactly one
+        match is that branch; zero matches (the branch was never cut) or
+        several matches (the change exists under more than one login) mean
+        stop and ask the operator. Then verify `git branch --show-current`
+        equals the expected branch; a detached HEAD (empty output) counts as a
+        mismatch. On mismatch stop, report the current branch, whether the
+        tree is dirty or clean (`git status`), and any unpushed commits, then
+        ask the operator: switch to the expected branch, continue on this
+        branch, or abort. Never switch branches or auto-decide.
+    push-and-pr:
+      title: Commit, push, and open the PR after archiving
+      description: >-
+        Commits the archived change and its synced specs on the work branch,
+        pushes it, and opens a pull request against master.
       instructions: >-
         This runs after the change has been archived and its delta specs
-        synced into openspec/specs/. Commit and push that finished work.
-        First run `git status` and review the changes. Stage the work this
-        change produced: the change directory now under
+        synced into openspec/specs/. First the branch gate: discover the
+        expected branch with `git branch --list '*/<slug>'` (`<slug>` is the
+        change name; exactly one match, else stop and ask the operator), then
+        verify `git branch --show-current` equals it (detached HEAD counts as
+        a mismatch). On mismatch stop, report the current branch, whether the
+        tree is dirty or clean, and any unpushed commits, and ask the
+        operator: switch to the expected branch, continue on this branch, or
+        abort. Then commit the work: run `git status` and review the changes.
+        Stage only what the change produced - the change directory now under
         openspec/changes/archive/, the updated files under openspec/specs/,
         and any source or docs edits that belong to it. Do not sweep in
         unrelated untracked files. Create one commit with a concise message
-        such as "Archive <change-name>: <one-line summary>". Then push the
-        current branch to its remote (origin); never force-push. If there is
-        nothing to commit, or the push fails (authentication or
-        non-fast-forward), stop and report the error instead of retrying or
-        forcing.
+        such as "Archive <change-name>: <one-line summary>". Push the branch
+        to its remote (origin); never force-push. Open the pull request:
+        `gh pr create --base master` with the title from the change and the
+        body generated from the archived change's `proposal.md` (Why, What
+        Changes, Impact). Never merge: merging is human-only - review,
+        conflict resolution, and CI interpretation are human judgment calls.
+        The agent never runs `gh pr merge` or merges in any other way. If
+        there is nothing to commit, or the push or the PR creation fails
+        (authentication, non-fast-forward, an existing PR), stop and report
+        instead of retrying or forcing.
   triggers:
+    - on: change.create.before
+      action: cut-work-branch
+      mode: auto
+    - on: change.apply.before
+      action: verify-work-branch
+      mode: auto
     - on: change.archive.completed
-      action: commit-and-push
+      action: push-and-pr
       mode: auto

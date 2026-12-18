@@ -24,7 +24,8 @@ class FsInputError(Exception):
 
     Attributes:
         status: The classified status (``invalid_path``, ``invalid_owner``,
-            ``invalid_mode``, ``invalid_pattern``).
+            ``invalid_mode``, ``invalid_pattern``, ``invalid_kind``,
+            ``invalid_payload``).
         reason: The human- and LLM-readable reason.
     """
 

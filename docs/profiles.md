@@ -34,8 +34,10 @@ A target is a profile **name** — a path relative to its repository's
 alone, in which case it resolves against the main repository, or qualified as
 `repository:profile` (inline, or through the `repository` argument).
 `describe_profile` with no arguments describes the selected profile. Profile
-names are repository-relative: an absolute name or a `..` component is caller
-misuse and refused.
+names are repository-relative: an absolute name, a `..` component, an empty
+name, a doubled qualification, or a malformed inline qualification is caller
+misuse and refused with `invalid_profile` — a well-formed name that resolves
+to nothing keeps reporting `profile_not_found`.
 
 ## The listing
 
@@ -82,11 +84,12 @@ entry (set by hand, or from a repository without a descriptor), with its
 repository attribution and the resolved `path`. With no profile link at all,
 `active` is `null`.
 
-The statuses: `ok`, and `architecture_undetermined` — the configuration
+The statuses: `ok`, `architecture_undetermined` — the configuration
 defines no usable `ARCH`, so the architecture-filtered set cannot be
 determined; the call reports the failure rather than guessing (eselect dies
-the same way). Like every tree-reading tool, the listing refuses with
-`sync_in_progress` while a repository synchronization runs.
+the same way) — and `invalid_page`, the pagination arguments outside their
+query-conventions domain. Like every tree-reading tool, the listing refuses
+with `sync_in_progress` while a repository synchronization runs.
 
 ## The description
 
@@ -155,7 +158,9 @@ The pieces, and the rules behind them:
   in the profile directory. The report hides nothing.
 
 Refusals: `profile_not_found` (no such directory — or no selection to default
-to) and `repository_not_found`, each with a reason; every field is present on
+to), `repository_not_found`, and `invalid_profile` (the `profile` argument
+is malformed — empty, absolute, `..`-carrying, doubled, or a malformed
+inline qualification), each with a reason; every field is present on
 every outcome. Like the listing, the description refuses with
 `sync_in_progress` during a synchronization.
 
@@ -204,6 +209,7 @@ re-read at the end of the call — on a refusal it is the unchanged selection.
 | `switched` | The target is now selected; `selected` carries the re-read result. |
 | `sync_in_progress` | A repository synchronization runs — the target validation reads tree data; nothing ran and the selection is unchanged. |
 | `profile_not_found` / `repository_not_found` | The target does not resolve; nothing ran. |
+| `invalid_profile` | The `profile` argument is malformed — empty, absolute, `..`-carrying, doubled, or a malformed inline qualification; nothing ran. |
 | `invalid_target` | The directory exists but no descriptor declares it for the host architecture. |
 | `architecture_undetermined` | No usable `ARCH` — the target cannot be validated. |
 | `link_not_a_symlink` | The link path exists but is not a symlink. |

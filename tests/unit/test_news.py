@@ -123,10 +123,12 @@ def test_list_news_passes_its_parameters_to_the_adapter(
 
 
 def test_list_news_rejects_a_bad_page(fake_list: list[dict[str, Any]]) -> None:
-    with pytest.raises(ValueError, match="offset"):
-        news.handle_list_news(offset=-1)
-    with pytest.raises(ValueError, match="limit"):
-        news.handle_list_news(limit=0)
+    negative = news.handle_list_news(offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = news.handle_list_news(limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
     assert fake_list == []
 
 

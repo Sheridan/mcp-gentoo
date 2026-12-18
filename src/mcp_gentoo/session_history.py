@@ -30,6 +30,7 @@ from mcp.server import MCPServer
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import session_journal
+from mcp_gentoo.query_args import require_page, require_read_window
 from mcp_gentoo.session_journal import (
     INVALID_COMMENT,
     NOT_FOUND,
@@ -81,22 +82,6 @@ is scoped to the whole request on purpose: the first-use wording ("call
 close_session when you are done working on the host") was read as per-task
 closure and fragmented the journal (design decision 8, revision note).
 """
-
-_MODES = ("full", "head", "tail", "range")
-"""The content modes of ``get_session_comment``, mirroring ``read_file``."""
-
-
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
 
 
 def _not_found_session(session: str) -> dict[str, Any]:
@@ -198,7 +183,8 @@ def handle_list_sessions(
     ``limit`` (default 512), and ``total``, sorted most recent first, so
     pages are stable for an unchanged journal.
 
-    Statuses: ``ok``.
+    Statuses: ``ok``, or ``invalid_page`` when the pagination arguments are
+    outside the query-conventions domain.
 
     Args:
         offset: How many sessions to skip (at least 0).
@@ -209,7 +195,9 @@ def handle_list_sessions(
         ``sessions`` (the page, each ``{session, started_at, state, records,
         comments}``), ``total``, ``offset``, and ``limit``.
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     infos = session_journal.session_infos()
     sessions = [
         {
@@ -347,7 +335,8 @@ def handle_get_session_comment(
     their positions and whether content exists before and after them.
 
     Statuses: ``ok``; ``not_found`` (no session carries the id, or the
-    session carries no such comment).
+    session carries no such comment); ``invalid_chunk`` (the read-window
+    arguments are outside the query-conventions domain).
 
     Args:
         session: The session id.
@@ -379,14 +368,9 @@ def handle_get_session_comment(
         shape["first_line"] = None
         shape["last_line"] = None
         shape["more_before"] = False
-    if mode not in _MODES:
-        raise ValueError(f"mode must be one of full, head, tail, range; got {mode!r}")
-    if lines < 1:
-        raise ValueError(f"lines must be at least 1, got {lines}")
-    if mode == "range" and start_line is None:
-        raise ValueError("mode 'range' requires start_line — the 1-based line the chunk starts at")
-    if mode != "range" and start_line is not None:
-        raise ValueError("start_line belongs to range mode only; got one with another mode")
+    refusal = require_read_window(mode, lines, start_line)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     try:
         text = session_journal.read_comment(session, comment)
     except SessionNotFound:

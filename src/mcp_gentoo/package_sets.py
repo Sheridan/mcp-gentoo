@@ -41,6 +41,7 @@ from mcp_gentoo.portage_sets import (
     SetMutationResult,
     SetStatus,
 )
+from mcp_gentoo.query_args import require_page
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -69,19 +70,6 @@ def _shape_mutation(result: SetMutationResult, *, per_atom: bool) -> dict[str, A
             {"atom": atom.atom, "reason": str(atom.reason)} for atom in result.rejected
         ]
     return payload
-
-
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected — the convention the USE-flag tools follow.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
 
 
 def _shape_membership(result: SetMembershipResult) -> dict[str, Any]:
@@ -136,13 +124,16 @@ def handle_get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> di
         limit: The page size (at least 1, default 512, no hard maximum).
 
     Returns:
-        A JSON-compatible dict with ``status`` (``found`` or
-        ``set_not_found``), ``set`` (the requested name), ``kind``
+        A JSON-compatible dict with ``status`` (``found``,
+        ``set_not_found``, or ``invalid_page`` — the pagination arguments
+        outside their domain), ``set`` (the requested name), ``kind``
         (``system``, ``user``, or ``null`` when not found), ``atoms`` (one
         sorted page), ``total``, ``offset``, ``limit``, and ``reason``
         (``null`` when ``found``).
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     result: SetMembershipResult = portage_sets.get_set(name, offset, limit)
     payload = _shape_membership(result)
     logger.debug(

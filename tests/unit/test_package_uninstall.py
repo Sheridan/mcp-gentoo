@@ -228,10 +228,12 @@ def test_check_refuses_during_a_sync(journal_session: str, host: dict[str, Any])
 
 
 def test_pagination_domain_is_enforced(host: dict[str, Any]) -> None:
-    with pytest.raises(ValueError):
-        package_uninstall.handle_uninstall_packages_check(atoms=[OPENJDK], offset=-1)
-    with pytest.raises(ValueError):
-        package_uninstall.handle_uninstall_packages_check(atoms=[OPENJDK], limit=0)
+    negative = package_uninstall.handle_uninstall_packages_check(atoms=[OPENJDK], offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = package_uninstall.handle_uninstall_packages_check(atoms=[OPENJDK], limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 # --- task 3.2: resolution ---------------------------------------------------------------

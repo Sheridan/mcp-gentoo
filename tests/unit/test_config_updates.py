@@ -397,10 +397,12 @@ def test_list_unavailable_when_the_snapshot_fails(
 
 def test_list_rejects_bad_pagination(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _patch_host(monkeypatch, tmp_path, {})
-    with pytest.raises(ValueError, match="offset"):
-        config_updates.handle_list_config_files_updates(offset=-1)
-    with pytest.raises(ValueError, match="limit"):
-        config_updates.handle_list_config_files_updates(limit=0)
+    negative = config_updates.handle_list_config_files_updates(offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = config_updates.handle_list_config_files_updates(limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 # --- get_config_update_diff -------------------------------------------------------

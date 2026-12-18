@@ -109,7 +109,9 @@ is never followed); `fetch_failed` (server error, connection failure — the
 reason names the HTTP status or the underlying error); `timeout`;
 `too_many_redirects`; `too_large` (the transfer cap, named in the reason);
 `binary_content`; `missing_html_converter`; `convert_failed`;
-`invalid_encoding`.
+`invalid_encoding`; `invalid_chunk` (the read-window arguments — `mode`,
+`lines`, `start_line` — outside the query-conventions domain; no fetch
+runs).
 
 ## The cache: memory only, bounded, honest
 

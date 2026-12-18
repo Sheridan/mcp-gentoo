@@ -51,6 +51,7 @@ Every key is present for every status. `status` tells the outcomes apart:
 | `not_installed` | No installed version matches. The installed database is the only source of file records, so a tree-only package has no files to list. `reason` names the atom. |
 | `invalid_atom` | The atom parser refused the atom (name glob, bare category, …). `reason` names the accepted forms. |
 | `invalid_runtime_path` | A `runtime_paths` entry is not absolute. No scan is performed. |
+| `invalid_page` | The pagination arguments (`offset`, `limit`) are outside the query-conventions domain. The reason names the offending argument and its value; every key is still present, the page empty, and no scan is performed. |
 
 `total` and `total_size` always describe the **full** list, not the page:
 `total_size` sums the sizes of the existing non-directory entries — files and

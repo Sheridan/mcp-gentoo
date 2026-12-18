@@ -47,6 +47,7 @@ from mcp_gentoo.config import (
     FetchConfig,
 )
 from mcp_gentoo.html_convert import convert_html
+from mcp_gentoo.query_args import require_read_window
 from mcp_gentoo.text_modes import HEAD_TAIL_DEFAULT_LINES, slice_text
 
 if TYPE_CHECKING:
@@ -789,7 +790,8 @@ async def handle_fetch_url(
     Statuses: ``ok``; ``invalid_url``; ``scheme_not_allowed``;
     ``fetch_failed``; ``timeout``; ``too_many_redirects``; ``too_large``;
     ``binary_content``; ``missing_html_converter``; ``convert_failed``;
-    ``invalid_encoding``.
+    ``invalid_encoding``; ``invalid_chunk`` (the read-window arguments are
+    outside the query-conventions domain).
 
     Args:
         url: The URL to fetch — ``http``, ``https``, or ``ftp``.
@@ -810,21 +812,9 @@ async def handle_fetch_url(
         status.
     """
     shape: dict[str, Any] = _base_shape(url if isinstance(url, str) else "", mode)
-    if mode not in ("full", "head", "tail", "range"):
-        raise ValueError(f"mode must be one of full, head, tail, range; got {mode!r}")
-    if lines < 1:
-        raise ValueError(f"lines must be at least 1, got {lines}")
-    if mode == "range":
-        if start_line is None:
-            raise ValueError(
-                "mode 'range' requires start_line — the 1-based line the chunk starts at"
-            )
-        if start_line < 1:
-            raise ValueError(f"start_line must be at least 1, got {start_line}")
-    elif start_line is not None:
-        raise ValueError(
-            f"start_line applies to range mode only; got {start_line!r} with mode {mode!r}"
-        )
+    chunk_refusal = require_read_window(mode, lines, start_line)
+    if chunk_refusal is not None:
+        return {"status": chunk_refusal[0], "reason": chunk_refusal[1]}
 
     parsed = _split_url(url)
     if parsed is None:

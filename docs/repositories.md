@@ -81,7 +81,9 @@ and report `total`:
 ```
 
 When the catalog cannot be fetched, `status` is `fetch_failed` and `reason`
-advises trying again later; `repositories` is empty (never partial). This tool
+advises trying again later; `repositories` is empty (never partial).
+Arguments outside the pagination domain refuse with `invalid_page` before
+the catalog is fetched. This tool
 is network-bound, not tree-bound, so it keeps working during a sync.
 
 ## get_repository_info — one repository's meta card

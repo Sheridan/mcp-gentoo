@@ -68,7 +68,9 @@ sync removed are ignored — disk is the truth.
 ```
 
 Entries come newest first (posted date, then name) and paginate with
-`offset`/`limit` and the matching `total`. `posted` and `title` fall back to
+`offset`/`limit` and the matching `total`. Arguments outside those domains
+refuse with `invalid_page` and a reason (query-conventions) — no listing
+runs. `posted` and `title` fall back to
 the item name's date prefix and the item name when the header does not
 parse; `reason` then explains what could not be read — an item that fails
 GLEP 42 validation or ships no text file is listed with its reason, never

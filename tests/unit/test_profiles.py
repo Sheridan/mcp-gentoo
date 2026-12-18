@@ -358,11 +358,13 @@ def test_listing_paginates_deterministically(world: SimpleNamespace) -> None:
 
 
 def test_listing_rejects_misused_pagination(world: SimpleNamespace) -> None:
-    """Caller misuse is a tool error, not a silent correction."""
-    with pytest.raises(ValueError, match="offset"):
-        handle_list_profiles(offset=-1)
-    with pytest.raises(ValueError, match="limit"):
-        handle_list_profiles(limit=0)
+    """Caller misuse refuses with a status, never a silent correction."""
+    negative = handle_list_profiles(offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = handle_list_profiles(limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 def test_listing_reports_an_undetermined_architecture(
@@ -616,12 +618,15 @@ def test_describe_rejects_a_profile_name_that_escapes_its_repository(
     describe_world: SimpleNamespace,
 ) -> None:
     """Profile names are repository-relative: an absolute name or a ``..``
-    component is caller misuse, refused before any path is joined —
-    ``os.path.join`` would drop the repository prefix on an absolute name."""
-    with pytest.raises(ValueError, match="repository-relative"):
-        handle_describe_profile(profile="/etc")
-    with pytest.raises(ValueError, match="repository-relative"):
-        handle_describe_profile(profile="base/../../etc")
+    component is caller misuse, refused with ``invalid_profile`` before any
+    path is joined — ``os.path.join`` would drop the repository prefix on
+    an absolute name."""
+    absolute = handle_describe_profile(profile="/etc")
+    assert absolute["status"] == str(DescribeStatus.INVALID_PROFILE)
+    assert "repository-relative" in absolute["reason"]
+    traversing = handle_describe_profile(profile="base/../../etc")
+    assert traversing["status"] == str(DescribeStatus.INVALID_PROFILE)
+    assert "repository-relative" in traversing["reason"]
 
 
 def test_describe_refuses_an_unknown_profile_with_its_path(
@@ -668,12 +673,15 @@ def test_describe_refuses_a_selection_outside_every_repository(
 
 
 def test_describe_rejects_misused_qualification(describe_world: SimpleNamespace) -> None:
-    with pytest.raises(ValueError, match="one way or the other"):
-        handle_describe_profile(profile="declaring:base", repository="declaring")
-    with pytest.raises(ValueError, match="must not be empty"):
-        handle_describe_profile(profile="")
-    with pytest.raises(ValueError, match="malformed"):
-        handle_describe_profile(profile=":base")
+    doubled = handle_describe_profile(profile="declaring:base", repository="declaring")
+    assert doubled["status"] == str(DescribeStatus.INVALID_PROFILE)
+    assert "one way or the other" in doubled["reason"]
+    empty = handle_describe_profile(profile="")
+    assert empty["status"] == str(DescribeStatus.INVALID_PROFILE)
+    assert "must not be empty" in empty["reason"]
+    malformed = handle_describe_profile(profile=":base")
+    assert malformed["status"] == str(DescribeStatus.INVALID_PROFILE)
+    assert "malformed" in malformed["reason"]
 
 
 # --- the switch assembly: set_profile --------------------------------------------------------
@@ -969,13 +977,16 @@ def test_switch_refuses_unknown_targets_with_the_full_shape(
 
 
 def test_switch_refuses_misuse(switch_world: SimpleNamespace) -> None:
-    """Caller misuse is a tool error, not a silent correction."""
-    with pytest.raises(ValueError, match="must not be empty"):
-        handle_set_profile(profile="")
-    with pytest.raises(ValueError, match="repository-relative"):
-        handle_set_profile(profile="/etc")
-    with pytest.raises(ValueError, match="one way or the other"):
-        handle_set_profile(profile="declaring:base", repository="declaring")
+    """Caller misuse refuses with ``invalid_profile``, never a silent correction."""
+    empty = handle_set_profile(profile="")
+    assert empty["status"] == str(DescribeStatus.INVALID_PROFILE)
+    assert "must not be empty" in empty["reason"]
+    absolute = handle_set_profile(profile="/etc")
+    assert absolute["status"] == str(DescribeStatus.INVALID_PROFILE)
+    assert "repository-relative" in absolute["reason"]
+    doubled = handle_set_profile(profile="declaring:base", repository="declaring")
+    assert doubled["status"] == str(DescribeStatus.INVALID_PROFILE)
+    assert "one way or the other" in doubled["reason"]
 
 
 def test_set_profile_records_the_switch_in_the_journal(

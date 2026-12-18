@@ -35,6 +35,7 @@ from mcp_gentoo.portage_read import (
     SearchUnreadable,
 )
 from mcp_gentoo.portage_sets import SetSearchResult, SetSearchStatus
+from mcp_gentoo.query_args import require_page
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 from mcp_gentoo.sync_guard import guard_during_sync
 
@@ -62,19 +63,6 @@ the set ``world`` — Portage's own set syntax (design decision 1 of
 _NOT_IN_TREE_REASON = "the set names this atom but no configured repository carries it"
 """The reason a ``not_in_tree`` entry carries: absence, never a silent drop
 (design decision 5 of ``extend-package-search-to-sets``)."""
-
-
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected — the conventions promise the domain, not a repair.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
 
 
 def _invalid_scope_response(
@@ -339,7 +327,9 @@ async def _search_set_scope(
             compiled = re.compile(pattern)
         except re.error as exc:
             return _set_invalid_pattern_response(pattern, exc, scope, offset, limit)
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     controls = ScanControls()
     message = _scan_message_set(scope, pattern)
     result: SetSearchResult = await run_scan(
@@ -417,9 +407,11 @@ async def handle_search_packages(
     nothing — empty is never an error), ``invalid_pattern`` (the pattern
     cannot compile), ``invalid_scope`` (the scope is not ``tree``,
     ``installed``, ``orphans``, ``env``, or an ``@``-prefixed set reference),
-    and ``set_not_found`` (an ``@``-scope names no set on this host; the
-    reason points at ``list_sets``). The response echoes ``pattern`` and
-    ``scope``; set-scope responses additionally carry ``not_in_tree``.
+    ``set_not_found`` (an ``@``-scope names no set on this host; the
+    reason points at ``list_sets``), and ``invalid_page`` (the pagination
+    arguments are outside the query-conventions domain). The response
+    echoes ``pattern`` and ``scope``; set-scope responses additionally
+    carry ``not_in_tree``.
 
     Read only: nothing is installed, removed, merged, unmerged, or synced,
     and no package database lock is held when the call returns.
@@ -454,7 +446,9 @@ async def handle_search_packages(
             compiled = re.compile(pattern)
         except re.error as exc:
             return _invalid_pattern_response(pattern, exc, scope, offset, limit)
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     if scope == "env":
         # The env scope reads configuration files only — no tree scan, no
         # run_scan progress machinery, no package-database lock.

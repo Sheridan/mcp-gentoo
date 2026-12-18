@@ -314,16 +314,16 @@ def test_find_packages_rejects_bad_page_arguments(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(portage_read, "is_valid_atom", lambda atom: True)
-    with pytest.raises(ValueError):
-        anyio.run(
-            lambda: use_flags.handle_find_packages_using_use_flag(
-                "ssl", offset=-1, ctx=FakeContext()
-            )
-        )
-    with pytest.raises(ValueError):
-        anyio.run(
-            lambda: use_flags.handle_find_packages_using_use_flag("ssl", limit=0, ctx=FakeContext())
-        )
+    negative = anyio.run(
+        lambda: use_flags.handle_find_packages_using_use_flag("ssl", offset=-1, ctx=FakeContext())
+    )
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = anyio.run(
+        lambda: use_flags.handle_find_packages_using_use_flag("ssl", limit=0, ctx=FakeContext())
+    )
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 # --- task 2.1: list_use_flags ---------------------------------------------------

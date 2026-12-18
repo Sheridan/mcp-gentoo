@@ -61,6 +61,8 @@ def test_status_set_matches_the_spec() -> None:
         "invalid_path",
         "invalid_owner",
         "invalid_mode",
+        "invalid_kind",
+        "invalid_payload",
         "special_file",
         "read_timeout",
         "file_too_large",

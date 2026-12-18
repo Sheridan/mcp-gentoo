@@ -568,15 +568,19 @@ def test_over_long_lines_come_back_truncated() -> None:
     assert result["lines"][0] == "x" * 4096
 
 
-def test_bad_mode_parameters_raise_value_error() -> None:
-    with pytest.raises(ValueError, match="mode"):
-        fetch("http://x/", mode="middle")
-    with pytest.raises(ValueError, match="lines"):
-        fetch("http://x/", lines=0)
-    with pytest.raises(ValueError, match="start_line"):
-        fetch("http://x/", mode="range")
-    with pytest.raises(ValueError, match="start_line"):
-        fetch("http://x/", mode="full", start_line=3)
+def test_bad_mode_parameters_refuse_with_invalid_chunk() -> None:
+    mode = fetch("http://x/", mode="middle")
+    assert mode["status"] == "invalid_chunk"
+    assert "mode must be one of full, head, tail, range" in mode["reason"]
+    lines = fetch("http://x/", lines=0)
+    assert lines["status"] == "invalid_chunk"
+    assert "lines must be at least 1, got 0" in lines["reason"]
+    missing = fetch("http://x/", mode="range")
+    assert missing["status"] == "invalid_chunk"
+    assert "start_line" in missing["reason"]
+    other = fetch("http://x/", mode="full", start_line=3)
+    assert other["status"] == "invalid_chunk"
+    assert "range mode only" in other["reason"]
 
 
 def test_script_heavy_page_carries_the_js_hint(converters: Path) -> None:

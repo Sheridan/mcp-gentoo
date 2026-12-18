@@ -263,10 +263,12 @@ def test_list_available_rejects_bad_pagination(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(
         repo_catalog, "fetch_catalog", lambda: CatalogResult(CatalogStatus.OK, (), None)
     )
-    with pytest.raises(ValueError):
-        handle_list_available_repositories(offset=-1)
-    with pytest.raises(ValueError):
-        handle_list_available_repositories(limit=0)
+    negative = handle_list_available_repositories(offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = handle_list_available_repositories(limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 # --- get_repository_info -------------------------------------------------------

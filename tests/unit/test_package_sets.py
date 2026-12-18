@@ -119,10 +119,14 @@ def test_get_set_passes_pagination_to_the_adapter(monkeypatch: pytest.MonkeyPatc
     assert seen == {"name": "myset", "offset": 10, "limit": 25}
 
 
-@pytest.mark.parametrize(("offset", "limit"), [(-1, 512), (0, 0)])
-def test_get_set_rejects_bad_pagination(offset: int, limit: int) -> None:
-    with pytest.raises(ValueError):
-        package_sets.handle_get_set("myset", offset, limit)
+@pytest.mark.parametrize(
+    ("offset", "limit", "expected"),
+    [(-1, 512, "offset must be at least 0, got -1"), (0, 0, "limit must be at least 1, got 0")],
+)
+def test_get_set_rejects_bad_pagination(offset: int, limit: int, expected: str) -> None:
+    payload = package_sets.handle_get_set("myset", offset, limit)
+    assert payload["status"] == "invalid_page"
+    assert payload["reason"] == expected
 
 
 @pytest.mark.parametrize(

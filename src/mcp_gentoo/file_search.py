@@ -56,6 +56,7 @@ from mcp_gentoo.fs_io import (
     read_bounded,
 )
 from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_error
+from mcp_gentoo.query_args import require_page
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -459,14 +460,6 @@ def _sync_guard(roots: list[str]) -> dict[str, str] | None:
     return None
 
 
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain."""
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
-
-
 def handle_search_files(roots: list[str], name: str = "", content: str = "") -> dict[str, Any]:
     """Launch a background file search and return its id immediately.
 
@@ -566,7 +559,8 @@ def handle_search_status(
     job that hit its storage cap. An unknown or evicted id reports
     ``not_found``: jobs live in the server's memory and die with it.
 
-    Statuses: ``ok`` and ``not_found``.
+    Statuses: ``ok``, ``not_found``, and ``invalid_page`` (the pagination
+    arguments are outside the query-conventions domain).
 
     Every response carries ``observed_at`` — the server's clock at the
     response moment, in every state (the status convention). The job's
@@ -619,7 +613,9 @@ def handle_search_status(
             ),
             **shape,
         }
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     return {"status": OK, "observed_at": observed_at, **job.snapshot(offset, limit)}
 
 

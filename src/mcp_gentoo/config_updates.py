@@ -48,6 +48,7 @@ from mcp_gentoo.file_tools import type_name
 from mcp_gentoo.fs_status import FsStatus, status_for_error
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_config_updates import OwnedRecord
+from mcp_gentoo.query_args import require_page
 from mcp_gentoo.source_extraction import DEFAULT_SCRATCH_ROOT
 
 if TYPE_CHECKING:
@@ -394,19 +395,6 @@ READ_ONLY = ToolAnnotations(read_only_hint=True)
 """The registration annotations: the tool lists state and writes nothing."""
 
 
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected — the convention the news and USE-flag tools follow.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
-
-
 def _md5_of(path: str) -> str | None:
     """The md5 of *path*'s content, ``None`` when it cannot be read."""
     digest = hashlib.md5()  # noqa: S324 — the vdb record grammar is md5.
@@ -488,7 +476,8 @@ def handle_list_config_files_updates(offset: int = 0, limit: int = DEFAULT_LIMIT
         limit: The page size (at least 1, default 512, no hard maximum).
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok`` or ``unavailable``),
+        A JSON-compatible dict with ``status`` (``ok``, ``unavailable``, or
+        ``invalid_page`` — the pagination arguments outside their domain),
         ``entries`` — a list of ``{"path", "pending", "owner",
         "live_matches_record", "reason"}`` dicts — ``total`` (every
         conflicted live path), ``offset``, ``limit``, ``problems`` — a list
@@ -496,7 +485,9 @@ def handle_list_config_files_updates(offset: int = 0, limit: int = DEFAULT_LIMIT
         be read, ``guidance`` (the resolution rule), and ``reason``
         (``null`` when ``ok``; otherwise the explanation).
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     try:
         snapshot = portage_config_updates.config_protect_snapshot()
     except Exception as exc:

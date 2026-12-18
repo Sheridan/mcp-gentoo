@@ -52,9 +52,14 @@ LLM-readable reason (query-conventions: tool output hides nothing). The
 filesystem status set: `protected_path`, `not_found`, `target_exists`,
 `not_empty_directory`, `not_a_directory`, `is_binary`, `invalid_encoding`,
 `invalid_pattern`, `invalid_path`, `invalid_owner`, `invalid_mode`,
-`special_file`, `read_timeout`, `file_too_large`, `no_match`,
-`ambiguous_match`, `read_only_fs`, `permission_denied`, `io_error` — plus
-the shared `sync_in_progress`. OS error numbers map onto it:
+`invalid_kind`, `invalid_payload`, `special_file`, `read_timeout`,
+`file_too_large`, `no_match`, `ambiguous_match`, `read_only_fs`,
+`permission_denied`, `io_error` — plus the shared `sync_in_progress`, the
+shared `invalid_page` (the paginated listings), and the shared
+`invalid_chunk` (`read_file`'s read-window arguments). Argument misuse
+refuses with a status and never as an exception
+([query conventions](query-conventions.md#argument-misuse-refuses-with-a-status)).
+OS error numbers map onto it:
 
 | Errno | Status |
 |---|---|
@@ -135,12 +140,16 @@ special files; listing a path that is not a directory reports
   root, group root, mode 0644 for files and 0755 for directories; optional
   `owner`/`group`/`mode` apply to the created target, and intermediate
   directories keep the default directory mode. An existing target reports
-  `target_exists`.
+  `target_exists`; a `kind` outside `file` and `directory` reports
+  `invalid_kind`, creating nothing.
 - **`edit_file`** replaces content either in full (`content`) or through an
   ordered list of exact `old`/`new` replacements. Each `old` must match
   exactly once against the content as modified by the preceding
   replacements: zero matches report `no_match`, several report
-  `ambiguous_match` — both without writing. An edit that changes nothing
+  `ambiguous_match` — both without writing. A payload carrying both or
+  neither of `content` and `replacements`, or a replacement that is not an
+  object with exactly the string keys `old` and `new`, reports
+  `invalid_payload` without writing. An edit that changes nothing
   returns an empty diff without rewriting the file. A successful edit
   returns the unified diff; a diff above 2000 lines comes back truncated
   with a flag and the total line count. Writes are **atomic on real
@@ -165,7 +174,8 @@ special files; listing a path that is not a directory reports
   timestamps, and ownership when possible — reporting anything it could not
   preserve.
 - **`chown_path` and `chmod_path`** accept names or numeric ids for owner
-  and group — an unresolvable name reports `invalid_owner` — and an octal
+  and group — an unresolvable name reports `invalid_owner`, as does a
+  chown naming neither an owner nor a group — and an octal
   mode outside 0–07777 reports `invalid_mode`. Both support `recursive` for
   directories and act on a symlink's target, as POSIX does.
 

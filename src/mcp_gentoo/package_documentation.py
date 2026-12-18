@@ -52,6 +52,7 @@ from mcp_gentoo.fs_inputs import FsInputError, validate_path
 from mcp_gentoo.fs_io import BINARY_PROBE_BYTES, FULL_READ_MAX_BYTES
 from mcp_gentoo.fs_status import reason_for_error, status_for_error
 from mcp_gentoo.html_convert import MISSING_CONVERTER_PACKAGE, convert_html
+from mcp_gentoo.query_args import require_page, require_read_window
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 from mcp_gentoo.sync_guard import guard_during_sync
 from mcp_gentoo.text_modes import HEAD_TAIL_DEFAULT_LINES, slice_text
@@ -593,14 +594,6 @@ def _refusal(status: str, reason: str, package: str, version: str | None) -> dic
 # --- the map's handler -----------------------------------------------------------------
 
 
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain."""
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
-
-
 @guard_during_sync
 async def handle_get_package_documentation(
     package: str,
@@ -657,13 +650,16 @@ async def handle_get_package_documentation(
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,
         ``invalid_atom``, ``package_not_found``, ``version_not_found``,
-        ``sync_in_progress``), ``reason``, ``package`` and ``version``
-        echoed back, ``installed``, ``distdir``, ``sources`` — the page,
-        each entry ``{kind, cpv, location, compressed, size_bytes,
-        status, read_with, detail}`` —, ``total``, ``offset``, and
-        ``limit``. Every key is present for every status.
+        ``sync_in_progress``, or ``invalid_page`` — the pagination
+        arguments outside their domain), ``reason``, ``package`` and
+        ``version`` echoed back, ``installed``, ``distdir``, ``sources`` —
+        the page, each entry ``{kind, cpv, location, compressed,
+        size_bytes, status, read_with, detail}`` —, ``total``, ``offset``,
+        and ``limit``. Every key is present for every status.
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     controls = ScanControls()
     result: dict[str, Any] = await run_scan(
         functools.partial(_map_sync, package, version),
@@ -951,8 +947,9 @@ async def handle_read_package_documentation(
         A JSON-compatible dict with ``status`` (``ok``, ``invalid_path``,
         ``not_found``, ``special_file``, ``is_binary``,
         ``invalid_encoding``, ``file_too_large``, ``missing_dependency``,
-        ``missing_html_converter``, ``convert_failed``, ``read_timeout``),
-        ``reason``, ``path``, ``mode``, ``format``, ``compressed``,
+        ``missing_html_converter``, ``convert_failed``, ``read_timeout``,
+        or ``invalid_chunk`` — the read-window arguments outside their
+        domain), ``reason``, ``path``, ``mode``, ``format``, ``compressed``,
         ``converter``, ``size_bytes``, ``content`` (full mode, else
         ``null``), ``lines`` (head/tail/range, else ``null``),
         ``lines_returned``, ``more_exists``, ``line_truncated`` — and,
@@ -976,21 +973,9 @@ async def handle_read_package_documentation(
         shape["first_line"] = None
         shape["last_line"] = None
         shape["more_before"] = False
-    if mode not in ("full", "head", "tail", "range"):
-        raise ValueError(f"mode must be one of full, head, tail, range; got {mode!r}")
-    if lines < 1:
-        raise ValueError(f"lines must be at least 1, got {lines}")
-    if mode == "range":
-        if start_line is None:
-            raise ValueError(
-                "mode 'range' requires start_line — the 1-based line the chunk starts at"
-            )
-        if start_line < 1:
-            raise ValueError(f"start_line must be at least 1, got {start_line}")
-    elif start_line is not None:
-        raise ValueError(
-            f"start_line applies to range mode only; got {start_line!r} with mode {mode!r}"
-        )
+    refusal = require_read_window(mode, lines, start_line)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     try:
         target = validate_path(path)
     except FsInputError as exc:

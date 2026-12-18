@@ -119,7 +119,8 @@ with `problem_class` (`lock` when the database lock killed it, `unknown`
 otherwise — the reason carries emerge's raw lines); `cancelled`;
 `orphaned` with the surviving pid. Strictly read-only — the status tool
 never finalizes; `install_status` may surface a depclean run by kind, and
-`uninstall_status` never does.
+`uninstall_status` never does. Arguments outside the pagination domain
+refuse with `invalid_page` (query-conventions) before any state is read.
 
 Every response carries `observed_at` — the server's clock at the response
 moment, in every state. While the executor run is `running`, the payload

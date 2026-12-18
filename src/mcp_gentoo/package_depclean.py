@@ -66,6 +66,7 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind, RunOutcome
+from mcp_gentoo.query_args import require_page
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -114,15 +115,6 @@ reported by ``package_uninstall_history`` (the executor unmerges). Guidance
 text, not a spec requirement (design decision 3 of
 ``add-status-observed-at``); it rides the executor's ``running`` only — the
 planner unmerges nothing (decision 4)."""
-
-
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain —
-    the same rule the removal tools follow."""
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
 
 
 def _iso(epoch: float | None) -> str | None:
@@ -513,14 +505,18 @@ def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[
         limit: The page size, default 512.
 
     Returns:
-        A JSON-compatible dict with ``status`` (one of the states above),
-        ``observed_at`` (the server's clock at the response moment),
-        ``kind``, ``pretend``, ``targets``, ``started_at``, ``elapsed``, and
-        the state-specific fields — ``removals``/``summary``/``notes``/
-        ``raw_lines`` on a completed planner run, ``unmerged`` and the
-        paginated ``leftovers`` on a completed executor run.
+        A JSON-compatible dict with ``status`` (one of the states above,
+        or ``invalid_page`` when the pagination arguments are outside
+        their domain), ``observed_at`` (the server's clock at the response
+        moment), ``kind``, ``pretend``, ``targets``, ``started_at``,
+        ``elapsed``, and the state-specific fields — ``removals``/
+        ``summary``/``notes``/``raw_lines`` on a completed planner run,
+        ``unmerged`` and the paginated ``leftovers`` on a completed
+        executor run.
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     observed_at = timestamps.format_local(time.time())
     run = install_state.status()
     if run is None or run.kind is not RunKind.DEPCLEAN:

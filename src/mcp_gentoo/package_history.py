@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import portage_read, timestamps
+from mcp_gentoo.query_args import require_page
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -121,19 +122,6 @@ def _iso(epoch: int) -> str:
     """Render an epoch as host-local ISO-8601 with its UTC offset, the
     project's timestamp convention (``local-time-convention``)."""
     return timestamps.format_local(epoch)
-
-
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected — the same rule ``list_package_files`` follows.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
 
 
 def _scan(path: str) -> tuple[list[_Entry], list[_Entry]]:
@@ -463,7 +451,8 @@ def handle_package_install_history(
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``invalid_atom``,
-        ``invalid_time``, ``log_unavailable``), ``source`` (the log path
+        ``invalid_time``, ``invalid_page`` — the pagination arguments
+        outside their domain —, ``log_unavailable``), ``source`` (the log path
         read), ``package`` (the atom or ``null``), ``total`` (all matching
         entries inside the window, failures included), ``entries`` — the
         page, newest first, each with ``time`` (host-local ISO-8601 with
@@ -473,7 +462,9 @@ def handle_package_install_history(
         each a host-local ISO-8601 string with offset, or ``null`` when
         unbounded.
     """
-    _require_page(offset, limit)
+    page_refusal = require_page(offset, limit)
+    if page_refusal is not None:
+        return {"status": page_refusal[0], "reason": page_refusal[1]}
     window, refusal = _resolve_window(since, until, last)
     if refusal is not None:
         return refusal
@@ -530,7 +521,8 @@ def handle_package_uninstall_history(
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``invalid_atom``,
-        ``invalid_time``, ``log_unavailable``), ``source`` (the log path
+        ``invalid_time``, ``invalid_page`` — the pagination arguments
+        outside their domain —, ``log_unavailable``), ``source`` (the log path
         read), ``package`` (the atom or ``null``), ``total`` (all matching
         entries inside the window, failures included), ``entries`` — the
         page, newest first, each with ``time`` (host-local ISO-8601 with
@@ -540,7 +532,9 @@ def handle_package_uninstall_history(
         each a host-local ISO-8601 string with offset, or ``null`` when
         unbounded.
     """
-    _require_page(offset, limit)
+    page_refusal = require_page(offset, limit)
+    if page_refusal is not None:
+        return {"status": page_refusal[0], "reason": page_refusal[1]}
     window, refusal = _resolve_window(since, until, last)
     if refusal is not None:
         return refusal

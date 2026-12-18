@@ -70,6 +70,9 @@ version before merging the new one — those are removal facts too.
 ## Not-ok answers
 
 They follow the query conventions: `invalid_atom` with a reason;
+`invalid_page` — the pagination arguments (`offset`, `limit`) outside the
+query-conventions domain — with a reason naming the offending argument and
+its value;
 `invalid_time` — a `since`/`until`/`last` the tool cannot honor (an
 unparseable bound, a malformed duration, a window that ends before it
 starts, `since` combined with `last`, or a resolved bound outside the

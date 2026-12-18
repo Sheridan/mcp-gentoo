@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_gentoo import portage_read, portage_repositories, session_journal, sync_state
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_read import CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT
+from mcp_gentoo.query_args import require_page
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -314,19 +315,6 @@ class SelectedProfile:
     repository: str | None
 
 
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected — the convention the news and USE-flag tools follow.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
-
-
 def _config_root() -> str:
     """The config root in effect — the same seam the Portage facade reads, so
     the link path and every Portage read address one root (ADR 0020)."""
@@ -448,14 +436,17 @@ def handle_list_profiles(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[st
         limit: The page size (at least 1, default 512, no hard maximum).
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok`` or
-        ``architecture_undetermined``), ``profiles`` — a page of
+        A JSON-compatible dict with ``status`` (``ok``,
+        ``architecture_undetermined``, or ``invalid_page`` — the pagination
+        arguments outside their domain), ``profiles`` — a page of
         ``{"profile", "repository", "status", "selected"}`` dicts, ``active``
         (``{"path", "profile", "repository"}`` for the selected profile, or
         ``null`` when no profile link exists), ``total`` (every matching
         entry), ``offset``, ``limit``, and ``reason`` (``null`` when ``ok``).
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     try:
         arch = portage_read.get_architecture()
     except ValueError as exc:
@@ -502,6 +493,14 @@ class DescribeStatus(StrEnum):
 
     REPOSITORY_NOT_FOUND = "repository_not_found"
     """The target names no configured repository, or one without a location."""
+
+    INVALID_PROFILE = "invalid_profile"
+    """The ``profile`` argument is malformed — empty, absolute, carrying a
+    ``..`` component, qualified inline while the ``repository`` parameter
+    is given too, or carrying a malformed inline qualification. A
+    well-formed name that resolves to nothing stays
+    :attr:`PROFILE_NOT_FOUND` (query-conventions: argument misuse refuses
+    with a status, never as an exception)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -595,8 +594,10 @@ def _resolve_target(
     from the profile link. An explicit target is ``repo:profile`` inline or
     ``(profile, repository)``; a bare name resolves against the main
     repository. The profile directory must exist; existence is checked here
-    so the report never describes a path Portage could not resolve. Each tool
-    shapes the rejection pair into its own response contract.
+    so the report never describes a path Portage could not resolve. A
+    malformed ``profile`` argument refuses ``invalid_profile`` before the
+    resolution — the grammar check, never a crash (query-conventions). Each
+    tool shapes the rejection pair into its own response contract.
     """
     if profile is None and repository is None:
         if selected is None:
@@ -614,21 +615,28 @@ def _resolve_target(
             )
         profile, repository = active.profile, active.repository
     if profile is None or not profile:
-        raise ValueError("profile must not be empty")
+        return None, (DescribeStatus.INVALID_PROFILE, "profile must not be empty")
     if os.path.isabs(profile) or ".." in profile.split("/"):
         # os.path.join would drop the repository prefix on an absolute name
         # (and walk out of the tree on a ``..`` component) — eselect's string
         # concatenation cannot, and neither may this resolution.
-        raise ValueError(f"profile names are repository-relative paths: {profile!r} is not one")
+        return None, (
+            DescribeStatus.INVALID_PROFILE,
+            f"profile names are repository-relative paths: {profile!r} is not one",
+        )
     if repository is not None and ":" in profile:
-        raise ValueError(
+        return None, (
+            DescribeStatus.INVALID_PROFILE,
             "the profile is qualified inline and a repository parameter was "
-            "given too — qualify it one way or the other"
+            "given too — qualify it one way or the other",
         )
     if ":" in profile:
         repository, _, profile = profile.partition(":")
         if not repository or not profile:
-            raise ValueError(f"malformed inline profile qualification {profile!r}")
+            return None, (
+                DescribeStatus.INVALID_PROFILE,
+                f"malformed inline profile qualification {profile!r}",
+            )
     if repository is None:
         main = _main_repository(repositories)
         if main is None:
@@ -853,7 +861,8 @@ def handle_describe_profile(
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``profile_not_found``,
-        or ``repository_not_found``), ``reason``, ``profile``, ``repository``,
+        ``repository_not_found``, or ``invalid_profile`` — the ``profile``
+        argument is malformed), ``reason``, ``profile``, ``repository``,
         ``selected``, ``declared_status``, ``eapi``, ``deprecated``,
         ``hierarchy``, ``hierarchy_error``, ``variables``, ``masks``, and
         ``other_files`` — every field present on every outcome.
@@ -902,6 +911,13 @@ class SetStatus(StrEnum):
     """The management tool exited successfully but the re-read selection does
     not match the target — the result reports the failure, not the exit code
     (the ADR 0016 confirmation rule)."""
+
+    INVALID_PROFILE = "invalid_profile"
+    """The ``profile`` argument is malformed — empty, absolute, carrying a
+    ``..`` component, qualified inline while the ``repository`` parameter
+    is given too, or carrying a malformed inline qualification. The switch
+    refuses before resolving, changing nothing (query-conventions: argument
+    misuse refuses with a status, never as an exception)."""
 
 
 ESELECT_PACKAGE = "app-admin/eselect"
@@ -1141,10 +1157,11 @@ def handle_set_profile(profile: str, repository: str | None = None) -> dict[str,
         ``architecture_undetermined``,
         ``link_not_a_symlink``, ``protected_path``, ``unavailable`` (with
         ``suggested_package``), ``switch_failed``, ``confirmation_failed``,
-        ``profile_not_found``, or ``repository_not_found``), ``reason``,
-        ``profile``, ``repository``, ``selected`` (the selection as re-read
-        at the end of the call), ``warnings``, and ``suggested_package`` —
-        every field present on every outcome.
+        ``profile_not_found``, ``repository_not_found``, or
+        ``invalid_profile`` — the ``profile`` argument is malformed),
+        ``reason``, ``profile``, ``repository``, ``selected`` (the selection
+        as re-read at the end of the call), ``warnings``, and
+        ``suggested_package`` — every field present on every outcome.
     """
     session = session_journal.current_session()
     if session is None:

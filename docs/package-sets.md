@@ -195,6 +195,7 @@ Every response carries `status` and `reason` (`null` when the call succeeds);
 | `set_not_found` | get/delete/add/remove | No set carries the name. |
 | `set_exists` | `create_set` | The name collides with an existing set or a file at the target path. |
 | `invalid_set_name` | `create_set` | The name breaks the grammar above. |
+| `invalid_page` | `get_set` | The pagination arguments (`offset`, `limit`) are outside the query-conventions domain; the membership is not read. |
 
 The write tools are gated by the session journal like every other host
 mutation: they refuse with `no_active_session` outside a session and record

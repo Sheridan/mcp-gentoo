@@ -125,3 +125,7 @@ beside that warning.
 
 Unknown session, record, or comment ids report `not_found`; the readers
 take the ids session-scoped, so an id never resolves across sessions.
+Arguments outside the query-conventions domains refuse with a status:
+`invalid_page` for `list_sessions`' pagination, `invalid_chunk` for
+`get_session_comment`'s read-window arguments (`mode`, `lines`,
+`start_line`).

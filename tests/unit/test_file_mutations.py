@@ -289,8 +289,10 @@ def test_create_relative_path_is_invalid() -> None:
 
 
 def test_create_bad_kind_is_rejected(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="kind"):
-        create(str(tmp_path / "x"), kind="symlink")
+    result = create(str(tmp_path / "x"), kind="symlink")
+    assert result["status"] == "invalid_kind"
+    assert "kind must be 'file' or 'directory'" in result["reason"]
+    assert not (tmp_path / "x").exists()
 
 
 # --- 6.3 delete_path ------------------------------------------------------------
@@ -764,17 +766,22 @@ def test_edit_special_file_is_refused(tmp_path: Path) -> None:
 def test_edit_requires_exactly_one_mode(tmp_path: Path) -> None:
     target = tmp_path / "file"
     target.write_text("x", encoding="utf-8")
-    with pytest.raises(ValueError, match="exactly one"):
-        edit(str(target))
-    with pytest.raises(ValueError, match="exactly one"):
-        edit(str(target), content="y", replacements=[{"old": "x", "new": "y"}])
+    neither = edit(str(target))
+    assert neither["status"] == "invalid_payload"
+    assert "exactly one" in neither["reason"]
+    both = edit(str(target), content="y", replacements=[{"old": "x", "new": "y"}])
+    assert both["status"] == "invalid_payload"
+    assert "exactly one" in both["reason"]
+    assert target.read_text(encoding="utf-8") == "x"
 
 
 def test_edit_rejects_malformed_replacements(tmp_path: Path) -> None:
     target = tmp_path / "file"
     target.write_text("x", encoding="utf-8")
-    with pytest.raises(ValueError, match="replacements"):
-        edit(str(target), replacements=[{"old": "x"}])
+    result = edit(str(target), replacements=[{"old": "x"}])
+    assert result["status"] == "invalid_payload"
+    assert "replacements[0]" in result["reason"]
+    assert target.read_text(encoding="utf-8") == "x"
 
 
 def test_edit_missing_path_is_not_found() -> None:
@@ -880,8 +887,9 @@ def test_chown_unknown_user_is_refused(tmp_path: Path) -> None:
 def test_chown_without_owner_or_group_is_rejected(tmp_path: Path) -> None:
     target = tmp_path / "file"
     target.write_text("x", encoding="utf-8")
-    with pytest.raises(ValueError, match="owner and/or a group"):
-        chown(str(target))
+    result = chown(str(target))
+    assert result["status"] == "invalid_owner"
+    assert "owner and/or a group" in result["reason"]
 
 
 def test_chown_recursive_over_protected_descendant_refuses(tmp_path: Path) -> None:

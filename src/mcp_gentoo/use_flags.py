@@ -49,6 +49,7 @@ from mcp_gentoo.portage_read import (
     UseFlagStatus,
     VersionCoverage,
 )
+from mcp_gentoo.query_args import require_page
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -69,19 +70,6 @@ _PROGRESS_TICK_SECONDS = scan_runner.PROGRESS_TICK_SECONDS
 _FLAG_NAME = re.compile(r"[A-Za-z0-9+_@-]+\Z")
 """The PMS USE-flag-name grammar (query-conventions): letters, digits,
 and the characters ``+``, ``_``, ``@``, ``-``."""
-
-
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected — the conventions promise the domain, not a repair.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
 
 
 def _invalid_pattern_response(pattern: str, exc: re.error, **extra: Any) -> dict[str, Any]:
@@ -236,8 +224,9 @@ async def handle_find_packages_using_use_flag(
     Statuses: ``found`` (a ``reason`` accompanies a found flag that no
     package uses — empty is never an error), ``flag_not_found`` (described
     nowhere, declared nowhere, referenced nowhere — the host USE setting is
-    not consulted by this tool), ``invalid_flag``, and ``invalid_atom`` (the
-    ``package`` filter is not an atom Portage accepts).
+    not consulted by this tool), ``invalid_flag``, ``invalid_atom`` (the
+    ``package`` filter is not an atom Portage accepts), and ``invalid_page``
+    (the pagination arguments are outside the query-conventions domain).
 
     Results paginate: ``total`` counts every matching package, ``offset`` and
     ``limit`` (default 512) select one page, and the order is deterministic.
@@ -288,7 +277,9 @@ async def handle_find_packages_using_use_flag(
             "offset": offset,
             "limit": limit,
         }
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     controls = _ScanControls()
     result = await _run_scan(
         functools.partial(portage_read.find_flag_packages, flag, atom_filter=package),
@@ -327,11 +318,12 @@ async def handle_list_use_flags(
     filters the names as a case-sensitive regular expression with search
     (substring) semantics; omitted, the full set is returned.
 
-    Statuses: ``found`` and ``invalid_pattern`` (the pattern cannot
-    compile). Results paginate: ``total`` counts every matching name,
-    ``offset`` and ``limit`` (default 512) select one page, and the order
-    is alphabetical. Versions whose metadata cannot be read contribute no
-    flags; the package scan reports those packages explicitly.
+    Statuses: ``found``, ``invalid_pattern`` (the pattern cannot compile),
+    and ``invalid_page`` (the pagination arguments are outside the
+    query-conventions domain). Results paginate: ``total`` counts every
+    matching name, ``offset`` and ``limit`` (default 512) select one page,
+    and the order is alphabetical. Versions whose metadata cannot be read
+    contribute no flags; the package scan reports those packages explicitly.
 
     Read only: nothing is installed, removed, merged, unmerged, or synced,
     and no package database lock is held when the call returns.
@@ -355,7 +347,9 @@ async def handle_list_use_flags(
             return _invalid_pattern_response(
                 pattern, exc, flags=[], total=0, offset=offset, limit=limit
             )
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     controls = _ScanControls()
     result = await _run_scan(
         portage_read.list_flag_names, controls, ctx, message="collecting flag names"

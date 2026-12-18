@@ -1,0 +1,39 @@
+# Tasks
+
+Build per the `specs/` deltas and `design.md` (D1–D9): one status per validator family, each module keeps its established refusal mechanics, refusal shapes follow the tool's existing convention (D4), check placement stays where the validators sit today (D5).
+
+## 1. Shared argument-domain module
+
+- [x] 1.1 Create `src/mcp_gentoo/query_args.py`: the shared status constants `INVALID_PAGE = "invalid_page"` and `INVALID_CHUNK = "invalid_chunk"` (ownership precedent: `sync_state.py`), `require_page(offset, limit)` and `require_read_window(mode, lines, start_line)` returning `(status, reason) | None` with the converged reason wording — the majority variants echoing the received values, including the `start_line` ≥ 1 check session_history's copy lacks (D3/D6). Add `tests/unit/test_query_args.py` covering both domains at every boundary plus valid pass-throughs, independent of Gentoo and Portage. Verification: `uv run pytest tests/unit/test_query_args.py` passes; the module passes `uv run ruff check` and `uv run mypy`.
+
+## 2. Paginated tools refuse with `invalid_page`
+
+Each task: delete the module's `_require_page` definition and its call sites, return the refusal from `require_page` in the tool's existing refusal shape (D4 — minimal `{status, reason}` where existing refusals are minimal, full shape where the tool builds every key for every status, e.g. package_files), add `invalid_page` to the handler docstrings' `Statuses:` lists, and rewrite the module's pagination `pytest.raises(ValueError)` tests as `invalid_page` status assertions.
+
+- [x] 2.1 Convert package_files, package_search, package_sets, package_history (6 call sites; package_files refusal carries the full shape). Verification: `uv run pytest tests/unit/test_package_files.py tests/unit/test_package_search.py tests/unit/test_package_sets.py tests/unit/test_package_history.py` passes; `grep -c "raise ValueError" src/mcp_gentoo/package_files.py src/mcp_gentoo/package_search.py src/mcp_gentoo/package_sets.py src/mcp_gentoo/package_history.py` matches nothing.
+- [x] 2.2 Convert news, repositories, use_flags, package_depclean, package_uninstall (7 call sites; plan_removal's placement before its session gate stays — D5). Verification: `uv run pytest tests/unit/test_news.py tests/unit/test_repositories.py tests/unit/test_use_flags.py tests/unit/test_package_depclean.py tests/unit/test_package_uninstall.py` passes; the same grep over the five modules matches nothing.
+- [x] 2.3 Convert config_updates and file_search (2 call sites). Verification: `uv run pytest tests/unit/test_config_updates.py tests/unit/test_file_search.py` passes; the grep over both modules matches nothing.
+
+## 3. Read-window tools refuse with `invalid_chunk`
+
+- [x] 3.1 Convert session_history and package_documentation: pagination sites → `require_page`; the inline chunk validators → `require_read_window` (get_session_comment gains the `start_line` ≥ 1 refusal, D6); docstrings gain `invalid_page`/`invalid_chunk`; rewrite the ValueError assertions in `test_session_history.py` (offset/limit/mode/lines/start_line) and `test_package_documentation.py` as status assertions, and add the range-mode `start_line=0` refusal test. Verification: `uv run pytest tests/unit/test_session_history.py tests/unit/test_package_documentation.py` passes; `grep -c "raise ValueError"` over both modules matches nothing.
+- [x] 3.2 Convert url_fetch (chunk validator only — it has no pagination) and the file_tools validator sites (the two `_require_page` call sites plus read_file's inline chunk validator); docstrings of read_file, the fetch tool, and the paginated file_tools handlers gain the new statuses; rewrite the ValueError assertions in `test_file_tools.py` (offset/limit/mode/lines) and `test_url_fetch.py` as status assertions. Verification: `uv run pytest tests/unit/test_url_fetch.py tests/unit/test_file_tools.py` passes; `grep -c "mode must be one of" src/mcp_gentoo/file_tools.py src/mcp_gentoo/url_fetch.py` matches nothing; url_fetch has no `raise ValueError` left (file_tools' four one-off raises remain until 4.1).
+
+## 4. Filesystem one-offs and the profiles grammar
+
+- [x] 4.1 Filesystem argument refusals: `FsStatus` gains `INVALID_KIND` and `INVALID_PAYLOAD`; convert create_path's `kind` check, edit_file's exclusivity and replacement-shape checks, and chown_path's missing owner/group (→ existing `INVALID_OWNER`) to `FsInputError` through the handlers' existing catch paths, so each refusal reaches the `_finish` INFO audit line while the session journal stays success-only (D2); the create/edit/chown docstrings' `Statuses:` lists gain the new tokens; rewrite the ValueError assertions in `test_file_mutations.py` (kind, exactly-one, replacements, owner-and-group) as status assertions. Verification: `uv run pytest tests/unit/test_file_mutations.py tests/unit/test_file_tools.py` passes; `grep -c "raise ValueError" src/mcp_gentoo/file_tools.py` matches nothing.
+- [x] 4.2 Profiles: `DescribeStatus` and `SetStatus` gain `INVALID_PROFILE`; `_resolve_target`'s four raises become rejection-tuple returns through the function's existing mechanism (handlers already shape them); the list_profiles `_require_page` site converts to `require_page`; the describe/set/list docstrings gain `invalid_profile`/`invalid_page`; rewrite `test_profiles.py`'s ValueError assertions (empty/absolute/`..`/doubled/malformed-qualification grammar plus pagination) as status assertions. Verification: `uv run pytest tests/unit/test_profiles.py` passes; `grep -c "raise ValueError" src/mcp_gentoo/profiles.py` matches nothing.
+
+## 5. Client-facing docs and prompts
+
+- [x] 5.1 Rewrite `docs/query-conventions.md`: add the shared-convention section — argument misuse refuses with a status and reason, never as an exception; the `invalid_page` and `invalid_chunk` domains; the bounded residual `is_error` surface (SDK schema type failures and unexpected server faults). Replace the «a negative value is a tool error, not a repair» line with the status wording. Verification: `make doc` passes; `grep -rn "tool error, not a repair" docs/` matches nothing.
+- [x] 5.2 Update the capability docs' status tables: `docs/filesystem-tools.md` (the set gains `invalid_kind`, `invalid_payload`; the shared `invalid_chunk` is acknowledged), `docs/profiles.md` (`invalid_profile`; the «caller misuse and refused» promise names the status), and the pages of the tools that paginate or read windows (package-search, package-files, news, repositories, use-flags, package-sets, package-history, package-depclean, package-removal, config-file-updates, session-history, package-documentation, url-fetch). Verification: `make doc` passes; `grep -l "invalid_page\|invalid_chunk\|invalid_kind\|invalid_payload\|invalid_profile" docs/*.md` covers every affected page.
+- [x] 5.3 Review `tests/prompts/` — the Covers blocks and the prompt text exercising the converted tools, whose response contracts changed: update any stale error-channel wording (is_error/exception expectations). Verification: `uv run pytest tests/unit/test_prompt_coverage.py` passes; `grep -rn "is_error\|ValueError" tests/prompts/` shows nothing stale.
+
+## 6. Final integration
+
+- [x] 6.1 Run the full gates and the repo-wide audit: `make check` (ruff, mypy strict, the whole unit suite) and `make doc` pass; `grep -rn "raise ValueError" src/mcp_gentoo/` shows only the documented exclusions (host_info_* parsers, `portage_read.get_architecture`, `auth`, `logging_setup`, `path_protection`); `grep -rn "raises(ValueError" tests/unit/` shows only the exclusion test files (startup config, the path_protection invariant, the adapter-level architecture check).
+
+## Workflow follow-up
+
+- Archive the change once the review requirements are satisfied — the lifecycle's `commit-and-push` action fires on archive and commits the archived change, the synced specs, and the source and docs edits.

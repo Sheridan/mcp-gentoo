@@ -289,10 +289,12 @@ def test_results_paginate(tmp_path: Path) -> None:
 def test_bad_page_arguments_rejected(tmp_path: Path) -> None:
     search_id = launch([str(tmp_path)])["search_id"]
     wait_for(search_id)
-    with pytest.raises(ValueError, match="offset"):
-        status(search_id, offset=-1)
-    with pytest.raises(ValueError, match="limit"):
-        status(search_id, limit=0)
+    negative = status(search_id, offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = status(search_id, limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 # --- launch validation ----------------------------------------------------------

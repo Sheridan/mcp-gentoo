@@ -313,14 +313,23 @@ def test_omitted_parameters_become_empty_tuples(adapter: Any) -> None:
     assert call == (PACKAGE, (), None)
 
 
-def test_bad_pagination_is_a_tool_error_and_never_scans(
+def test_bad_pagination_refuses_with_invalid_page_and_never_scans(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The refusal carries the tool's full shape — every key present, the
+    page empty — and the scan never runs (query-conventions: argument
+    misuse refuses with a status, never as an exception)."""
     monkeypatch.setattr(portage_files, "list_package_files", never_scan)
-    with pytest.raises(ValueError, match="offset must be at least 0"):
-        call_handler(offset=-1)
-    with pytest.raises(ValueError, match="limit must be at least 1"):
-        call_handler(limit=0)
+    negative = call_handler(offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    assert negative["package"] == PACKAGE
+    assert negative["files"] == []
+    assert negative["total"] == 0
+    zero = call_handler(limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
+    assert set(zero) == set(negative)
 
 
 # --- the client-facing description (spec: verification guidance) -------------

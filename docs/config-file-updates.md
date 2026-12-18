@@ -58,7 +58,8 @@ scan (below).
 
 ## list_config_files_updates — the inventory
 
-Read only, paginated per the query conventions. One row per conflicted
+Read only, paginated per the query conventions — arguments outside the
+pagination domain refuse with `invalid_page` before the scan runs. One row per conflicted
 live path: `pending` (every `._cfg` file for it, number-ordered), `owner`
 (the installed package from the vdb, `null` when the database names none —
 reported, never dropped), and `live_matches_record`.

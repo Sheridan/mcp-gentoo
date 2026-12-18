@@ -426,10 +426,12 @@ def test_status_paginates_the_removal_list(
 
 
 def test_status_pagination_domain_is_enforced(host: dict[str, Any]) -> None:
-    with pytest.raises(ValueError):
-        package_depclean.handle_depclean_status(offset=-1)
-    with pytest.raises(ValueError):
-        package_depclean.handle_depclean_status(limit=0)
+    negative = package_depclean.handle_depclean_status(offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = package_depclean.handle_depclean_status(limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 def test_status_completed_executor_reports_leftovers(

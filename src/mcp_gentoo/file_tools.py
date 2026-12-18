@@ -66,6 +66,7 @@ from mcp_gentoo.fs_io import (
 )
 from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_error
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
+from mcp_gentoo.query_args import require_page, require_read_window
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -105,19 +106,6 @@ _TAIL_CHUNK = 4096
 Small on purpose: the scan stops as soon as it has one line more than the
 caller asked for, so a small step reads only the bytes those lines occupy.
 """
-
-
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected — the conventions promise the domain, not a repair.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
 
 
 def type_name(mode: int) -> str:
@@ -322,8 +310,9 @@ async def handle_list_directory(
     name, so pages are stable for an unchanged directory.
 
     Statuses: ``ok``; ``invalid_path``; ``not_found``; ``not_a_directory``
-    (the target is a file); ``permission_denied``, ``read_only_fs``,
-    ``io_error`` (OS errors through the errno table).
+    (the target is a file); ``invalid_page`` (the pagination arguments are
+    outside the query-conventions domain); ``permission_denied``,
+    ``read_only_fs``, ``io_error`` (OS errors through the errno table).
 
     Args:
         path: An absolute path to a directory.
@@ -346,7 +335,9 @@ async def handle_list_directory(
         target = validate_path(path)
     except FsInputError as exc:
         return {"status": str(exc.status), "reason": exc.reason, **shape}
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     shape["path"] = target
     try:
         entries = await asyncio.to_thread(_scan_directory, target)
@@ -857,8 +848,9 @@ async def handle_read_file(
 
     Statuses: ``ok``; ``invalid_path``; ``not_found``; ``is_binary``;
     ``invalid_encoding``; ``file_too_large``; ``read_timeout``;
-    ``special_file``; ``permission_denied``, ``read_only_fs``, ``io_error``
-    (OS errors through the errno table).
+    ``special_file``; ``invalid_chunk`` (the read-window arguments are
+    outside the query-conventions domain); ``permission_denied``,
+    ``read_only_fs``, ``io_error`` (OS errors through the errno table).
 
     Args:
         path: An absolute path to a regular file.
@@ -895,21 +887,9 @@ async def handle_read_file(
         target = validate_path(path)
     except FsInputError as exc:
         return {"status": str(exc.status), "reason": exc.reason, **shape}
-    if mode not in ("full", "head", "tail", "range"):
-        raise ValueError(f"mode must be one of full, head, tail, range; got {mode!r}")
-    if lines < 1:
-        raise ValueError(f"lines must be at least 1, got {lines}")
-    if mode == "range":
-        if start_line is None:
-            raise ValueError(
-                "mode 'range' requires start_line — the 1-based line the chunk starts at"
-            )
-        if start_line < 1:
-            raise ValueError(f"start_line must be at least 1, got {start_line}")
-    elif start_line is not None:
-        raise ValueError(
-            f"start_line applies to range mode only; got {start_line!r} with mode {mode!r}"
-        )
+    refusal = require_read_window(mode, lines, start_line)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     shape["path"] = target
     try:
         return await asyncio.to_thread(_read_file_sync, target, mode, lines, start_line)
@@ -968,8 +948,9 @@ async def handle_list_mounts(
     an unchanged mount table.
 
     Statuses: ``ok``; ``invalid_path`` never applies (no path argument);
-    ``read_timeout``; ``permission_denied``, ``read_only_fs``, ``io_error``
-    (OS errors through the errno table).
+    ``invalid_page`` (the pagination arguments are outside the
+    query-conventions domain); ``read_timeout``; ``permission_denied``,
+    ``read_only_fs``, ``io_error`` (OS errors through the errno table).
 
     Args:
         offset: How many mounts to skip (at least 0).
@@ -981,7 +962,9 @@ async def handle_list_mounts(
         ``limit``, and ``reason`` (``null`` on success).
     """
     shape: dict[str, Any] = {"mounts": [], "total": 0, "offset": offset, "limit": limit}
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
 
     def read_mountinfo() -> str:
         data, timed_out = read_bounded(
@@ -1314,6 +1297,7 @@ async def handle_create_path(
     (query-conventions).
 
     Statuses: ``ok``; ``no_active_session``; ``invalid_path``; ``invalid_owner``; ``invalid_mode``;
+    ``invalid_kind`` (the ``kind`` argument is neither ``file`` nor ``directory``);
     ``protected_path``; ``target_exists``; ``not_found`` (a missing parent
     for a file); ``permission_denied``, ``read_only_fs``, ``io_error`` (OS
     errors through the errno table).
@@ -1341,9 +1325,11 @@ async def handle_create_path(
     except FsInputError as exc:
         return _finish("create", path, {"status": str(exc.status), "reason": exc.reason, **shape})
     shape["path"] = target
-    if kind not in ("file", "directory"):
-        raise ValueError(f"kind must be 'file' or 'directory'; got {kind!r}")
     try:
+        if kind not in ("file", "directory"):
+            raise FsInputError(
+                FsStatus.INVALID_KIND, f"kind must be 'file' or 'directory'; got {kind!r}"
+            )
         uid = resolve_owner(owner)
         gid = resolve_group(group)
         file_mode = validate_mode(mode) if mode is not None else None
@@ -1951,7 +1937,10 @@ async def handle_edit_file(
     refuses ``no_active_session`` — ``start_session`` opens one
     (query-conventions).
 
-    Statuses: ``ok``; ``no_active_session``; ``invalid_path``; ``not_found``; ``is_binary``;
+    Statuses: ``ok``; ``no_active_session``; ``invalid_path``;
+    ``invalid_payload`` (the payload carries both or neither of ``content``
+    and ``replacements``, or a replacement is not an object with exactly
+    the string keys ``old`` and ``new``); ``not_found``; ``is_binary``;
     ``invalid_encoding``; ``file_too_large``; ``read_timeout``;
     ``no_match``; ``ambiguous_match``; ``special_file``; ``protected_path``;
     ``permission_denied``, ``read_only_fs``, ``io_error`` (OS errors through
@@ -1984,19 +1973,26 @@ async def handle_edit_file(
     except FsInputError as exc:
         return _finish("edit", path, {"status": str(exc.status), "reason": exc.reason, **shape})
     shape["path"] = target
-    if (content is None) == (replacements is None):
-        raise ValueError("edit_file takes either content or replacements, exactly one")
-    if replacements is not None:
-        for index, replacement in enumerate(replacements):
-            if (
-                not isinstance(replacement, dict)
-                or set(replacement) != {"old", "new"}
-                or not all(isinstance(value, str) for value in replacement.values())
-            ):
-                raise ValueError(
-                    f"replacements[{index}] must be an object with exactly the "
-                    "string keys 'old' and 'new'"
-                )
+    try:
+        if (content is None) == (replacements is None):
+            raise FsInputError(
+                FsStatus.INVALID_PAYLOAD,
+                "edit_file takes either content or replacements, exactly one",
+            )
+        if replacements is not None:
+            for index, replacement in enumerate(replacements):
+                if (
+                    not isinstance(replacement, dict)
+                    or set(replacement) != {"old", "new"}
+                    or not all(isinstance(value, str) for value in replacement.values())
+                ):
+                    raise FsInputError(
+                        FsStatus.INVALID_PAYLOAD,
+                        f"replacements[{index}] must be an object with exactly the "
+                        "string keys 'old' and 'new'",
+                    )
+    except FsInputError as exc:
+        return _finish("edit", target, {"status": str(exc.status), "reason": exc.reason, **shape})
     refusal = mutation_sync_guard([target])
     if refusal is not None:
         return _finish("edit", target, {**refusal, **shape})
@@ -2111,10 +2107,11 @@ async def handle_chown_path(
 ) -> dict[str, Any]:
     """Set a path's owner and group, by name or numeric id, optionally recursively.
 
-    An unresolvable name reports ``invalid_owner``. A single target acts on
-    a symlink's target, as POSIX does. The protection model applies first —
-    including the descendant rule: a recursive chown of a directory
-    containing protected paths refuses whole, naming them.
+    An unresolvable name reports ``invalid_owner`` — as does a call naming
+    neither an owner nor a group, which would change nothing. A single
+    target acts on a symlink's target, as POSIX does. The protection model
+    applies first — including the descendant rule: a recursive chown of a
+    directory containing protected paths refuses whole, naming them.
 
     Host mutations run inside a session: with no active session the call
     refuses ``no_active_session`` — ``start_session`` opens one
@@ -2147,10 +2144,10 @@ async def handle_chown_path(
     try:
         uid = resolve_owner(owner)
         gid = resolve_group(group)
+        if uid is None and gid is None:
+            raise FsInputError(FsStatus.INVALID_OWNER, "chown_path needs an owner and/or a group")
     except FsInputError as exc:
         return _finish("chown", path, {"status": str(exc.status), "reason": exc.reason, **shape})
-    if uid is None and gid is None:
-        raise ValueError("chown_path needs an owner and/or a group")
     refusal = mutation_sync_guard([target])
     if refusal is not None:
         return _finish("chown", target, {**refusal, **shape})

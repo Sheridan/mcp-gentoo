@@ -106,10 +106,12 @@ def test_list_sessions_paginates_most_recent_first_and_marks_active() -> None:
 
 
 def test_list_sessions_rejects_a_bad_page() -> None:
-    with pytest.raises(ValueError, match="offset"):
-        session_history.handle_list_sessions(offset=-1)
-    with pytest.raises(ValueError, match="limit"):
-        session_history.handle_list_sessions(limit=0)
+    negative = session_history.handle_list_sessions(offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = session_history.handle_list_sessions(limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 def test_list_sessions_marks_an_empty_journal() -> None:
@@ -248,14 +250,21 @@ def test_get_session_comment_range_past_the_end() -> None:
 def test_get_session_comment_rejects_bad_parameters() -> None:
     session = _start()
     comment = _comment_with_text(session, "text")
-    with pytest.raises(ValueError, match="mode"):
-        session_history.handle_get_session_comment(session, comment, mode="middle")
-    with pytest.raises(ValueError, match="lines"):
-        session_history.handle_get_session_comment(session, comment, lines=0)
-    with pytest.raises(ValueError, match="start_line"):
-        session_history.handle_get_session_comment(session, comment, mode="range")
-    with pytest.raises(ValueError, match="range mode only"):
-        session_history.handle_get_session_comment(session, comment, start_line=2)
+    mode = session_history.handle_get_session_comment(session, comment, mode="middle")
+    assert mode["status"] == "invalid_chunk"
+    assert "mode must be one of full, head, tail, range" in mode["reason"]
+    lines = session_history.handle_get_session_comment(session, comment, lines=0)
+    assert lines["status"] == "invalid_chunk"
+    assert "lines must be at least 1, got 0" in lines["reason"]
+    missing = session_history.handle_get_session_comment(session, comment, mode="range")
+    assert missing["status"] == "invalid_chunk"
+    assert "start_line" in missing["reason"]
+    zero = session_history.handle_get_session_comment(session, comment, mode="range", start_line=0)
+    assert zero["status"] == "invalid_chunk"
+    assert "start_line must be at least 1, got 0" in zero["reason"]
+    other = session_history.handle_get_session_comment(session, comment, start_line=2)
+    assert other["status"] == "invalid_chunk"
+    assert "range mode only" in other["reason"]
 
 
 def test_get_session_comment_reports_unknown_ids() -> None:

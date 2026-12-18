@@ -225,6 +225,7 @@ A set-scope response carries the tree-shaped entries plus `not_in_tree`:
 | `invalid_pattern` | The pattern cannot compile as a regular expression. |
 | `invalid_scope` | `scope` is not `tree`, `installed`, `orphans`, `env`, or an `@`-prefixed set reference. The response carries a `valid_scopes` list naming the accepted values, and the reason points at the `@` convention and `list_sets`. |
 | `set_not_found` | An `@`-prefixed `scope` names no set on this host. The reason names the set and points at `list_sets`. Reported in the scope phase — before the pattern is compiled — and no search runs. |
+| `invalid_page` | The pagination arguments (`offset`, `limit`) are outside the query-conventions domain. The reason names the offending argument and its value; no search runs. |
 
 A failure inside Portage itself propagates and fails the call rather than
 guessing.

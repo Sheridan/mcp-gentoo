@@ -106,6 +106,7 @@ they are stale-overlay ebuilds whose metadata phase fails.
 | `flag_not_found` | No package declares or references the flag and no profile file describes it. This tool does not consult the host USE setting — `get_use_flag_info` is the tool that reports `used_but_not_found`. |
 | `invalid_flag` | The name violates the flag-name grammar. |
 | `invalid_atom` | The `package` filter is not an atom Portage accepts. |
+| `invalid_page` | The pagination arguments (`offset`, `limit`) are outside the query-conventions domain; no scan runs. |
 
 ## `list_use_flags`
 
@@ -146,7 +147,9 @@ IUSE scan (39,613 versions on a network-backed tree), with the metadata
 walk adding to `get_use_flag_info`. Consequences, by design:
 
 - **Pagination**: `offset`/`limit` (default limit **512**, no hard
-  maximum) with a `total` count and deterministic order. Every page is a
+  maximum) with a `total` count and deterministic order. Arguments outside
+  the domain refuse with `invalid_page` (query-conventions) — no scan
+  runs. Every page is a
   fresh full scan — paging through a large result costs a scan per page;
   narrowing with `pattern` or `package` first is the normal path.
 - **No snapshot guarantee**: pages reflect the tree as of each call; a

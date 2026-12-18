@@ -359,12 +359,15 @@ def test_read_file_range_long_line_flagged_truncated(tmp_path: Path) -> None:
 
 def test_read_file_range_validation(tmp_path: Path) -> None:
     target = _ten_line_file(tmp_path)
-    with pytest.raises(ValueError, match="requires start_line"):
-        read_file(str(target), mode="range")
-    with pytest.raises(ValueError, match="at least 1"):
-        read_file(str(target), mode="range", start_line=0)
-    with pytest.raises(ValueError, match="range mode only"):
-        read_file(str(target), mode="head", start_line=3)
+    missing = read_file(str(target), mode="range")
+    assert missing["status"] == "invalid_chunk"
+    assert "requires start_line" in missing["reason"]
+    zero = read_file(str(target), mode="range", start_line=0)
+    assert zero["status"] == "invalid_chunk"
+    assert "at least 1" in zero["reason"]
+    other = read_file(str(target), mode="head", start_line=3)
+    assert other["status"] == "invalid_chunk"
+    assert "range mode only" in other["reason"]
 
 
 def test_configure_read_limits_replaces_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -524,14 +527,18 @@ def test_list_mounts_real_host_table() -> None:
 
 
 def test_list_mounts_bad_page_arguments() -> None:
-    with pytest.raises(ValueError, match="offset"):
-        list_mounts(offset=-1)
-    with pytest.raises(ValueError, match="limit"):
-        list_mounts(limit=0)
+    negative = list_mounts(offset=-1)
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = list_mounts(limit=0)
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 def test_read_file_bad_mode_and_lines() -> None:
-    with pytest.raises(ValueError, match="mode"):
-        read_file("/etc/hostname", mode="middle")
-    with pytest.raises(ValueError, match="lines"):
-        read_file("/etc/hostname", mode="head", lines=0)
+    mode = read_file("/etc/hostname", mode="middle")
+    assert mode["status"] == "invalid_chunk"
+    assert "mode must be one of full, head, tail, range" in mode["reason"]
+    lines = read_file("/etc/hostname", mode="head", lines=0)
+    assert lines["status"] == "invalid_chunk"
+    assert "lines must be at least 1, got 0" in lines["reason"]

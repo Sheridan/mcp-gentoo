@@ -39,6 +39,8 @@ class FsStatus(StrEnum):
     INVALID_PATH = "invalid_path"
     INVALID_OWNER = "invalid_owner"
     INVALID_MODE = "invalid_mode"
+    INVALID_KIND = "invalid_kind"
+    INVALID_PAYLOAD = "invalid_payload"
     SPECIAL_FILE = "special_file"
     READ_TIMEOUT = "read_timeout"
     FILE_TOO_LARGE = "file_too_large"

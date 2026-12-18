@@ -272,12 +272,15 @@ def test_reader_refusals(tmp_path: Path) -> None:
 
 def test_reader_validates_mode_arguments(tmp_path: Path) -> None:
     target = write(tmp_path / "doc.txt", b"x\n")
-    with pytest.raises(ValueError, match="mode"):
-        read_doc(target, mode="middle")
-    with pytest.raises(ValueError, match="lines"):
-        read_doc(target, lines=0)
-    with pytest.raises(ValueError, match="start_line"):
-        read_doc(target, mode="range")
+    mode = read_doc(target, mode="middle")
+    assert mode["status"] == "invalid_chunk"
+    assert "mode must be one of full, head, tail, range" in mode["reason"]
+    lines = read_doc(target, lines=0)
+    assert lines["status"] == "invalid_chunk"
+    assert "lines must be at least 1, got 0" in lines["reason"]
+    missing = read_doc(target, mode="range")
+    assert missing["status"] == "invalid_chunk"
+    assert "start_line" in missing["reason"]
 
 
 # --- the map: the blocking core with the facade stubbed ------------------------------------

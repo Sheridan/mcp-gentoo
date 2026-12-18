@@ -43,6 +43,7 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind
+from mcp_gentoo.query_args import require_page
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -94,15 +95,6 @@ HISTORY_HINT = (
 reported by ``package_uninstall_history``. Guidance text, not a spec
 requirement (design decision 3 of ``add-status-observed-at``); uninstall
 runs have no pretend mode, so every ``running`` response carries it."""
-
-
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain —
-    the same rule ``list_package_files`` and ``search_packages`` follow."""
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
 
 
 def _selected_mode(atoms: list[str] | None, set: str | None, orphans: bool) -> str | None:
@@ -266,11 +258,14 @@ def handle_uninstall_packages_check(
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``not_installed``,
         ``invalid_target``, ``invalid_atom``, ``invalid_set``, ``system_set``,
-        ``no_active_session``, or ``sync_in_progress``), ``reason``, ``mode``,
+        ``no_active_session``, ``sync_in_progress``, or ``invalid_page`` —
+        the pagination arguments outside their domain), ``reason``, ``mode``,
         the paginated ``packages`` page with ``total``, and the
         ``not_installed`` and ``warnings`` lists.
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     mode = _selected_mode(atoms, set, orphans)
     if mode is None:
         return {
@@ -792,13 +787,16 @@ def handle_uninstall_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict
         limit: The page size, default 512.
 
     Returns:
-        A JSON-compatible dict with ``status`` (one of the states above),
-        ``observed_at`` (the server's clock at the response moment),
-        ``kind``, ``targets``, ``started_at``, ``elapsed``, and the
-        state-specific fields — ``unmerged`` and the paginated ``leftovers``
-        on completion.
+        A JSON-compatible dict with ``status`` (one of the states above,
+        or ``invalid_page`` when the pagination arguments are outside
+        their domain), ``observed_at`` (the server's clock at the response
+        moment), ``kind``, ``targets``, ``started_at``, ``elapsed``, and
+        the state-specific fields — ``unmerged`` and the paginated
+        ``leftovers`` on completion.
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     observed_at = timestamps.format_local(time.time())
     run = install_state.status()
     if run is None or run.kind is not RunKind.UNINSTALL:

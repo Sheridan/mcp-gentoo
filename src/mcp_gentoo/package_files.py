@@ -25,6 +25,7 @@ from mcp.server.mcpserver import Context
 
 from mcp_gentoo import portage_files
 from mcp_gentoo.portage_files import FileEntry, PackageFilesResult
+from mcp_gentoo.query_args import require_page
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 
 if TYPE_CHECKING:
@@ -39,17 +40,28 @@ TOOL_NAME = "list_package_files"
 """The MCP tool name clients see."""
 
 
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected — the same rule ``search_packages`` follows.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
+def _page_refusal(
+    package: str, offset: int, limit: int, refusal: tuple[str, str]
+) -> dict[str, Any]:
+    """The ``invalid_page`` refusal in the tool's full shape: every key of
+    :func:`_response` present, the page empty — the refused call performed
+    no work, and per-tool consistency wins (design decision 4 of
+    ``unify-argument-misuse-statuses``)."""
+    status, reason = refusal
+    return {
+        "status": status,
+        "package": package,
+        "reason": reason,
+        "cpvs": [],
+        "service_users": [],
+        "warnings": [],
+        "files": [],
+        "runtime_directories": [],
+        "total": 0,
+        "total_size": 0,
+        "offset": offset,
+        "limit": limit,
+    }
 
 
 def _shape_entry(entry: FileEntry) -> dict[str, Any]:
@@ -173,14 +185,17 @@ async def handle_list_package_files(
 
     Returns:
         A JSON-compatible dict with ``status`` (``found``,
-        ``not_installed``, ``invalid_atom``, or ``invalid_runtime_path``),
+        ``not_installed``, ``invalid_atom``, ``invalid_runtime_path``, or
+        ``invalid_page`` — the pagination arguments outside their domain),
         the requested ``package`` echoed back, ``reason`` (``null`` when
         found), ``cpvs`` — the matched installed versions —, ``service_users``
         the resolution settled on, ``warnings``, ``files`` — the page of
         entries, ``runtime_directories``, ``total``, ``total_size``,
         ``offset``, and ``limit``.
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return _page_refusal(package, offset, limit, refusal)
     controls = ScanControls()
     result: PackageFilesResult = await run_scan(
         functools.partial(

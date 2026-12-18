@@ -148,6 +148,7 @@ audit entry. Where protection refuses a path, protection wins.
 | `not_installed` | Nothing installed matches (check: per-atom entries; uninstall: a target vanished). |
 | `check_required` | No check record in the session covers the package. |
 | `system_set_protected` | A `system`-set member without `allow_system_removal`. |
+| `invalid_page` | The pagination arguments (`offset`, `limit`) are outside the query-conventions domain — the call refuses before resolving or reading. |
 | `no_active_session`, `sync_in_progress`, `install_in_progress` | The shared conventions (query-conventions, the run model). |
 
 ## Host facts verified on the stand

@@ -51,25 +51,13 @@ from mcp_gentoo.portage_news import (
     NewsMarkResult,
     NewsReadResult,
 )
+from mcp_gentoo.query_args import require_page
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
-
-
-def _require_page(offset: int, limit: int) -> None:
-    """Reject pagination arguments outside the query-conventions domain.
-
-    ``offset`` at least 0 and ``limit`` at least 1 is the accepted domain;
-    anything else is caller misuse, reported as a tool error rather than
-    silently corrected — the convention the USE-flag tools follow.
-    """
-    if offset < 0:
-        raise ValueError(f"offset must be at least 0, got {offset}")
-    if limit < 1:
-        raise ValueError(f"limit must be at least 1, got {limit}")
 
 
 def _shape_entry(entry: NewsEntry) -> dict[str, Any]:
@@ -181,15 +169,18 @@ def handle_list_news(
         limit: The page size (at least 1, default 512, no hard maximum).
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok`` or
-        ``repository_not_found``), ``entries`` — a list of
+        A JSON-compatible dict with ``status`` (``ok``,
+        ``invalid_page`` — the pagination arguments outside their domain —,
+        or ``repository_not_found``), ``entries`` — a list of
         ``{"repository", "name", "posted", "title", "read", "relevant",
         "reason"}`` dicts, ``total`` (every matching entry), ``offset``,
         ``limit``, and ``reason`` (``null`` when ``ok`` and the result is
         not empty; otherwise the explanation, including a named repository
         that carries no news).
     """
-    _require_page(offset, limit)
+    refusal = require_page(offset, limit)
+    if refusal is not None:
+        return {"status": refusal[0], "reason": refusal[1]}
     result: NewsListResult = portage_news.list_news(
         repository, relevant_only=relevant_only, offset=offset, limit=limit
     )

@@ -208,10 +208,16 @@ def test_search_rejects_bad_page_arguments(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(portage_read, "search_packages", never_scan)
-    with pytest.raises(ValueError):
-        anyio.run(lambda: package_search.handle_search_packages("mg", offset=-1, ctx=FakeContext()))
-    with pytest.raises(ValueError):
-        anyio.run(lambda: package_search.handle_search_packages("mg", limit=0, ctx=FakeContext()))
+    negative = anyio.run(
+        lambda: package_search.handle_search_packages("mg", offset=-1, ctx=FakeContext())
+    )
+    assert negative["status"] == "invalid_page"
+    assert "offset must be at least 0, got -1" in negative["reason"]
+    zero = anyio.run(
+        lambda: package_search.handle_search_packages("mg", limit=0, ctx=FakeContext())
+    )
+    assert zero["status"] == "invalid_page"
+    assert "limit must be at least 1, got 0" in zero["reason"]
 
 
 def test_search_pattern_matching_nothing_is_success(

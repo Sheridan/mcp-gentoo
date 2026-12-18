@@ -21,7 +21,7 @@ touches the filesystem for anything but reading.
 |---|---|
 | `package` | A package atom in the query-conventions grammar. Works for tree-only packages. |
 | `version` | A version. When omitted, every version in the tree is mapped, oldest first. |
-| `offset`, `limit` | Pagination — default limit **512**, the query-conventions default, applied like every other list on the server. |
+| `offset`, `limit` | Pagination — default limit **512**, the query-conventions default, applied like every other list on the server. Arguments outside the domain refuse with `invalid_page`. |
 
 The map inventories, for every version:
 
@@ -103,7 +103,8 @@ The reader is `read_file` with the documentation layer added:
   the response; with none installed, `missing_html_converter` asks for
   `app-text/html2text` and returns no raw HTML.
 - **The refusals you know** — `not_found`, `special_file`, `is_binary`,
-  `invalid_encoding`, `file_too_large`, `invalid_path`, plus
+  `invalid_encoding`, `file_too_large`, `invalid_path`, `invalid_chunk`
+  for read-window arguments outside their domain, plus
   `missing_html_converter` / `convert_failed` / `missing_dependency` /
   `read_timeout` for the documentation layer.
 

@@ -337,13 +337,20 @@ def test_install_history_pagination(log_dir: str, fake_atom: None) -> None:
     assert past["entries"] == []
 
 
-@pytest.mark.parametrize("kwargs", [{"offset": -1}, {"limit": 0}])
-def test_bad_pagination_is_a_tool_error(
-    log_dir: str, fake_atom: None, kwargs: dict[str, Any]
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"offset": -1}, "offset must be at least 0, got -1"),
+        ({"limit": 0}, "limit must be at least 1, got 0"),
+    ],
+)
+def test_bad_pagination_refuses_with_invalid_page(
+    log_dir: str, fake_atom: None, kwargs: dict[str, Any], expected: str
 ) -> None:
     write_log(log_dir, "")
-    with pytest.raises(ValueError):
-        hist.handle_package_install_history(**kwargs)  # type: ignore[arg-type]
+    payload = hist.handle_package_install_history(**kwargs)
+    assert payload["status"] == "invalid_page"
+    assert payload["reason"] == expected
 
 
 def test_uninstall_history_full_timeline(log_dir: str, fake_atom: None) -> None:

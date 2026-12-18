@@ -27,7 +27,6 @@ was verified on the QEMU stand (trap 53 of ``docs/portage-api-traps.md``).
 
 from __future__ import annotations
 
-import logging
 import os
 import re
 from typing import TYPE_CHECKING, Any
@@ -35,11 +34,10 @@ from typing import TYPE_CHECKING, Any
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import install_state, portage_files, portage_read, timestamps
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
-
-logger = logging.getLogger(__name__)
 
 TOOL_NAME_WORK_FILES = "package_install_work_files"
 TOOL_NAME_EBUILD = "package_ebuild"
@@ -486,20 +484,13 @@ def _ebuild_entry(
 
 # --- registration ------------------------------------------------------------------------------
 
-_TOOL_HANDLERS: tuple[tuple[str, Any], ...] = (
-    (TOOL_NAME_WORK_FILES, handle_package_install_work_files),
-    (TOOL_NAME_EBUILD, handle_package_ebuild),
+_TOOL_HANDLERS: tuple[tuple[str, Any, ToolAnnotations], ...] = (
+    (TOOL_NAME_WORK_FILES, handle_package_install_work_files, READ_ONLY),
+    (TOOL_NAME_EBUILD, handle_package_ebuild, READ_ONLY),
 )
-"""Each diagnostics tool's client-facing name paired with its handler."""
+"""Each diagnostics tool's client-facing name, handler, and MCP annotation."""
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the build-diagnostics tools on *server*.
-
-    No description string is passed: the SDK takes each handler's docstring,
-    which keeps the client-facing description and the API reference in sync by
-    construction.
-    """
-    for name, handler in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name, annotations=READ_ONLY)
-        logger.debug("registered tool %s", name)
+    """Register the build-diagnostics tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

@@ -26,7 +26,6 @@ and cross-time retries that log contains (design decisions 3 and 8 of
 
 from __future__ import annotations
 
-import logging
 import os
 import re
 from collections.abc import Callable
@@ -38,11 +37,10 @@ from mcp_types import ToolAnnotations
 
 from mcp_gentoo import portage_read, timestamps
 from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
-
-logger = logging.getLogger(__name__)
 
 TOOL_NAME_INSTALL_HISTORY = "package_install_history"
 TOOL_NAME_UNINSTALL_HISTORY = "package_uninstall_history"
@@ -553,20 +551,13 @@ def handle_package_uninstall_history(
 
 # --- registration ------------------------------------------------------------------------------
 
-_TOOL_HANDLERS: tuple[tuple[str, Any], ...] = (
-    (TOOL_NAME_INSTALL_HISTORY, handle_package_install_history),
-    (TOOL_NAME_UNINSTALL_HISTORY, handle_package_uninstall_history),
+_TOOL_HANDLERS: tuple[tuple[str, Any, ToolAnnotations], ...] = (
+    (TOOL_NAME_INSTALL_HISTORY, handle_package_install_history, READ_ONLY),
+    (TOOL_NAME_UNINSTALL_HISTORY, handle_package_uninstall_history, READ_ONLY),
 )
-"""Each history tool's client-facing name paired with its handler."""
+"""Each history tool's client-facing name, handler, and MCP annotation."""
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the package-history tools on *server*.
-
-    No description string is passed: the SDK takes each handler's docstring,
-    which keeps the client-facing description and the API reference in sync by
-    construction.
-    """
-    for name, handler in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name, annotations=READ_ONLY)
-        logger.debug("registered tool %s", name)
+    """Register the package-history tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

@@ -27,6 +27,14 @@ from __future__ import annotations
 INVALID_PAGE = "invalid_page"
 """The status a paginated tool refuses an out-of-domain ``offset``/``limit`` with (query-conventions)."""
 
+DEFAULT_LIMIT = 64
+"""The default page size every paginating tool carries without a ``limit`` (query-conventions: default limit 64).
+
+The single code anchor for the convention default: every module's signature
+uses ``limit: int = DEFAULT_LIMIT`` so the value the tool documents, the
+value its JSON schema reports, and the value it serves stay one number.
+"""
+
 INVALID_CHUNK = "invalid_chunk"
 """The status a read-window tool refuses an out-of-domain ``mode``/``lines``/``start_line`` with (query-conventions)."""
 

@@ -62,7 +62,7 @@ sync removed are ignored — disk is the truth.
   ],
   "total": 123,
   "offset": 0,
-  "limit": 512,
+  "limit": 64,
   "reason": null
 }
 ```

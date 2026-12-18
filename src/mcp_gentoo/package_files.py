@@ -25,16 +25,13 @@ from mcp.server.mcpserver import Context
 
 from mcp_gentoo import portage_files
 from mcp_gentoo.portage_files import FileEntry, PackageFilesResult
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_LIMIT = 512
-"""The page size the tool defaults to (query-conventions)."""
 
 TOOL_NAME = "list_package_files"
 """The MCP tool name clients see."""
@@ -159,7 +156,7 @@ async def handle_list_package_files(
     files across packages.
 
     Results are ordered deterministically — by CPV, then path — and
-    paginate with ``offset`` and ``limit`` (default 512); ``total`` counts
+    paginate with ``offset`` and ``limit`` (default 64); ``total`` counts
     every entry across every listed version, and ``total_size`` sums the
     sizes of the existing files (directories and missing entries excluded)
     over the full list, not the page. When an atom matches several installed
@@ -181,7 +178,7 @@ async def handle_list_package_files(
             automatic resolution (units, dependencies, naming convention)
             is skipped.
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``found``,

@@ -85,13 +85,13 @@ the module — and a domain opens only when no existing one fits.
 | `get_target_build_dependencies` | Report a package's DEPEND dependencies — what it needs to build for the target (CHOST). |
 | `get_runtime_dependencies` | Report a package's RDEPEND dependencies — what it needs at runtime. |
 | `get_post_dependencies` | Report a package's PDEPEND dependencies — runtime deps not required immediately at install. |
-| `get_install_phase_dependencies` | Report a package's IDEPEND dependencies — what its ``pkg_*`` phase functions need. |``
+| `get_install_phase_dependencies` | Report a package's IDEPEND dependencies — what its ``pkg_*`` phase functions need. |
 
 **Package search** — full contract: [package-search](docs/package-search.md)
 
 | Tool | What it does |
 |---|---|
-| `search_packages` | Search packages for a regular expression, in the tree, the installed database, the orphans, or a package set. |
+| `search_packages` | Search for a regular expression in the tree, the installed database, the orphans, a package set, or the host's env configuration. |
 
 **Package files** — full contract: [package-files](docs/package-files.md)
 

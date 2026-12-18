@@ -52,7 +52,7 @@ from mcp_gentoo.fs_inputs import FsInputError, validate_path
 from mcp_gentoo.fs_io import BINARY_PROBE_BYTES, FULL_READ_MAX_BYTES
 from mcp_gentoo.fs_status import reason_for_error, status_for_error
 from mcp_gentoo.html_convert import MISSING_CONVERTER_PACKAGE, convert_html
-from mcp_gentoo.query_args import require_page, require_read_window
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page, require_read_window
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 from mcp_gentoo.sync_guard import guard_during_sync
 from mcp_gentoo.text_modes import HEAD_TAIL_DEFAULT_LINES, slice_text
@@ -71,12 +71,6 @@ READ_ONLY = ToolAnnotations(read_only_hint=True)
 """Both tools are reads: the map fetches nothing and writes nothing; the
 reader decompresses in memory. The set's only writer is
 ``extract_package_source``."""
-
-DEFAULT_MAP_LIMIT = 512
-"""The map's page size — the query-conventions default (512), applied
-uniformly: the map paginates like every other list on the server
-(design decision 10 superseded the audit-era 100, which the spec's
-"per query-conventions" pagination never allowed)."""
 
 CONVERT_TIMEOUT_SECONDS = 30
 """The per-converter subprocess timeout of the reader's HTML conversion.
@@ -599,7 +593,7 @@ async def handle_get_package_documentation(
     package: str,
     version: str | None = None,
     offset: int = 0,
-    limit: int = DEFAULT_MAP_LIMIT,
+    limit: int = DEFAULT_LIMIT,
     *,
     ctx: Context,
 ) -> dict[str, Any]:
@@ -636,7 +630,7 @@ async def handle_get_package_documentation(
     Sources are ordered by kind (man, info, doc, data, ebuild-copy,
     ebuild, patches, changelog, metadata, upstream, repo-uri, distfile),
     then CPV, then location, and paginate with ``offset`` and ``limit``
-    (default 512 — the query-conventions default, applied like every
+    (default 64 — the query-conventions default, applied like every
     other list on the server). ``total`` counts the full
     list; ``installed`` says whether any version is in the database.
 
@@ -645,7 +639,7 @@ async def handle_get_package_documentation(
         version: A version. When named, only that version is mapped;
             when omitted, every version in the tree is.
         offset: How many sources to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,

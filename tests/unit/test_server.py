@@ -353,7 +353,7 @@ def test_the_package_set_tool_schemas_match_their_parameters() -> None:
     membership = tools["get_set"]
     assert sorted(membership.input_schema["properties"]) == ["limit", "name", "offset"]
     assert membership.input_schema.get("required") == ["name"]
-    assert membership.input_schema["properties"]["limit"]["default"] == 512
+    assert membership.input_schema["properties"]["limit"]["default"] == 64
 
     creator = tools["create_set"]
     assert sorted(creator.input_schema["properties"]) == ["name"]

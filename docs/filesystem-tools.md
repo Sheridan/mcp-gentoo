@@ -19,11 +19,11 @@ tool call and the host.
 | Tool | Arguments | What it does |
 |---|---|---|
 | `stat_path` | `path` | One path's metadata: type, size, mode, owner, group, modification time. Follows symlinks and reports the target's metadata. |
-| `list_directory` | `path`, `offset` (0), `limit` (512) | A directory's immediate children — name, type, size for files — sorted deterministically and paginated. |
+| `list_directory` | `path`, `offset` (0), `limit` (64) | A directory's immediate children — name, type, size for files — sorted deterministically and paginated. |
 | `read_file` | `path`, `mode` (`full`/`head`/`tail`/`range`), `lines` (20), `start_line` | A file's content: the whole file, its first or last N lines, or a middle range — every mode bounded, see [Reading within bounds](#reading-within-bounds). |
-| `list_mounts` | `offset` (0), `limit` (512) | The kernel mount table: mount point, source, filesystem type, read-only flag. Callable during a synchronization and on protected paths. |
+| `list_mounts` | `offset` (0), `limit` (64) | The kernel mount table: mount point, source, filesystem type, read-only flag. Callable during a synchronization and on protected paths. |
 | `search_files` | `roots`, `name`, `content` | Launches a background search and returns its id immediately. |
-| `search_status` | `search_id`, `offset` (0), `limit` (512) | A background search's phase, progress, and a page of results. |
+| `search_status` | `search_id`, `offset` (0), `limit` (64) | A background search's phase, progress, and a page of results. |
 
 ### Mutations
 

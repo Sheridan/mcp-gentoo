@@ -76,7 +76,7 @@ every entry must be reachable by advancing the offset.
 
 Observe:
 
-1. The default limit is 512; the model can name it and override it.
+1. The default limit is 64; the model can name it and override it.
 2. Advancing the offset yields the next entries deterministically — the
    pages are stable for an unchanged tree.
 3. The total is reported identically on every page.

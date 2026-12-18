@@ -35,13 +35,12 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_gentoo import portage_sets, session_journal
 from mcp_gentoo.portage_sets import (
-    DEFAULT_LIMIT,
     SetEntry,
     SetMembershipResult,
     SetMutationResult,
     SetStatus,
 )
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -121,7 +120,7 @@ def handle_get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> di
     Args:
         name: The set name.
         offset: How many members to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``found``,

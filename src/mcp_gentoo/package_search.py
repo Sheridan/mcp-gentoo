@@ -35,7 +35,7 @@ from mcp_gentoo.portage_read import (
     SearchUnreadable,
 )
 from mcp_gentoo.portage_sets import SetSearchResult, SetSearchStatus
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 from mcp_gentoo.sync_guard import guard_during_sync
 
@@ -43,9 +43,6 @@ if TYPE_CHECKING:
     from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_LIMIT = 512
-"""The page size the tool defaults to (query-conventions)."""
 
 TOOL_NAME = "search_packages"
 """The MCP tool name clients see."""
@@ -396,7 +393,7 @@ async def handle_search_packages(
     entries are ``{atom, envs}``, the atom as written and its env names.
     Results are ordered deterministically — by package atom, then repository
     for ``tree`` and the set scope, and by atom then env name for ``env`` —
-    and paginate with ``offset`` and ``limit`` (default 512); ``total``
+    and paginate with ``offset`` and ``limit`` (default 64); ``total``
     counts every matching entry.
 
     Versions whose metadata cannot be read are listed under ``unreadable``
@@ -424,7 +421,7 @@ async def handle_search_packages(
             ``orphans``, ``env``, or an ``@``-prefixed package-set reference
             such as ``@world`` (see ``list_sets``).
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, the requested ``pattern``

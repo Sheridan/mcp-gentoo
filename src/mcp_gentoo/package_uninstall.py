@@ -43,15 +43,12 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_LIMIT = 512
-"""The page size the tools default to (query-conventions)."""
 
 CHECK_TOOL = "uninstall_packages_check"
 UNINSTALL_TOOL = "uninstall_packages"
@@ -253,7 +250,7 @@ def handle_uninstall_packages_check(
         set: A user set name to resolve (``@`` prefix optional).
         orphans: Resolve the orphan scope instead.
         offset: The page's starting offset (query-conventions).
-        limit: The page size, default 512.
+        limit: The page size, default 64.
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``not_installed``,
@@ -784,7 +781,7 @@ def handle_uninstall_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict
 
     Args:
         offset: The leftover file list's starting offset (query-conventions).
-        limit: The page size, default 512.
+        limit: The page size, default 64.
 
     Returns:
         A JSON-compatible dict with ``status`` (one of the states above,

@@ -197,7 +197,7 @@ def test_the_found_response_carries_every_field(adapter: Any) -> None:
         "total": 3,
         "total_size": 1038,
         "offset": 0,
-        "limit": 512,
+        "limit": 64,
     }
 
 
@@ -210,7 +210,7 @@ def test_the_response_shape_is_json_compatible(adapter: Any) -> None:
 def test_pagination_slices_the_page_but_totals_stay_full(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The spec's 1200-file case: the default page carries 512 entries,
+    """The spec's 1200-file case: the default page carries 64 entries,
     ``total`` and ``total_size`` describe the full list (spec: the file
     list paginates and reports totals)."""
     entries = tuple(
@@ -219,7 +219,7 @@ def test_pagination_slices_the_page_but_totals_stay_full(
     fake = FakeFilesAdapter(make_result(entries, total_size=12000))
     monkeypatch.setattr(portage_files, "list_package_files", fake)
     payload = call_handler()
-    assert len(payload["files"]) == 512
+    assert len(payload["files"]) == 64
     assert payload["total"] == 1200
     assert payload["total_size"] == 12000
     # An explicit page slices from the offset.

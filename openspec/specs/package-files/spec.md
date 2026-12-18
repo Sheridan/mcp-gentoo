@@ -199,7 +199,7 @@ query conventions — never silently widened.
 ### Requirement: The file list paginates and reports totals
 
 The result SHALL paginate the full entry list with `offset` and `limit`
-(default 512) and SHALL report `total`, the number of entries across all
+(default 64) and SHALL report `total`, the number of entries across all
 listed versions. `total_size` SHALL be the sum of the sizes of the existing
 files — directories and missing entries excluded — computed over the full
 list, not the page.
@@ -208,7 +208,7 @@ list, not the page.
 
 - **GIVEN** a package with 1200 recorded files
 - **WHEN** the tool is called with the default limit
-- **THEN** the result carries 512 entries, `total` 1200, and a `total_size` covering all 1200 files
+- **THEN** the result carries 64 entries, `total` 1200, and a `total_size` covering all 1200 files
 
 ### Requirement: The tool never changes the system
 

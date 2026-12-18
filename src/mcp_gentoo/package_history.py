@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import portage_read, timestamps
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -58,9 +58,6 @@ INVALID_ATOM = "invalid_atom"
 INVALID_TIME = "invalid_time"
 LOG_UNAVAILABLE = "log_unavailable"
 """The response vocabulary of the history tools (query-conventions)."""
-
-DEFAULT_LIMIT = 512
-"""The page size, per query-conventions."""
 
 LOG_NAME = "emerge.log"
 """The log file emerge writes inside the resolved directory."""

@@ -233,9 +233,9 @@ def test_find_packages_default_limit(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda: use_flags.handle_find_packages_using_use_flag("ssl", ctx=FakeContext())
     )
 
-    assert use_flags.DEFAULT_LIMIT == 512
-    assert result["limit"] == 512
-    assert len(result["packages"]) == 512
+    assert use_flags.DEFAULT_LIMIT == 64
+    assert result["limit"] == 64
+    assert len(result["packages"]) == 64
     assert result["total"] == 600
 
 
@@ -352,7 +352,7 @@ def test_list_use_flags_filters_and_paginates(
     full = anyio.run(lambda: use_flags.handle_list_use_flags(ctx=FakeContext()))
     assert full["flags"] == ["alpha", "beta", "python_targets_python3_13"]
     assert full["total"] == 3
-    assert full["limit"] == 512
+    assert full["limit"] == 64
 
 
 def test_list_use_flags_invalid_pattern_never_scans(

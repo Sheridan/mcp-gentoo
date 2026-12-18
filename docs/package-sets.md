@@ -78,13 +78,13 @@ resolved members, so `world` is never shown as empty:
   "atoms": [">=sys-apps/baselayout-2", "acct-user/svn"],
   "total": 633,
   "offset": 0,
-  "limit": 512,
+  "limit": 64,
   "reason": null
 }
 ```
 
 `atoms` is one page of the **sorted** member atoms, `total` counts them all,
-and `offset`/`limit` page through the lot (default limit 512,
+and `offset`/`limit` page through the lot (default limit 64,
 [query conventions](query-conventions.md#pagination)). Member atoms come back
 as strings — they may carry operators or slots exactly as the set holds them
 (`>=net-misc/ipcalc-ng-1.0`). A name resolving to no set reports
@@ -156,7 +156,7 @@ the atom lines they own.
   "atoms": [">=sys-apps/baselayout-2"],
   "total": 633,
   "offset": 0,
-  "limit": 512,
+  "limit": 64,
   "reason": null
 }
 ```
@@ -215,7 +215,7 @@ guessing.
 // what's in world? — resolved: its literal body is just @references
 { "status": "found", "set": "world", "kind": "system",
   "atoms": [">=sys-apps/baselayout-2", "acct-user/svn"],
-  "total": 633, "offset": 0, "limit": 512, "reason": null }   // get_set "world"
+  "total": 633, "offset": 0, "limit": 64, "reason": null }   // get_set "world"
 
 // start a set
 { "status": "ok", "reason": null }                       // create_set "my-builds"

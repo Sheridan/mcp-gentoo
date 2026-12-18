@@ -37,16 +37,13 @@ from typing import TYPE_CHECKING, Any
 from mcp_gentoo import portage_read, portage_repositories, session_journal, sync_state
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_read import CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_LIMIT = 512
-"""The default page size of the listing, per the query conventions."""
 
 SWITCH_TIMEOUT_SECONDS = 60.0
 """The ``eselect profile set`` timeout. The switch is a symlink swap and
@@ -433,7 +430,7 @@ def handle_list_profiles(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[st
 
     Args:
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,

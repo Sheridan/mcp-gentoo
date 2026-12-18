@@ -103,7 +103,7 @@ the named subject; no implicit filtering, sampling, or recency bias is applied.
 ### Requirement: Unbounded list results paginate with offset, limit, and total
 
 A tool whose result list is unbounded SHALL accept `offset` and `limit`
-parameters (default limit 512, offset at least 0, no hard maximum) and SHALL
+parameters (default limit 64, offset at least 0, no hard maximum) and SHALL
 report the total number of matching entries. Results SHALL be sorted
 deterministically so pages are stable for an unchanged tree, and every entry
 SHALL be reachable by advancing the offset. Each page reflects the tree as of
@@ -113,6 +113,11 @@ its own call.
 
 - **WHEN** the matching entries exceed the limit
 - **THEN** the result carries the first page and the total
+
+#### Scenario: A call without a limit carries the default page
+
+- **WHEN** a paginated tool is called without a `limit`
+- **THEN** the result carries at most 64 entries and the total
 
 #### Scenario: Advancing the offset
 

@@ -219,7 +219,7 @@ reports the resolved timestamps its entries were cut at.
 ### Requirement: History results paginate newest-first
 
 Results SHALL paginate per query-conventions: `offset` at least 0, `limit`
-defaulting to 512, and `total` — the number of all matching entries,
+defaulting to 64, and `total` — the number of all matching entries,
 successes and failures alike. Entries SHALL be sorted by time, newest
 first, with a deterministic tie order so pages are stable; each call
 reflects the log as of that call.

@@ -20,7 +20,7 @@ included.
 | Argument | Meaning |
 |---|---|
 | `package` | A package atom in the query-conventions grammar — only that package's events. Omitted: the full history for every package. Slot and USE suffixes are accepted and ignored when matching (log CPVs carry no slot). |
-| `offset`, `limit` | Pagination — the newest-first page offset and size (default 512, at least 1). |
+| `offset`, `limit` | Pagination — the newest-first page offset and size (default 64, at least 1). |
 | `since`, `until` | Inclusive ISO-8601 window bounds — only events at or between them are reported. A timestamp without a UTC offset is read as host-local time; a date-only value is that day's midnight in the host's local time zone. Omitted: that side unbounded. |
 | `last` | A relative window ending now — a positive integer with a lowercase unit suffix (`s`, `m`, `h`, `d`, e.g. `7d`); its lower bound resolves to the moment of the call minus the duration. Combines with `until` but not with `since`. |
 

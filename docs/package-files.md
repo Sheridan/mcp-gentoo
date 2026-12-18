@@ -20,7 +20,7 @@ capability spec; the read boundaries are [ADR 0003](adr/0003-typed-portage-facad
 | `runtime_paths` | no | Additional runtime directories to scan, unioned with the discovered ones. Every path must be absolute — a relative path is rejected as `invalid_runtime_path`, never resolved against a directory. |
 | `service_users` | no | Service users to use, named exactly. When given, automatic resolution is skipped entirely. |
 | `offset` | no | How many entries to skip (at least 0; default 0). |
-| `limit` | no | The page size (at least 1; default 512; no hard maximum). |
+| `limit` | no | The page size (at least 1; default 64; no hard maximum). |
 
 ## Response shape
 
@@ -39,7 +39,7 @@ The tool answers with a JSON object:
   "total": 30,
   "total_size": 328064,
   "offset": 0,
-  "limit": 512
+  "limit": 64
 }
 ```
 
@@ -138,7 +138,7 @@ candidate packages and checking whether the path appears among their
 ## Pagination
 
 The entry list paginates per the [query conventions](query-conventions.md):
-`offset` and `limit` (default 512), `total` for every matching entry,
+`offset` and `limit` (default 64), `total` for every matching entry,
 deterministic order — by CPV, then by path — and truncation only through
 pagination, never silently.
 

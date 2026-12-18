@@ -66,15 +66,12 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind, RunOutcome
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_LIMIT = 512
-"""The page size the tools default to (query-conventions)."""
 
 CHECK_TOOL = "depclean_check"
 DEPCLEAN_TOOL = "depclean"
@@ -502,7 +499,7 @@ def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[
     Args:
         offset: The removal-list or leftover-file page's starting offset
             (query-conventions).
-        limit: The page size, default 512.
+        limit: The page size, default 64.
 
     Returns:
         A JSON-compatible dict with ``status`` (one of the states above,

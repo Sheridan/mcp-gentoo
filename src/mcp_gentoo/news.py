@@ -44,14 +44,13 @@ from typing import TYPE_CHECKING, Any
 from mcp_gentoo import portage_news, session_journal, sync_state
 from mcp_gentoo.portage_news import (
     DEFAULT_LANGUAGE,
-    DEFAULT_LIMIT,
     NewsCountsResult,
     NewsEntry,
     NewsListResult,
     NewsMarkResult,
     NewsReadResult,
 )
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -166,7 +165,7 @@ def handle_list_news(
         relevant_only: When true, keep only the entries relevant to this
             host; when false (the default), keep every entry.
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,

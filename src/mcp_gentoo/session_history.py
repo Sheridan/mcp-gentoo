@@ -30,7 +30,7 @@ from mcp.server import MCPServer
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import session_journal
-from mcp_gentoo.query_args import require_page, require_read_window
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page, require_read_window
 from mcp_gentoo.session_journal import (
     INVALID_COMMENT,
     NOT_FOUND,
@@ -43,9 +43,6 @@ logger = logging.getLogger(__name__)
 
 OK = "ok"
 """The success status, per the project-wide convention."""
-
-DEFAULT_LIMIT = 512
-"""The page size of ``list_sessions``, per query-conventions."""
 
 HEAD_TAIL_DEFAULT_LINES = 20
 """The head/tail/range line count default, mirroring ``read_file``."""
@@ -180,7 +177,7 @@ def handle_list_sessions(
     (``active``, ``closed``, ``lapsed``, or ``unreadable`` — a session whose
     journal files cannot be read, surfaced rather than hidden), and its
     recorded-call and comment counts. Results paginate with ``offset``,
-    ``limit`` (default 512), and ``total``, sorted most recent first, so
+    ``limit`` (default 64), and ``total``, sorted most recent first, so
     pages are stable for an unchanged journal.
 
     Statuses: ``ok``, or ``invalid_page`` when the pagination arguments are
@@ -188,7 +185,7 @@ def handle_list_sessions(
 
     Args:
         offset: How many sessions to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``reason`` (``null``),

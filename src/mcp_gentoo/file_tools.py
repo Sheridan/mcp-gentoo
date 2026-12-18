@@ -9,7 +9,7 @@ live in :mod:`mcp_gentoo.file_search`.
 
 Conventions enforced here (``query-conventions`` capability): search
 strings are case-sensitive regular expressions with search semantics;
-unbounded lists paginate with ``offset``/``limit`` (default 512) and a
+unbounded lists paginate with ``offset``/``limit`` (default 64) and a
 ``total``; output hides nothing — per-file problems are listed with a
 reason, and truncation exists only through pagination or an explicit flag,
 never silently. Every failure carries a classified status from
@@ -66,7 +66,7 @@ from mcp_gentoo.fs_io import (
 )
 from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_error
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
-from mcp_gentoo.query_args import require_page, require_read_window
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page, require_read_window
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -74,9 +74,6 @@ if TYPE_CHECKING:
     from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_LIMIT = 512
-"""The page size every paginated tool defaults to (query-conventions)."""
 
 HEAD_TAIL_DEFAULT_LINES = 20
 """The line count head and tail modes default to."""
@@ -306,7 +303,7 @@ async def handle_list_directory(
     The listing is a read and works on protected paths, on ``/``, and on
     directories holding special files; symlinks appear as ``symlink``
     entries and are not followed. Results paginate with ``offset``,
-    ``limit`` (default 512), and ``total``, sorted deterministically by
+    ``limit`` (default 64), and ``total``, sorted deterministically by
     name, so pages are stable for an unchanged directory.
 
     Statuses: ``ok``; ``invalid_path``; ``not_found``; ``not_a_directory``
@@ -317,7 +314,7 @@ async def handle_list_directory(
     Args:
         path: An absolute path to a directory.
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``path``, ``entries`` (the
@@ -944,7 +941,7 @@ async def handle_list_mounts(
     (``/proc/self/mountinfo``), never via a subprocess. Listing mounts is a
     system read: it remains callable during a synchronization and on
     protected paths. Results paginate with ``offset``, ``limit`` (default
-    512), and ``total``; the order is the kernel's mount order, stable for
+    64), and ``total``; the order is the kernel's mount order, stable for
     an unchanged mount table.
 
     Statuses: ``ok``; ``invalid_path`` never applies (no path argument);
@@ -954,7 +951,7 @@ async def handle_list_mounts(
 
     Args:
         offset: How many mounts to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``mounts`` (the page, each

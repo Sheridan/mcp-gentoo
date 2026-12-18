@@ -51,6 +51,7 @@ from mcp_gentoo.portage_read import (
     SearchUnreadable,
     _build_atom_validator,
 )
+from mcp_gentoo.query_args import DEFAULT_LIMIT
 
 logger = logging.getLogger(__name__)
 
@@ -212,10 +213,6 @@ class SetMembershipResult:
     offset: int = 0
     limit: int = 0
     reason: str | None = None
-
-
-DEFAULT_LIMIT = 512
-"""The page size ``get_set`` defaults to (query-conventions)."""
 
 
 @dataclass(frozen=True, slots=True)

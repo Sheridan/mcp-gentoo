@@ -146,7 +146,7 @@ Measured on the reference host: **~157 s cold, ~8 s warm** for the
 IUSE scan (39,613 versions on a network-backed tree), with the metadata
 walk adding to `get_use_flag_info`. Consequences, by design:
 
-- **Pagination**: `offset`/`limit` (default limit **512**, no hard
+- **Pagination**: `offset`/`limit` (default limit **64**, no hard
   maximum) with a `total` count and deterministic order. Arguments outside
   the domain refuse with `invalid_page` (query-conventions) — no scan
   runs. Every page is a

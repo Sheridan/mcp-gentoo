@@ -45,7 +45,7 @@ uninstall_status:  idle | running | completed | failed | cancelled | orphaned
 | `atoms` | One or more package atoms in the query-conventions grammar, resolved to **every** installed version and slot. A versionless atom is ambiguous exactly where removal is dangerous, so the report lists every match. |
 | `set` | A **user** set (`/etc/portage/sets`, `@` prefix optional). System sets are read-only and report `system_set`. |
 | `orphans` | The orphan scope — installed versions absent from every configured tree, the same definition `search_packages` uses. |
-| `offset`, `limit` | Pagination of the resolved package list (default limit 512, query-conventions). |
+| `offset`, `limit` | Pagination of the resolved package list (default limit 64, query-conventions). |
 
 Exactly one mode: zero or several report `invalid_target`. The call requires
 an active session (its record is the decision the uninstall gates on) and

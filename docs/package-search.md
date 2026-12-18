@@ -19,7 +19,7 @@ live in [Query conventions](query-conventions.md).
 | `pattern` | no | A case-sensitive regular expression with [search semantics](query-conventions.md#search-strings), matched against package atoms and version descriptions. Omit it to list every package in the scope. |
 | `scope` | no | Where to search: `tree` (the default), `installed`, `orphans`, `env`, or an `@`-prefixed package-set reference such as `@world` — `list_sets` discovers the set names. |
 | `offset` | no | How many entries to skip (at least 0). |
-| `limit` | no | The page size (at least 1, default 512, no hard maximum). |
+| `limit` | no | The page size (at least 1, default 64, no hard maximum). |
 
 ## The scopes
 
@@ -183,7 +183,7 @@ metadata at all.
   "unreadable": [],
   "total": 1,
   "offset": 0,
-  "limit": 512
+  "limit": 64
 }
 ```
 
@@ -213,7 +213,7 @@ A set-scope response carries the tree-shaped entries plus `not_in_tree`:
   ],
   "total": 1,
   "offset": 0,
-  "limit": 512
+  "limit": 64
 }
 ```
 
@@ -250,7 +250,7 @@ only the small `package.env` files and the env directory listing — no package
 database, no tree, no lock — so it is effectively instantaneous and each page
 is a fresh, cheap configuration read. Consequences, by design:
 
-- **Pagination**: `offset`/`limit` (default limit **512**, no hard
+- **Pagination**: `offset`/`limit` (default limit **64**, no hard
   maximum) with a `total` count and deterministic order
   ([query conventions](query-conventions.md#pagination)). Every page is a
   fresh full scan — paging through a large result costs a scan per page;

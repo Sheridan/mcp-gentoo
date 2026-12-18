@@ -72,7 +72,7 @@ the host's architecture and paginated per the query conventions:
   },
   "total": 121,
   "offset": 0,
-  "limit": 512,
+  "limit": 64,
   "reason": null
 }
 ```

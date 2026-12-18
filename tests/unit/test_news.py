@@ -15,7 +15,6 @@ import pytest
 
 from mcp_gentoo import news, portage_news
 from mcp_gentoo.portage_news import (
-    DEFAULT_LIMIT,
     NewsCountEntry,
     NewsCountsResult,
     NewsCountStatus,
@@ -29,6 +28,7 @@ from mcp_gentoo.portage_news import (
     NewsRejection,
     RejectedItem,
 )
+from mcp_gentoo.query_args import DEFAULT_LIMIT
 
 
 @pytest.fixture
@@ -109,7 +109,7 @@ def test_list_news_shapes_every_entry_field(fake_list: list[dict[str, Any]]) -> 
         ],
         "total": 2,
         "offset": 0,
-        "limit": 512,
+        "limit": 64,
         "reason": None,
     }
     assert len(fake_list) == 1

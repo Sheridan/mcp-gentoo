@@ -41,7 +41,7 @@ from mcp_gentoo import (
     timestamps,
 )
 from mcp_gentoo.portage_repositories import RepositoryEntry
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 from mcp_gentoo.repo_catalog import CatalogEntry, CatalogStatus
 from mcp_gentoo.sync_guard import guard_during_sync
 from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotStatus
@@ -50,9 +50,6 @@ if TYPE_CHECKING:
     from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_LIMIT = 512
-"""The default page size for the available-catalog listing (query-conventions)."""
 
 _NON_CATEGORY_DIRS = frozenset({"metadata", "profiles"})
 """Repository-root directories that never hold packages (the read adapter's set)."""

@@ -56,7 +56,7 @@ from mcp_gentoo.fs_io import (
     read_bounded,
 )
 from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_error
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -64,9 +64,6 @@ if TYPE_CHECKING:
     from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_LIMIT = 512
-"""The page size every paginated tool defaults to (query-conventions)."""
 
 MAX_STORED_MATCHES = 10_000
 """The per-job match cap; beyond it the job reports truncation, not silence."""
@@ -553,7 +550,7 @@ def handle_search_status(
 
     The phase is ``running`` (with the number of paths scanned so far and
     the results found up to now), ``completed``, or ``failed``. Matches and
-    errors paginate together with ``offset`` and ``limit`` (default 512);
+    errors paginate together with ``offset`` and ``limit`` (default 64);
     the totals — ``total_matches`` and ``total_errors`` — count everything
     the job found, and ``matches_truncated``/``errors_truncated`` flag a
     job that hit its storage cap. An unknown or evicted id reports
@@ -572,7 +569,7 @@ def handle_search_status(
     Args:
         search_id: The id ``search_files`` returned.
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``observed_at`` (the

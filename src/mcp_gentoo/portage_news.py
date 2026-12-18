@@ -50,6 +50,7 @@ from mcp_gentoo.portage_read import (
     _build_settings,
     _build_vardb,
 )
+from mcp_gentoo.query_args import DEFAULT_LIMIT
 
 logger = logging.getLogger(__name__)
 
@@ -68,9 +69,6 @@ eselect module always ends its language list with ``en``, and this adapter
 mirrors that: an explicitly requested language falls back to English when
 the item does not ship it.
 """
-
-DEFAULT_LIMIT = 512
-"""The page size ``list_news`` defaults to (query-conventions)."""
 
 _DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 """The GLEP 42 item-name date prefix — the fallback posted date."""

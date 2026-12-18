@@ -75,7 +75,7 @@ and report `total`:
   ],
   "total": 482,
   "offset": 0,
-  "limit": 512,
+  "limit": 64,
   "reason": null
 }
 ```

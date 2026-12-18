@@ -48,7 +48,7 @@ from mcp_gentoo.file_tools import type_name
 from mcp_gentoo.fs_status import FsStatus, status_for_error
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_config_updates import OwnedRecord
-from mcp_gentoo.query_args import require_page
+from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
 from mcp_gentoo.source_extraction import DEFAULT_SCRATCH_ROOT
 
 if TYPE_CHECKING:
@@ -388,9 +388,6 @@ def scan_pending(protect: Sequence[str], mask: Sequence[str], root: str = "/") -
 
 # --- list_config_files_updates --------------------------------------------------
 
-DEFAULT_LIMIT = 512
-"""The page size the tool defaults to (query conventions)."""
-
 READ_ONLY = ToolAnnotations(read_only_hint=True)
 """The registration annotations: the tool lists state and writes nothing."""
 
@@ -473,7 +470,7 @@ def handle_list_config_files_updates(offset: int = 0, limit: int = DEFAULT_LIMIT
 
     Args:
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 512, no hard maximum).
+        limit: The page size (at least 1, default 64, no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``unavailable``, or

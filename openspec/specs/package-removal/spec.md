@@ -176,7 +176,7 @@ destroys the database entry.
 ### Requirement: The check result paginates its package list
 
 The check result list is unbounded, so it SHALL paginate per the
-query-conventions — `offset`, `limit` default 512, `total` — sorted
+query-conventions — `offset`, `limit` default 64, `total` — sorted
 deterministically, and each entry SHALL carry the package identity, the slot
 with its active mark, the risk flags, and the file count and size summary.
 
@@ -184,7 +184,7 @@ with its active mark, the risk flags, and the file count and size summary.
 
 - **GIVEN** a user set with 600 installed members
 - **WHEN** the check resolves it with the default limit
-- **THEN** the first page carries 512 entries and the result reports total 600
+- **THEN** the first page carries 64 entries and the result reports total 600
 
 #### Scenario: Pages are stable
 

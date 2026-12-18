@@ -402,11 +402,7 @@ only remove files under `/etc/portage/env`.
 
 ### Requirement: Write tools record mutations in the session journal
 
-Every successful `add_package_env` or `remove_package_env` call SHALL record its
-mutation in the session journal, carrying the request and the resulting payload,
-consistent with the other configuration write tools. A write without an active
-session SHALL be refused with `no_active_session` and SHALL NOT modify the
-configuration.
+The `add_package_env` and `remove_package_env` tools SHALL apply the query-conventions session-gate convention — the refusal and journaling duty is shared and not restated here. Their journal entries carry the request and the resulting payload, and a refusal leaves `/etc/portage/package.env` and `/etc/portage/env` untouched.
 
 #### Scenario: A write is journaled
 
@@ -416,5 +412,4 @@ configuration.
 #### Scenario: A write without a session is refused
 
 - **WHEN** a client calls a write tool with no active session
-- **THEN** the result reports `no_active_session` and no configuration file is
-  modified
+- **THEN** the result reports `no_active_session` and no configuration file is modified

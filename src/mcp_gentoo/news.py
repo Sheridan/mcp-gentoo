@@ -24,11 +24,15 @@ is the mark tools' job, and marking is idempotent with per-item outcomes
 (design decision 6).
 
 All news tools read tree data and refuse with ``sync_in_progress`` while a
-repository synchronization runs (query-conventions, via
-:func:`mcp_gentoo.sync_guard.guard_during_sync`). All Portage access goes
-through the typed adapter, so no untyped Portage object crosses this
-boundary (ADR 0003). The tool handler's docstring is what MCP clients see
-as the tool description — one source of truth for both.
+repository synchronization runs (query-conventions): the readers through
+:func:`mcp_gentoo.sync_guard.guard_during_sync`, the mark tools inline in
+the handler body — the session gate first, then the sync check, the gate
+order of ADR 0032. The mark tools are host writers like every mutator:
+they refuse ``no_active_session`` when no session is active and record
+their marks in the session journal (query-conventions). All Portage
+access goes through the typed adapter, so no untyped Portage object
+crosses this boundary (ADR 0003). The tool handler's docstring is what
+MCP clients see as the tool description — one source of truth for both.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from mcp_gentoo import portage_news
+from mcp_gentoo import portage_news, session_journal, sync_state
 from mcp_gentoo.portage_news import (
     DEFAULT_LANGUAGE,
     DEFAULT_LIMIT,
@@ -237,7 +241,6 @@ def handle_read_news(
     return payload
 
 
-@guard_during_sync
 def handle_mark_news_read(repository: str, items: list[str]) -> dict[str, Any]:
     """Mark news items as read.
 
@@ -255,12 +258,18 @@ def handle_mark_news_read(repository: str, items: list[str]) -> dict[str, Any]:
         items: The item names to mark read.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok`` or
-        ``repository_not_found``), ``reason`` (``null`` when ``ok``),
-        ``applied`` (the items now read, in input order), and ``rejected``
-        (``{"item", "rejection", "reason"}`` entries — ``invalid_item_name``
-        or ``item_not_found``).
+        A JSON-compatible dict with ``status`` (``ok``,
+        ``no_active_session``, or ``repository_not_found``), ``reason``
+        (``null`` when ``ok``), ``applied`` (the items now read, in input
+        order), and ``rejected`` (``{"item", "rejection", "reason"}``
+        entries — ``invalid_item_name`` or ``item_not_found``).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
+    guard = sync_state.guard_response()
+    if guard is not None:
+        return guard
     result: NewsMarkResult = portage_news.mark_news_read(repository, items)
     payload = _shape_mark(result)
     logger.debug(
@@ -270,10 +279,16 @@ def handle_mark_news_read(repository: str, items: list[str]) -> dict[str, Any]:
         len(payload.get("applied", [])),
         len(payload.get("rejected", [])),
     )
+    session_journal.record_mutation(
+        "mark_news_read",
+        {"repository": repository, "items": items},
+        payload,
+        session=session,
+        success_status="ok",
+    )
     return payload
 
 
-@guard_during_sync
 def handle_mark_news_unread(repository: str, items: list[str]) -> dict[str, Any]:
     """Mark news items as unread again.
 
@@ -288,12 +303,18 @@ def handle_mark_news_unread(repository: str, items: list[str]) -> dict[str, Any]
         items: The item names to mark unread.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``ok`` or
-        ``repository_not_found``), ``reason`` (``null`` when ``ok``),
-        ``applied`` (the items now unread, in input order), and ``rejected``
-        (``{"item", "rejection", "reason"}`` entries — ``invalid_item_name``
-        or ``item_not_found``).
+        A JSON-compatible dict with ``status`` (``ok``,
+        ``no_active_session``, or ``repository_not_found``), ``reason``
+        (``null`` when ``ok``), ``applied`` (the items now unread, in input
+        order), and ``rejected`` (``{"item", "rejection", "reason"}``
+        entries — ``invalid_item_name`` or ``item_not_found``).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
+    guard = sync_state.guard_response()
+    if guard is not None:
+        return guard
     result: NewsMarkResult = portage_news.mark_news_unread(repository, items)
     payload = _shape_mark(result)
     logger.debug(
@@ -302,6 +323,13 @@ def handle_mark_news_unread(repository: str, items: list[str]) -> dict[str, Any]
         payload["status"],
         len(payload.get("applied", [])),
         len(payload.get("rejected", [])),
+    )
+    session_journal.record_mutation(
+        "mark_news_unread",
+        {"repository": repository, "items": items},
+        payload,
+        session=session,
+        success_status="ok",
     )
     return payload
 

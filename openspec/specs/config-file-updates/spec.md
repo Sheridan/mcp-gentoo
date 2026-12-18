@@ -97,12 +97,7 @@ cap.
 
 ### Requirement: get_config_update_draft produces a marker draft under scratch
 
-`get_config_update_draft` SHALL generate a two-way merge draft under the scratch root:
-identical regions pass through unchanged, diverging regions become conflict-marker
-blocks naming the current and update sides. The response SHALL carry the draft path, the
-marker-block count, and a cleanup hint; no host state outside the scratch root SHALL
-change. It SHALL require no session. Missing pending files SHALL be refused with
-`no_pending_update`; a protected scratch root SHALL be refused.
+`get_config_update_draft` SHALL generate a two-way merge draft under the scratch root: identical regions pass through unchanged, diverging regions become conflict-marker blocks naming the current and update sides. The response SHALL carry the draft path, the marker-block count, and a cleanup hint; no host state outside the scratch root SHALL change. Missing pending files SHALL be refused with `no_pending_update`; a protected scratch root SHALL be refused.
 
 #### Scenario: A draft is generated
 
@@ -137,13 +132,24 @@ carry the cleanup hint that the scratch root is temporary.
 - **WHEN** a draft is generated for a mode-0600 config
 - **THEN** the draft file is mode 0600 and the response carries the cleanup hint
 
+### Requirement: Drafts require an active session and are journaled
+
+`get_config_update_draft` writes a draft file under the scratch root and SHALL follow the query-conventions session-gate convention: refusing with `no_active_session` when no session is active, and recording each successful draft in the session journal.
+
+#### Scenario: A draft without a session is refused
+
+- **WHEN** the tool is called while no session is active
+- **THEN** the result reports `no_active_session` and no draft is written
+
+#### Scenario: A draft is journaled
+
+- **GIVEN** an active session
+- **WHEN** a draft is generated successfully
+- **THEN** the session journal carries the call record naming the draft path
+
 ### Requirement: update_package_configuration requires a session and journals resolutions
 
-`update_package_configuration` SHALL require an active session, refusing with
-`no_active_session` otherwise. Each successful resolution SHALL be recorded in the
-session journal — tool, parameters, response, session — like file-tool mutations;
-refused and failed calls SHALL NOT be recorded. An optional `notes` parameter SHALL be
-carried in the journal entry when provided.
+`update_package_configuration` SHALL apply the query-conventions session-gate convention to its resolutions — the shared refusal and journaling duty, not restated here. Its journal delta: the optional `notes` parameter SHALL be carried in the journal entry when provided.
 
 #### Scenario: Resolution without a session
 

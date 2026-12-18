@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
 from conftest import LiveServer, call_payload
+
+from mcp_gentoo import install_state
 
 # The curated test packages this file operates on (tests/packages_for_tests):
 INSTALL_ATOM = "app-text/html2text"  # the lifecycle install
@@ -40,6 +43,14 @@ FAILURE_TIMEOUT_S = 180.0
 
 PLAN_TIMEOUT_S = 300.0
 """The cap on a pretend run: resolution of a small set."""
+
+SPAWN_TIMEOUT_S = 60.0
+"""The cap on waiting for the run's emerge process to spawn."""
+
+CANCEL_FINALIZE_TIMEOUT_S = 60.0
+"""The cap on waiting for the runner to finalize a cancelled run's record:
+the kill sequence (SIGTERM, grace, SIGKILL) runs before the runner observes
+the outcome."""
 
 POLL_S = 5.0
 
@@ -174,7 +185,9 @@ def test_cancel_stops_a_running_run(start_server: Any) -> None:
 
     The run is a pretend world update — the window is resolution-only and
     touches nothing; a real cancel would need the same authorization dance
-    without the safety.
+    without the safety. The cancellation is journaled in the caller's
+    session even though the pretend run carries no run record of its own
+    (spec: the cancellation session gate).
     """
     server = start_server()
     started = call_payload(
@@ -201,8 +214,111 @@ def test_cancel_stops_a_running_run(start_server: Any) -> None:
     status = call_payload(server, "install_status", {})
     assert status["status"] == "cancelled", status
 
+    # The cancellation carries the journal record: the pretend start
+    # recorded nothing, so the cancellation is the trace the run leaves.
+    calls_file = server.journal_root / str(server.session_id) / "tools_called.json"
+    entries: dict[str, Any] = json.loads(calls_file.read_text(encoding="utf-8"))
+    records = [entry for entry in entries.values() if entry["tool"] == "cancel_install"]
+    assert len(records) == 1, records
+    assert records[0]["finished"] is True
+    assert records[0]["result"]["status"] == "cancelled"
+    assert records[0]["result"]["pid"] == cancelled["pid"]
+    assert not [entry for entry in entries.values() if entry["tool"] == "install_packages"]
+
     again = call_payload(server, "cancel_install", {})
     assert again["status"] == "no_active_run", again
+
+    # ``no_active_run`` records nothing: the journal still carries exactly
+    # the one cancellation entry (success-only recording, ADR 0021).
+    entries_after: dict[str, Any] = json.loads(calls_file.read_text(encoding="utf-8"))
+    assert [entry for entry in entries_after.values() if entry["tool"] == "cancel_install"] == (
+        records
+    )
+
+
+def test_cancel_without_a_session_is_refused(start_server: Any) -> None:
+    """The cancellation is a host mutation in its own right: with no
+    session active it refuses ``no_active_session`` and the run is
+    untouched (spec: the cancellation session gate)."""
+    sessionless = start_server(session=False)
+    started = call_payload(
+        sessionless,
+        "install_packages",
+        {"targets": ["@world"], "update": True, "pretend": True},
+    )
+    assert started["status"] == "started", started
+    running = call_payload(sessionless, "install_status", {})
+    assert running["status"] == "running", running
+
+    refused = call_payload(sessionless, "cancel_install", {})
+    assert refused["status"] == "no_active_session", refused
+
+    untouched = call_payload(sessionless, "install_status", {})
+    assert untouched["status"] == "running", untouched
+
+    # The file's convention: poll the run to its terminal state before
+    # returning, so the teardown never orphans the run's emerge process.
+    status = _poll_terminal(sessionless, PLAN_TIMEOUT_S)
+    assert status["status"] == "completed", status
+
+
+def _wait_for_spawn(timeout_s: float = SPAWN_TIMEOUT_S) -> None:
+    """Block until the run's emerge process has spawned.
+
+    The PID file the runner writes at spawn is the signal: cancelling
+    inside the spawn window would race the test for a known pid, and the
+    journal record must carry the terminated pid.
+    """
+    path = Path(install_state.pid_file_path())
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if path.exists():
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"the run did not spawn within {timeout_s}s")
+
+
+def test_cancel_of_a_real_run_is_journaled(start_server: Any) -> None:
+    """The cancellation of a real run: the journal carries the cancellation
+    in the caller's session — the ``cancelled`` status and the terminated
+    pid — while the run's own deferred record is still finalized with the
+    cancelled outcome (design decision 4, spec: the cancellation session
+    gate)."""
+    server = start_server()
+    started = call_payload(
+        server, "install_packages", {"targets": [INSTALL_ATOM], "noreplace": False}
+    )
+    assert started["status"] == "started", started
+
+    _wait_for_spawn()
+    running = call_payload(server, "install_status", {})
+    assert running["status"] == "running", running
+
+    cancelled = call_payload(server, "cancel_install", {})
+    assert cancelled["status"] == "cancelled", cancelled
+    assert cancelled["pid"] is not None, cancelled
+
+    # The run's own record finalizes with the cancelled outcome: the
+    # runner finalizes when it observes the killed process — poll for it.
+    calls_file = server.journal_root / str(server.session_id) / "tools_called.json"
+    deadline = time.monotonic() + CANCEL_FINALIZE_TIMEOUT_S
+    start_records: list[dict[str, Any]] = []
+    entries: dict[str, Any] = {}
+    while True:
+        entries = json.loads(calls_file.read_text(encoding="utf-8"))
+        start_records = [e for e in entries.values() if e["tool"] == "install_packages"]
+        if start_records and all(record["finished"] for record in start_records):
+            break
+        assert time.monotonic() < deadline, "the run's record was not finalized"
+        time.sleep(POLL_S)
+    assert any(record["result"]["status"] == "cancelled" for record in start_records), start_records
+
+    # The cancellation itself is journaled too, with the terminated pid.
+    cancel_records = [entry for entry in entries.values() if entry["tool"] == "cancel_install"]
+    assert len(cancel_records) == 1, cancel_records
+    assert cancel_records[0]["finished"] is True
+    assert cancel_records[0]["result"]["status"] == "cancelled"
+    assert cancel_records[0]["result"]["pid"] == cancelled["pid"]
 
 
 def test_guards_and_refusals(start_server: Any) -> None:

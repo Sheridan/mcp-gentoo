@@ -581,7 +581,7 @@ def scratch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 def test_draft_writes_a_0600_file_with_markers(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
+    journal_session: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
 ) -> None:
     live_path = _conflict(monkeypatch, tmp_path, "key = old\n", {"._cfg0000_x.conf": "key = new\n"})
 
@@ -603,7 +603,7 @@ def test_draft_writes_a_0600_file_with_markers(
 
 
 def test_draft_regeneration_replaces_edits(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
+    journal_session: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
 ) -> None:
     live_path = _conflict(monkeypatch, tmp_path, "key = old\n", {"._cfg0000_x.conf": "key = new\n"})
 
@@ -618,7 +618,7 @@ def test_draft_regeneration_replaces_edits(
 
 
 def test_draft_refuses_a_protected_scratch(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
+    journal_session: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
 ) -> None:
     live_path = _conflict(monkeypatch, tmp_path, "v = 1\n", {"._cfg0000_x.conf": "v = 2\n"})
     violation = SimpleNamespace(status="protected_path", reason="the operator protects it")
@@ -632,7 +632,7 @@ def test_draft_refuses_a_protected_scratch(
 
 
 def test_draft_refuses_without_pending(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
+    journal_session: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
 ) -> None:
     (tmp_path / "etc").mkdir()
     _patch_host(monkeypatch, tmp_path, {})
@@ -641,6 +641,41 @@ def test_draft_refuses_without_pending(
 
     assert result["status"] == "no_pending_update"
     assert result["cleanup_hint"] is None
+
+
+def test_draft_refuses_without_a_session(
+    no_journal: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
+) -> None:
+    """The draft is a host write: with no session active the call refuses
+    ``no_active_session`` and no draft file lands under the scratch root
+    (spec: config-file-updates session gate)."""
+    live_path = _conflict(monkeypatch, tmp_path, "key = old\n", {"._cfg0000_x.conf": "key = new\n"})
+
+    result = config_updates.handle_get_config_update_draft(str(live_path))
+
+    assert result["status"] == "no_active_session"
+    assert result["reason"]
+    assert not any(scratch.rglob("*"))
+
+
+def test_draft_is_journaled(
+    journal_session: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scratch: Path
+) -> None:
+    """A successful draft is recorded in the session journal and the record
+    names the draft path — the durable cleanup breadcrumb (spec:
+    config-file-updates session gate)."""
+    live_path = _conflict(monkeypatch, tmp_path, "key = old\n", {"._cfg0000_x.conf": "key = new\n"})
+
+    result = config_updates.handle_get_config_update_draft(str(live_path))
+
+    assert result["status"] == "ok"
+    (entry,) = read_journal_entries().values()
+    assert entry["tool"] == "get_config_update_draft"
+    assert entry["parameters"] == {"path": str(live_path), "pending": None}
+    assert entry["finished"] is True
+    assert entry["result"]["status"] == "ok"
+    assert entry["result"]["draft_path"] == result["draft_path"]
+    assert entry["result"]["draft_path"] is not None
 
 
 # --- update_package_configuration -------------------------------------------------

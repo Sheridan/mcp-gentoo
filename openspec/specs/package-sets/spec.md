@@ -216,17 +216,12 @@ SHALL NOT block the others; an unknown set reports `set_not_found`.
 
 ### Requirement: Write tools record mutations in the session journal
 
-Every successful set write tool SHALL record its mutation in the session
-journal, carrying the request and the resulting payload, consistent with the
-other configuration write tools. A write without an active session SHALL be
-refused with `no_active_session` and SHALL NOT modify set membership.
+Set write tools SHALL apply the query-conventions session-gate convention — the refusal and journaling duty is shared and not restated here. Their journal entries carry the request and the resulting payload, and a refusal leaves the set definitions untouched.
 
 #### Scenario: A write is journaled
 
-- **WHEN** `create_set`, `delete_set`, `add_to_set`, or `remove_from_set`
-  succeeds within an active session
-- **THEN** the session journal carries the mutation with its request and
-  payload
+- **WHEN** `create_set`, `delete_set`, `add_to_set`, or `remove_from_set` succeeds within an active session
+- **THEN** the session journal carries the mutation with its request and payload
 
 #### Scenario: A write without a session is refused
 

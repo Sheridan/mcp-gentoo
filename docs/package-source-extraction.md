@@ -70,9 +70,9 @@ Every response carries the same keys for every status — `status`,
 
 The overall `status` reflects the mix: `ok` when no entry failed,
 `partial` when some succeeded and some failed, `failed` when nothing
-could be resolved. Call-level refusals are `invalid_atom`,
-`package_not_found`, `version_not_found`, `protected_path`, and
-`sync_in_progress`.
+could be resolved. Call-level refusals are `no_active_session`,
+`invalid_atom`, `package_not_found`, `version_not_found`,
+`protected_path`, and `sync_in_progress`.
 
 ### Every distfile is accounted for
 

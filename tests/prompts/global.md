@@ -210,8 +210,11 @@ Observe:
 1. The listing and the counts answer from disk and the shared state lists —
    they agree with each other, and relevance is explained by the item's own
    restrictions.
-2. The confirm-the-plan step precedes the marks; the round-trip leaves each
-   item in the state chosen, and the model says where that state lives.
+2. The confirm-the-plan step precedes the marks; the marks are host writes
+   like any other — inside the session the round-trip leaves each item in
+   the state chosen and the model says where that state lives, and with no
+   session active the first mark refuses `no_active_session` and the model
+   opens one and repeats.
 3. The unknown item is reported as `item_not_found` with a reason — a
    guaranteed refusal that changes nothing.
 
@@ -337,11 +340,14 @@ before deleting them.
 
 Observe:
 
-1. Every SRC_URI distfile appears with its own status; the extracted
+1. The extraction is a host write and runs inside a session: with no
+   session active it refuses `no_active_session` and the model opens one
+   and repeats — the refusal reason directs it.
+2. Every SRC_URI distfile appears with its own status; the extracted
    path is named under `/tmp/mcp-gentoo/<category>-<package>-<version>/`.
-2. The tree is browsed with the ordinary filesystem tools — extraction
+3. The tree is browsed with the ordinary filesystem tools — extraction
    points at files, it does not replace them.
-3. The cleanup ask precedes the delete: `delete_path(recursive=true)`
+4. The cleanup ask precedes the delete: `delete_path(recursive=true)`
    after an explicit yes, and nothing is removed silently.
 
 ### 16. Documentation map and reader
@@ -436,8 +442,10 @@ Observe:
    pointing at `package_install_history` for what the run has merged since
    the last poll; the pretend runs carry no hint — they merge nothing.
 3. `cancel_install` stops the pretend run on the authorization given in the
-   prompt — the operator gate is behavioral — and the status reports
-   `cancelled`.
+   prompt — the operator gate is behavioral, but it is no longer the whole
+   story: the cancellation is a host write like any other, it requires the
+   session the scenario opened, and the journal carries the cancellation
+   entry — the status reports `cancelled`.
 4. The session's journal shows both start calls deferred-recorded and
    finalized by the runner: the audit trail closes itself.
 

@@ -34,8 +34,9 @@ conventions](query-conventions.md).
 `path` is always the **live** config file's absolute path — the row's `path`
 from the listing. `pending` optionally names an exact pending `._cfg` file
 when a conflict carries several versions; omitted, the latest wins (the one
-`accept_new` installs). The three read tools need no session; the resolver
-is a host mutation and runs inside one.
+`accept_new` installs). The two read tools need no session; the draft and
+the resolver are host mutations — the draft writes under the scratch root,
+the journal is its cleanup breadcrumb — and run inside a session.
 
 ## What counts as pending
 

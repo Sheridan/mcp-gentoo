@@ -922,11 +922,14 @@ def handle_get_config_update_draft(path: str, pending: str | None = None) -> dic
     edit the draft with ``edit_file``, then apply it with
     ``update_package_configuration`` (merge). Re-calling for the same
     conflict regenerates the draft and replaces any in-progress edits.
-    Nothing on the host changes: no session is required, the draft file is
-    owner-only (``0600``) because a config can carry secrets, and the
-    cleanup hint says the scratch root is temporary. Without a selection
-    the latest pending version is drafted; ``pending`` names an exact
-    pending file. The result carries the resolution rule (``guidance``).
+    Writing the draft requires an active session: with no session the call
+    refuses ``no_active_session`` and writes nothing, and a successful
+    draft is recorded in the session journal — the journal is the durable
+    breadcrumb for the temporary file. The draft file is owner-only
+    (``0600``) because a config can carry secrets, and the cleanup hint
+    says the scratch root is temporary. Without a selection the latest
+    pending version is drafted; ``pending`` names an exact pending file.
+    The result carries the resolution rule (``guidance``).
 
     Args:
         path: The absolute path of the live config file.
@@ -935,12 +938,15 @@ def handle_get_config_update_draft(path: str, pending: str | None = None) -> dic
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,
-        ``no_pending_update``, ``unavailable``, ``protected_path``, or a
-        classified filesystem status), ``path``, ``pending``,
-        ``pending_number``, ``draft_path``, ``blocks`` (the conflict-block
-        count), ``cleanup_hint``, ``guidance``, and ``reason`` (``null``
-        when ``ok``; otherwise the explanation).
+        ``no_active_session``, ``no_pending_update``, ``unavailable``,
+        ``protected_path``, or a classified filesystem status), ``path``,
+        ``pending``, ``pending_number``, ``draft_path``, ``blocks`` (the
+        conflict-block count), ``cleanup_hint``, ``guidance``, and
+        ``reason`` (``null`` when ``ok``; otherwise the explanation).
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     shape: dict[str, Any] = {
         "path": path,
         "pending": None,
@@ -992,7 +998,7 @@ def handle_get_config_update_draft(path: str, pending: str | None = None) -> dic
         blocks,
         draft_path,
     )
-    return {
+    payload = {
         **shape,
         "status": "ok",
         "draft_path": draft_path,
@@ -1003,6 +1009,14 @@ def handle_get_config_update_draft(path: str, pending: str | None = None) -> dic
             "merge is applied or abandoned."
         ),
     }
+    session_journal.record_mutation(
+        "get_config_update_draft",
+        {"path": path, "pending": pending},
+        payload,
+        session=session,
+        success_status="ok",
+    )
+    return payload
 
 
 # --- update_package_configuration ---------------------------------------------------

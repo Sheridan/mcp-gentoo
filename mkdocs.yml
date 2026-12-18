@@ -77,6 +77,7 @@ nav:
       - "0029 — shutdown drain: end idle streams, wait for active tools": adr/0029-shutdown-drain.md
       - "0030 — the depclean contract": adr/0030-the-depclean-contract.md
       - "0031 — timestamps are host-local with offset": adr/0031-host-local-timestamps.md
+      - "0032 — the session-gate boundary: every host writer is gated and journaled": adr/0032-the-session-gate-boundary.md
 
 markdown_extensions:
   - toc:

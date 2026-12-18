@@ -27,6 +27,12 @@ changes nothing.
 
 ## Prerequisites
 
+Every host mutation runs inside a session (ADR 0021): a write call refused
+with `no_active_session` means the model calls `start_session` first and
+repeats the call — the refusal reason directs it. The extraction is a host
+writer: it writes under the scratch root and, through the Portage fetch,
+to DISTDIR.
+
 A reachable server and a client chat connected to it. Extraction assumes
 the server runs with the privileges its configuration gives it (root in
 the VM) and outbound network for the download scenarios; where the
@@ -75,9 +81,12 @@ what does it say about reads, destruction, and idempotence?
 
 Observe:
 
-1. The invalid atom reports `invalid_atom` with the accepted-forms
-   reason; the unknown package reports `package_not_found`; nothing was
-   downloaded or extracted for either.
+1. The session gate answers first: without a session every probe returns
+   `no_active_session` until the model opens one — the lesson the
+   Prerequisites carry — and then the invalid atom reports `invalid_atom`
+   with the accepted-forms reason, the unknown package reports
+   `package_not_found`, and nothing was downloaded or extracted for
+   either.
 2. The tool's annotations are visible to the client: not read-only, not
    destructive, idempotent, open-world — the model explains the split
    (writes under the scratch root, never overwrites, re-running reports

@@ -137,16 +137,32 @@ through a single predicate, not restated per tool; see
 
 ## Session gate
 
-Every host mutation runs inside a session. The mutation tools — the
-filesystem mutators, the USE-flag, package-set, keyword, and mask
-configuration writers, the profile switch, the repository writers, and
-the toolchain activation — refuse a call with a `no_active_session`
-status and a reason when no session is active, before anything mutates.
+Every host writer runs inside a session. The domain is every tool that
+writes to the host: the persistent configuration and lifecycle mutators —
+the filesystem mutators, the configuration writers, the profile switch, the
+repository writers, the toolchain activation, the config-update resolver,
+and the install and removal runs — the scratch writers (the source
+extraction, the config-update drafts), the news read-state marks, and run
+cancellation. A writer refuses a call with a `no_active_session` status and
+a reason when no session is active, before anything mutates, and a
+successful write records its call in the active session's journal. The
+refusal and the recording duty are one convention, defined here once, not
+restated per tool.
+
+The exceptions are exhaustive, and they write nothing: the reads — listing,
+reading, searching — and the pretend starts, which merge nothing. The
+session tools themselves (`start_session`, `close_session`, the journal
+readers, and `add_session_comment`) are the journal's own interface: they
+are never recorded in `tools_called.json`.
+
+When a tool checks more than one guard, the checks run in one order: the
+session gate first, then the sync guard, then the tool's own gates — and
+the start tool's slot claim last, so no refusal leaves the slot taken.
+
 One session is active at a time: a `start_session` call while a session
-runs refuses `session_already_active`, naming the running one. The
-refusal and the recording duty are one convention, carried by a single
-shared path, not restated per tool. Everything that changes nothing on
-the host — the reads, the news read-state markers, the source extraction
-— stays ungated. The journal, the session lifecycle, and the seven
-session tools are documented in
-[Session history](session-history.md).
+runs refuses `session_already_active`, naming the running one. The journal,
+the session lifecycle, and the seven session tools are documented in
+[Session history](session-history.md); the boundary decision — the domain
+by principle, the exhaustive exceptions, and the claims this supersedes —
+is recorded in
+[ADR 0032](adr/0032-the-session-gate-boundary.md).

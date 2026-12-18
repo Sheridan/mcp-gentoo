@@ -612,7 +612,7 @@ def test_status_cancelled_explains_the_restart(install_env: None) -> None:
 # --- cancel_install ----------------------------------------------------------------------------
 
 
-def test_cancel_without_a_run_reports_it(install_env: None) -> None:
+def test_cancel_without_a_run_reports_it(install_env: None, journal_session: str) -> None:
     result = package_install.handle_cancel_install()
     assert result["status"] == "no_active_run"
 
@@ -688,7 +688,7 @@ def test_tool_surface_is_the_unified_trio() -> None:
 
 
 def test_cancel_reports_the_terminated_pid(
-    install_env: None, monkeypatch: pytest.MonkeyPatch
+    install_env: None, journal_session: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(install_runner, "cancel_active", lambda: (True, 4242))
     result = package_install.handle_cancel_install()

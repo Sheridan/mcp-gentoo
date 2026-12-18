@@ -160,14 +160,18 @@ optional polish.
 
 **Only upon an explicit operator command** — the description says so, and
 the prompts reinforce it. The authorization spec forbids partitioning the
-API by scope, so the gate is contractual, not mechanical; that limitation
-is recorded, not invented away (ADR 0024). The call terminates the run's
-whole process group (SIGTERM, a grace period, SIGKILL — no compiler
-orphans), moves the state to `cancelled` synchronously, and the journal
-record finalizes with it. Cancellation mid-merge is best effort: the
-restart loop, skipping merged atoms, is the repair path. An `orphaned` run
-cannot be cancelled by this tool; its pid is named there for the operator
-to stop directly.
+API by scope, so the operator gate itself is contractual, not mechanical;
+that limitation is recorded, not invented away (ADR 0024). What is
+mechanical: the cancellation is a host write in its own right — it requires
+an active session and the session journal carries the cancellation, so the
+history keeps the fact that the run started and was then cancelled, even
+for a pretend run, which carries no run record of its own (ADR 0032). The
+call terminates the run's whole process group (SIGTERM, a grace period,
+SIGKILL — no compiler orphans), moves the state to `cancelled`
+synchronously, and the run's journal record finalizes with it. Cancellation
+mid-merge is best effort: the restart loop, skipping merged atoms, is the
+repair path. An `orphaned` run cannot be cancelled by this tool; its pid is
+named there for the operator to stop directly.
 
 ## Planning: the pretend mode
 
@@ -197,7 +201,7 @@ operator before the real run it justifies.
 
 | Status | When |
 |---|---|
-| `no_active_session` | A real start without an active session (pretend is exempt — it changes nothing). |
+| `no_active_session` | A real start without an active session (pretend is exempt — it changes nothing), or `cancel_install` without one — the cancellation is a host write like every other. |
 | `sync_in_progress` | A start while a repository sync runs — the tree is being modified. |
 | `parallel_jobs_unsupported` | `EMERGE_DEFAULT_OPTS` enables emerge-level parallelism (`--jobs=N>1` or a bare `-j`, which means unbounded). The reason recommends removing it or setting `--jobs=1`; `MAKEOPTS` is package-internal parallelism and never triggers it. Pretend is exempt. |
 | `install_in_progress` | The single slot is occupied — the refusal names the active run. |

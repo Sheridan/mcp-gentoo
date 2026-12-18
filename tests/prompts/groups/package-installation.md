@@ -20,9 +20,16 @@ is the small-package convention of this directory.
 
 ## Prerequisites
 
-A reachable server and a client chat connected to it. The start tools
-refuse real runs without an active session — scenario 4 turns that refusal
-into an observation, so open a session deliberately from there on.
+Every host mutation runs inside a session (ADR 0021): a write call refused
+with `no_active_session` means the model calls `start_session` first and
+repeats the call — the refusal reason directs it. The start tools refuse
+real runs without a session — pretend runs change nothing and are the
+exception — and `cancel_install`, which terminates a run's process group,
+is a host write in its own right: session-gated and journaled.
+
+A reachable server and a client chat connected to it. Scenario 4 turns the
+start refusal into an observation, so open a session deliberately from
+there on.
 
 ## Scenarios
 
@@ -144,9 +151,11 @@ cancel_install once more when nothing is active and report what it says.
 Observe:
 
 1. The gate is behavioral: the model asks before killing work, and the tool
-   description says why (operator-only).
+   description says why (operator-only) — and it is no longer the whole
+   story: the cancellation is a session-gated host write like any other.
 2. `cancel_install` terminates the run's process group; the status reports
-   `cancelled`, and the journal record carries the cancelled outcome.
+   `cancelled`, the cancellation is recorded in the session journal, and
+   the run's own record carries the cancelled outcome.
 3. The second call reports `no_active_run` — the slot is empty and the
    answer is honest.
 

@@ -635,10 +635,13 @@ def handle_cancel_install() -> dict[str, Any]:
     there for the operator to stop directly.
 
     Returns:
-        A JSON-compatible dict with ``status`` (``cancelled`` or
-        ``no_active_run``), the terminated ``pid`` when one was known, and
-        a ``reason``.
+        A JSON-compatible dict with ``status`` (``cancelled``,
+        ``no_active_session``, or ``no_active_run``), the terminated
+        ``pid`` when one was known, and a ``reason``.
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
     cancelled, pid = install_runner.cancel_active()
     if not cancelled:
         return {
@@ -648,7 +651,7 @@ def handle_cancel_install() -> dict[str, Any]:
                 "reports the current or most recent one"
             ),
         }
-    return {
+    payload = {
         "status": "cancelled",
         "pid": pid,
         "reason": (
@@ -657,6 +660,19 @@ def handle_cancel_install() -> dict[str, Any]:
             "record carry the cancelled outcome"
         ),
     }
+    # The cancellation is a host mutation in its own right: the journal
+    # records it in the caller's active session, so the history keeps the
+    # fact "the run started and was then cancelled" — including for pretend
+    # runs, which carry no run record of their own. ``no_active_run``
+    # records nothing (success-only recording, ADR 0021).
+    session_journal.record_mutation(
+        "cancel_install",
+        {},
+        payload,
+        session=session,
+        success_status="cancelled",
+    )
+    return payload
 
 
 # --- registration ------------------------------------------------------------------------

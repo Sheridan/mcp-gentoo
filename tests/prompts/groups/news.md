@@ -22,6 +22,11 @@ shows the plan before them.
 
 ## Prerequisites
 
+Every host mutation runs inside a session (ADR 0021): a write call refused
+with `no_active_session` means the model calls `start_session` first and
+repeats the call — the refusal reason directs it. The marks are host
+writers: they move the shared GLEP-42 state lists under Portage's lock.
+
 A reachable server and a client chat connected to it. The mark scenario
 assumes the server runs with the privileges its configuration gives it
 (root in the VM).

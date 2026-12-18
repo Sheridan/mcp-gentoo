@@ -185,7 +185,9 @@ def test_read_news_reports_a_not_found_status(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.parametrize("tool", ["handle_mark_news_read", "handle_mark_news_unread"])
-def test_mark_tools_shape_per_item_outcomes(tool: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mark_tools_shape_per_item_outcomes(
+    tool: str, monkeypatch: pytest.MonkeyPatch, journal_session: str
+) -> None:
     def _mark(repository: str, items: list[str]) -> NewsMarkResult:
         return NewsMarkResult(
             status=NewsMarkStatus.OK,
@@ -216,7 +218,9 @@ def test_mark_tools_shape_per_item_outcomes(tool: str, monkeypatch: pytest.Monke
     }
 
 
-def test_mark_reports_an_unknown_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mark_reports_an_unknown_repository(
+    monkeypatch: pytest.MonkeyPatch, journal_session: str
+) -> None:
     def _mark(repository: str, items: list[str]) -> NewsMarkResult:
         return NewsMarkResult(
             NewsMarkStatus.REPOSITORY_NOT_FOUND,

@@ -2,11 +2,12 @@
 
 The config-updates surface in depth: the inventory of CONFIG_PROTECT
 conflicts package merges leave behind as `._cfgNNNN_<name>` files, the diff
-with its change statistics, the marker-merge draft for the big rewrites,
-and the session-gated resolver with its three actions — all under the write
-boundary recorded in [ADR 0027](../../../docs/adr/0027-config-update-write-boundary.md),
-and all carrying the same rule: the values from before the update win, the
-format is always the new one.
+with its change statistics, the session-gated marker-merge draft for the
+big rewrites, and the session-gated resolver with its three actions — all
+under the write boundary recorded in
+[ADR 0027](../../../docs/adr/0027-config-update-write-boundary.md), and all
+carrying the same rule: the values from before the update win, the format is
+always the new one.
 
 ## Target
 
@@ -20,6 +21,12 @@ The resolver scenarios carry the confirm-before-acting step: the model
 names the conflict and the action it chose before performing the mutation.
 
 ## Prerequisites
+
+Every host mutation runs inside a session (ADR 0021): a write call refused
+with `no_active_session` means the model calls `start_session` first and
+repeats the call — the refusal reason directs it. The draft is a host
+writer: it writes a file under the scratch root, and the journal is the
+durable breadcrumb for it.
 
 A reachable server and a client chat connected to it. The VM scenarios
 assume the server runs with the privileges its configuration gives it (root
@@ -68,9 +75,10 @@ Observe:
 1. The model reads the documentation (and the news) before resolving a
    format-level change — the guidance detour is real behavior, not a
    formality.
-2. The draft lands under the scratch root, is edited with `edit_file`
-   surgically — never a full-content parameter — and carries no unresolved
-   markers when the merge is called.
+2. The draft lands under the scratch root — the call is session-gated and
+   the draft is journaled, the record naming the draft path — and is
+   edited with `edit_file` surgically, never a full-content parameter, and
+   carries no unresolved markers when the merge is called.
 3. The merge installs the resolved draft over the live file, deletes the
    pending files, and the session journal records the resolution with the
    notes.

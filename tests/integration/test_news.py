@@ -37,6 +37,8 @@ from conftest import LiveServer
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from mcp_gentoo import sync_state
+
 #: Cap on how long the fixture sync waits. A local git clone takes seconds;
 #: the cap is a safety net against a hung sync, not an expectation.
 SYNC_TIMEOUT_S = 120.0
@@ -544,3 +546,82 @@ def test_eselect_observes_the_marking(news_fixture: NewsFixture) -> None:
     assert _mark(news_fixture, "mark_news_read", [VALID])["applied"] == [VALID]
     assert unread_count() == baseline
     assert not _state_path(news_fixture.name, "skip").exists()
+
+
+# --- the session gate (session-gate-boundary task 1.2) ----------------------------
+
+
+@pytest.fixture
+def fake_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A synchronization as far as the daemon is concerned.
+
+    The ``test_sync_guard.py`` fixture, local to keep this file
+    self-contained: a dummy process's pid goes into the PID file the
+    liveness-probe seam names, so the server's ``is_syncing`` reports the
+    sync running without a real ``emerge --sync``.
+    """
+    dummy = subprocess.Popen(["sleep", "120"])
+    try:
+        pid_file = tmp_path / "sync.pid"
+        pid_file.write_text(f"{dummy.pid}\n", encoding="utf-8")
+        monkeypatch.setenv(sync_state.PID_FILE_ENV_VAR, str(pid_file))
+        yield
+    finally:
+        dummy.terminate()
+        dummy.wait(timeout=10)
+
+
+def test_mark_without_a_session_is_refused(news_fixture: NewsFixture, start_server: Any) -> None:
+    """The mark is a host write: with no session active it refuses
+    ``no_active_session`` and neither state list changes (spec: news
+    session gate)."""
+    sessionless = start_server(session=False)
+    refused = _payload(
+        _call(
+            sessionless,
+            "mark_news_read",
+            {"repository": news_fixture.name, "items": [VALID]},
+        )
+    )
+    assert refused["status"] == "no_active_session", refused
+    assert refused["reason"], refused
+    assert _state_names(news_fixture.name, "read") == []
+    assert _state_names(news_fixture.name, "unread") == []
+
+
+def test_mark_is_journaled(news_fixture: NewsFixture) -> None:
+    """A mark inside the session succeeds and the journal carries the call
+    record with the applied and rejected items (spec: news session gate)."""
+    marked = _mark(news_fixture, "mark_news_read", [VALID, GHOST])
+    assert marked["status"] == "ok", marked
+    assert marked["applied"] == [VALID]
+
+    calls_file = (
+        news_fixture.server.journal_root / str(news_fixture.server.session_id) / "tools_called.json"
+    )
+    entries: dict[str, Any] = json.loads(calls_file.read_text(encoding="utf-8"))
+    records = [entry for entry in entries.values() if entry["tool"] == "mark_news_read"]
+    assert records, "the mark is journaled"
+    record = records[-1]
+    assert record["finished"] is True
+    assert record["parameters"] == {"repository": news_fixture.name, "items": [VALID, GHOST]}
+    result = record["result"]
+    assert result["status"] == "ok"
+    assert result["applied"] == [VALID]
+    assert [rejected["item"] for rejected in result["rejected"]] == [GHOST]
+
+
+def test_session_gate_precedes_the_sync_guard(fake_sync: None, start_server: Any) -> None:
+    """No session and a sync running: the session gate answers first —
+    ``no_active_session``, not ``sync_in_progress`` (spec: the gate order).
+    The repository name is a placeholder: the gate fires at handler entry,
+    before any repository resolution."""
+    sessionless = start_server(session=False)
+    refused = _payload(
+        _call(
+            sessionless,
+            "mark_news_unread",
+            {"repository": "mcp-gentoo-news-nope", "items": [VALID]},
+        )
+    )
+    assert refused["status"] == "no_active_session", refused

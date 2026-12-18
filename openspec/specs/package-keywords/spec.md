@@ -306,17 +306,12 @@ files. Consolidation SHALL only remove records from other files within
 
 ### Requirement: Write tools record mutations in the session journal
 
-Every successful keyword write tool SHALL record its mutation in the session
-journal, carrying the request and the resulting payload, consistent with the
-other configuration write tools. A write without an active session SHALL be
-refused with `no_active_session` and SHALL NOT modify the configuration.
+Keyword write tools SHALL apply the query-conventions session-gate convention — the refusal and journaling duty is shared and not restated here. Their journal entries carry the request and the resulting payload, and a refusal leaves `/etc/portage/package.accept_keywords` and the legacy `package.keywords` untouched.
 
 #### Scenario: A write is journaled
 
-- **WHEN** `add_keywords` or `remove_keywords` succeeds within an active
-  session
-- **THEN** the session journal carries the mutation with its request and
-  payload
+- **WHEN** `add_keywords` or `remove_keywords` succeeds within an active session
+- **THEN** the session journal carries the mutation with its request and payload
 
 #### Scenario: A write without a session is refused
 

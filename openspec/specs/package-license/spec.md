@@ -261,10 +261,7 @@ migrate.
 
 ### Requirement: Write tools record mutations in the session journal
 
-Every successful license write tool SHALL record its mutation in the session
-journal, carrying the request and the resulting payload, consistent with the
-other configuration write tools. A write without an active session SHALL be
-refused with `no_active_session` and SHALL NOT modify the configuration.
+License write tools SHALL apply the query-conventions session-gate convention — the refusal and journaling duty is shared and not restated here. Their journal entries carry the request and the resulting payload, and a refusal leaves `/etc/portage/package.license` and the repositories' `licenses/` directories untouched.
 
 #### Scenario: A write is journaled
 

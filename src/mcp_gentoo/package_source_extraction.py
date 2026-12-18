@@ -29,11 +29,16 @@ from typing import TYPE_CHECKING, Any
 from mcp.server.mcpserver import Context
 from mcp_types import ToolAnnotations
 
-from mcp_gentoo import portage_read, portage_repositories, source_extraction
+from mcp_gentoo import (
+    portage_read,
+    portage_repositories,
+    session_journal,
+    source_extraction,
+    sync_state,
+)
 from mcp_gentoo.config import DEFAULT_EXTRACTION_CONFIG, ExtractionConfig
 from mcp_gentoo.portage_read import InspectionStatus
 from mcp_gentoo.scan_runner import ScanControls, run_scan
-from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -184,7 +189,6 @@ def _extract_sync(
     }
 
 
-@guard_during_sync
 async def handle_extract_package_source(
     package: str,
     version: str | None = None,
@@ -240,8 +244,9 @@ async def handle_extract_package_source(
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``partial``,
-        ``failed``, ``invalid_atom``, ``package_not_found``,
-        ``version_not_found``, ``protected_path``, ``sync_in_progress``),
+        ``failed``, ``no_active_session``, ``invalid_atom``,
+        ``package_not_found``, ``version_not_found``, ``protected_path``,
+        ``sync_in_progress``),
         ``reason`` (``null`` on full success), ``package`` and ``version``
         echoed back, ``scratch_root``, ``distdir``, ``versions`` — one
         entry per processed version, each with its ``cpv`` and its
@@ -251,12 +256,36 @@ async def handle_extract_package_source(
         occupies it all the same). Every
         key is present for every status.
     """
+    session = session_journal.current_session()
+    if session is None:
+        return session_journal.refusal()
+    guard = sync_state.guard_response()
+    if guard is not None:
+        return guard
     controls = ScanControls()
     response: dict[str, Any] = await run_scan(
         functools.partial(_extract_sync, package, version),
         controls,
         ctx,
         message=f"extracting the sources of {package}",
+    )
+    # A partial extraction wrote files that still need cleaning: the
+    # journal record is the cleanup breadcrumb, so both success
+    # statuses record — the second call is a no-op on a non-matching
+    # status.
+    session_journal.record_mutation(
+        TOOL_NAME,
+        {"package": package, "version": version},
+        response,
+        session=session,
+        success_status="ok",
+    )
+    session_journal.record_mutation(
+        TOOL_NAME,
+        {"package": package, "version": version},
+        response,
+        session=session,
+        success_status="partial",
     )
     return response
 

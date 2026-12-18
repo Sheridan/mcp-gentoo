@@ -2,12 +2,12 @@
 
 ## Purpose
 
-The read side of the host's per-package environment overrides: listing the env
-files under `/etc/portage/env` and the `package.env` records the configuration
-carries — with dangling and orphan detection — and the exact-match reverse lookup
-of the atoms one env references. This change establishes the `package-env`
-capability read-only; the write side (assigning and withdrawing env mappings) is
-a separate change that modifies this capability.
+Governs the host's per-package environment overrides: listing the env files
+under `/etc/portage/env` and the `package.env` records the configuration
+carries — with dangling and orphan detection — the exact-match reverse lookup
+of the atoms one env references, and the session-gated write side that assigns
+env files to package atoms and withdraws them again, creating missing env
+files on assignment and deleting env files orphaned by a removal.
 
 ## Requirements
 

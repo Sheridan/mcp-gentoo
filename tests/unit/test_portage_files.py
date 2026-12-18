@@ -42,7 +42,6 @@ from mcp_gentoo.portage_files import (
     _expand_user_template,
     _Instance,
     _is_unit_file,
-    _parse_contents_line,
     _parse_instances,
     _query_systemctl,
     _read_unit_users,
@@ -51,6 +50,7 @@ from mcp_gentoo.portage_files import (
     _template_prefix,
     _VdbFacts,
     parse_contents,
+    parse_contents_line,
 )
 
 CPV = "dev-libs/libev-4.33"
@@ -156,14 +156,14 @@ def test_parse_contents_covers_every_kind() -> None:
         ContentsEntry("dir", "/usr"),
         ContentsEntry("dev", "/dev/null-ish"),
         ContentsEntry("fif", "/var/run/pipe"),
-        ContentsEntry("obj", "/usr/lib/libev.so.4.0.0"),
+        ContentsEntry("obj", "/usr/lib/libev.so.4.0.0", md5="eeb5df90970dfac9a0ad20827582a64a"),
         ContentsEntry("sym", "/usr/lib/libev.so.4", "libev.so.4.0.0"),
     )
 
 
 def test_parse_contents_obj_path_may_contain_spaces() -> None:
     entries = parse_contents("obj /usr/share/doc/my pkg/README 8ec2ea181c 1647765257")
-    assert entries == (ContentsEntry("obj", "/usr/share/doc/my pkg/README"),)
+    assert entries == (ContentsEntry("obj", "/usr/share/doc/my pkg/README", md5="8ec2ea181c"),)
 
 
 def test_parse_contents_legacy_sym_stat_tuple() -> None:
@@ -190,12 +190,12 @@ def test_parse_contents_skips_malformed_lines(caplog: pytest.LogCaptureFixture) 
 
 
 def test_parse_contents_line_unit() -> None:
-    assert _parse_contents_line("dir /usr") == ContentsEntry("dir", "/usr")
-    assert _parse_contents_line("obj /a 5d41402abc4b2a76b9719d911017c592 1") == ContentsEntry(
-        "obj", "/a"
+    assert parse_contents_line("dir /usr") == ContentsEntry("dir", "/usr")
+    assert parse_contents_line("obj /a 5d41402abc4b2a76b9719d911017c592 1") == ContentsEntry(
+        "obj", "/a", md5="5d41402abc4b2a76b9719d911017c592"
     )
-    assert _parse_contents_line("obj /a 5d41402abc4b2a76b9719d911017c592") is None
-    assert _parse_contents_line("sym /a -> /b 1") == ContentsEntry("sym", "/a", "/b")
+    assert parse_contents_line("obj /a 5d41402abc4b2a76b9719d911017c592") is None
+    assert parse_contents_line("sym /a -> /b 1") == ContentsEntry("sym", "/a", "/b")
 
 
 # --- Task 1.2: the wiring's status shaping ---------------------------------

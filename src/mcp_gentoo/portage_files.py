@@ -204,11 +204,15 @@ class ContentsEntry:
             for every other kind. The on-disk ``readlink`` value wins in
             the entry facts — the record is the package's claim, the disk
             is the current truth.
+        md5: For ``obj`` records, the recorded md5 — recovered while the
+            two trailing fields are split off the right; ``None`` for
+            every other kind. The config-updates owner lookup reports it.
     """
 
     kind: str
     path: str
     target: str | None = None
+    md5: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,7 +287,7 @@ def parse_contents(raw: str) -> tuple[ContentsEntry, ...]:
     for line in raw.splitlines():
         if not line.strip():
             continue
-        parsed = _parse_contents_line(line)
+        parsed = parse_contents_line(line)
         if parsed is None:
             logger.warning("skipping malformed CONTENTS line: %r", line)
             continue
@@ -291,8 +295,18 @@ def parse_contents(raw: str) -> tuple[ContentsEntry, ...]:
     return tuple(entries)
 
 
-def _parse_contents_line(line: str) -> ContentsEntry | None:
-    """One ``CONTENTS`` line, or ``None`` when it does not parse."""
+def parse_contents_line(line: str) -> ContentsEntry | None:
+    """One ``CONTENTS`` line as a :class:`ContentsEntry`, or ``None`` when
+    it does not parse.
+
+    The line grammar is shared with the config-updates owner lookup (the
+    five forms, verified against ``dblink._contents_re``): ``dir``/``dev``/
+    ``fif`` carry the path to end of line; ``obj`` splits its fixed
+    ``<md5> <mtime>`` trailing fields off the right so the path keeps its
+    spaces and the md5 rides on the record; ``sym`` partitions on
+    ``" -> "`` and tolerates the legacy stat-tuple ``<mtime>`` by detecting
+    its opening parenthesis instead of splitting on spaces.
+    """
     kind, _, rest = line.partition(" ")
     if kind not in _CONTENT_KINDS or not rest:
         return None
@@ -302,10 +316,10 @@ def _parse_contents_line(line: str) -> ContentsEntry | None:
         # obj <path> <md5> <mtime>: the two trailing fields are fixed, so
         # split them off the right and the path is whatever precedes.
         head, sep, _mtime = rest.rpartition(" ")
-        path, sep2, _md5 = head.rpartition(" ")
+        path, sep2, md5 = head.rpartition(" ")
         if not sep or not sep2 or not path:
             return None
-        return ContentsEntry(kind=kind, path=path)
+        return ContentsEntry(kind=kind, path=path, md5=md5)
     # sym <path> -> <target> <mtime>; the legacy form carries a stat tuple
     # instead of the mtime. The tuple contains spaces, so it is detected by
     # its opening parenthesis rather than split on spaces.

@@ -399,7 +399,9 @@ code comments say so explicitly) — prefixing them again double-prefixes.
 (`parse_contents` in `portage_files.py`) rather than through `dblink`,
 whose constructor drags in settings, scheduler, and merge machinery the
 read path does not need; an unrecognized line is logged to stderr and
-skipped, never fatal. Symlink targets are re-read from disk with
+skipped, never fatal. The line grammar has exactly one home: the
+config-updates owner lookup consumes `portage_files.parse_contents_line`
+instead of keeping a mirror. Symlink targets are re-read from disk with
 `readlink` — the record is the package's claim at merge time, the disk is
 the current truth.
 

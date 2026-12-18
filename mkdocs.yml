@@ -82,6 +82,7 @@ nav:
       - "0033 — the configuration file is the single source of served values": adr/0033-config-single-source-and-unit-notation.md
       - "0034 — the test tiers' place in CI": adr/0034-ci-test-tier-placement.md
       - "0035 — change-per-branch with PR integration": adr/0035-git-branch-workflow.md
+      - "0036 — agent-assisted merging under operator gates": adr/0036-agent-assisted-merging.md
 
 markdown_extensions:
   - toc:

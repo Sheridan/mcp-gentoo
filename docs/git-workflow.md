@@ -32,11 +32,15 @@ creation/apply/archive gates as `lifecycle` actions).
    on the branch, pushes it, and opens a pull request against `master` with
    the body generated from the change's `proposal.md`.
 5. **Integration** — a human reviews the PR, resolves conflicts if any (by
-   merge — see below), and merges on green CI. The merged branch is deleted
+   merge — see below), and merges on green CI; on an explicit request the
+   agent executes the mechanics through the `github-merge` skill
+   (`.opencode/skills/github-merge/SKILL.md`). The merged branch is deleted
    automatically.
 
-The agent never merges. Review, conflict resolution, and CI interpretation
-are human judgment calls.
+Merging is never autonomous — only on explicit operator request through the
+`github-merge` skill, under its gates (ADR 0036). Review, conflict
+resolution, and CI interpretation remain human judgment calls; the skill is
+the mechanic, not the judge.
 
 ## Phase gates
 

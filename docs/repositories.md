@@ -182,17 +182,25 @@ time — a second call reports `already_running`. A sync is never aborted.
 
 ```json
 {
-  "phase": "running",
+  "status": "running",
+  "observed_at": "2026-12-18T14:30:00+03:00",
   "running": true,
   "repositories": ["gentoo", "guru"],
+  "started_at": "2026-12-18T14:29:17+03:00",
+  "finished_at": null,
   "elapsed": 42.7,
   "results": []
 }
 ```
 
-When it finishes, `phase` is `completed` or `failed` and `results` carries one
-`{repository, returncode, ok}` per repository. Before any sync, `phase` is
-`idle`.
+`status` is the explicit outcome — `idle` before any sync, `running` while one
+goes, `completed` or `failed` once it finishes — and `results` then carries one
+`{repository, returncode, ok}` per repository. `started_at` and `finished_at`
+are the run's host-local ISO-8601 time bounds (`finished_at` is `null` while a
+sync runs), and every response carries `observed_at` — the server's clock at the
+response moment. A `completed` result also carries a `news` block; a `failed`
+result carries a `reason` with a capped tail of the sync output, the subprocess
+pipe being the sync's only diagnostic record.
 
 ## The sync guard
 

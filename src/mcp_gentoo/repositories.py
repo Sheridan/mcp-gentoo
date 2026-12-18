@@ -818,47 +818,66 @@ def _news_payload(snapshot: NewsSnapshot | None) -> dict[str, Any]:
     }
 
 
+def _failure_reason(status: sync_state.SyncStatus) -> str:
+    """Shape a failed sync's human- and LLM-readable reason (query-conventions).
+
+    The sync's subprocess pipe is its only diagnostic record, so the capped
+    tail *is* the reason rather than a violation of the no-tails rule that
+    governs ``install_status`` (design decision 2). A spawn failure carries
+    the ``OSError`` text. A failed sync whose subprocess exited non-zero but
+    wrote nothing to either stream falls back to a plain statement rather than
+    an empty reason (tool output hides nothing).
+    """
+    tail = status.failure_tail
+    if tail:
+        return f"the synchronization failed; the last output was: {tail}"
+    return "the synchronization failed; the subprocess reported no diagnostic output"
+
+
 def handle_sync_status() -> dict[str, Any]:
     """Report the current or most recent synchronization.
 
     Read only, and the pull-style window into a background sync: it stays
-    callable while a synchronization runs, reporting its phase, the repositories
-    it covers, how long it has been going, and — once finished — a result per
-    repository. It reads no tree, so a sync guard never refuses it. Every
-    response carries ``observed_at`` — the server's clock at the response
-    moment, in every state (the status convention).
+    callable while a synchronization runs, reporting its state, the
+    repositories it covers, how long it has been going, and — once finished —
+    a result per repository. It reads no tree, so a sync guard never refuses
+    it. Every response carries ``observed_at`` — the server's clock at the
+    response moment, in every state (the status convention).
 
     Returns:
         A JSON-compatible dict with ``status`` (``idle``, ``running``,
-        ``success``, or ``failed`` — the explicit outcome, mapped from
-        ``phase``), ``observed_at`` (the server's clock at the response
-        moment), ``phase`` (``idle``, ``running``, ``completed``, or
-        ``failed``), ``running``, ``repositories``, ``elapsed`` in seconds,
-        and ``results`` — one ``{repository, returncode, ok}`` per
-        repository, empty until the sync finishes. When ``status`` is
-        ``success`` the result also carries a ``news`` block: the unread-news
-        snapshot taken once at sync completion — ``unread_news`` with
-        ``unread_total``, a ``by_repository`` breakdown, and a reason
-        directing the client to the news tools; ``no_unread_news``; or
-        ``unavailable`` with a reason when the count could not be taken.
+        ``completed``, or ``failed`` — the explicit outcome), ``observed_at``
+        (the server's clock at the response moment), ``running``,
+        ``repositories``, ``started_at`` and ``finished_at`` (host-local
+        ISO-8601 with UTC offset; ``finished_at`` is ``null`` while a sync
+        runs), ``elapsed`` in seconds, and ``results`` — one ``{repository,
+        returncode, ok}`` per repository, empty until the sync finishes. When
+        ``status`` is ``completed`` the result also carries a ``news`` block:
+        the unread-news snapshot taken once at sync completion —
+        ``unread_news`` with ``unread_total``, a ``by_repository`` breakdown,
+        and a reason directing the client to the news tools; ``no_unread_news``;
+        or ``unavailable`` with a reason when the count could not be taken. A
+        ``failed`` result carries a ``reason`` with a capped tail of the sync's
+        subprocess output — the pipe being the sync's only diagnostic record.
     """
     status = sync_state.status()
     payload: dict[str, Any] = {
-        "status": (
-            "success" if status.phase is sync_state.SyncPhase.COMPLETED else str(status.phase)
-        ),
+        "status": str(status.phase),
         "observed_at": timestamps.format_local(time.time()),
-        "phase": str(status.phase),
         "running": status.phase is sync_state.SyncPhase.RUNNING,
         "repositories": list(status.repositories),
+        "started_at": timestamps.format_local(status.started_at),
+        "finished_at": timestamps.format_local(status.finished_at),
         "elapsed": status.elapsed,
         "results": [
             {"repository": result.repository, "returncode": result.returncode, "ok": result.ok}
             for result in status.results
         ],
     }
-    if payload["status"] == "success":
+    if payload["status"] == "completed":
         payload["news"] = _news_payload(status.news)
+    if payload["status"] == "failed":
+        payload["reason"] = _failure_reason(status)
     _finalize_journal(status, payload)
     return payload
 
@@ -875,22 +894,26 @@ def _finalize_journal(status: sync_state.SyncStatus, payload: dict[str, Any]) ->
     that the work never concluded. The status tool stays read-only with
     respect to the host: this journal write is its one side effect, and a
     journal that cannot be written never breaks the status report.
+
+    On a failed sync the stored result also carries the failure ``reason``
+    (design decision 7 of ``standardize-status-tools``): the journal is the
+    audit trail, and the sync's pipe is its only diagnostic record, so the
+    reason survives the ephemeral ``sync_status`` response here too.
     """
     if status.journal is None:
         return
     if status.phase in (sync_state.SyncPhase.IDLE, sync_state.SyncPhase.RUNNING):
         return
     session, record_id = status.journal
+    result: dict[str, Any] = {
+        "status": payload["status"],
+        "repositories": payload["repositories"],
+        "results": payload["results"],
+    }
+    if payload["status"] == "failed":
+        result["reason"] = payload["reason"]
     try:
-        session_journal.finalize_record(
-            session,
-            record_id,
-            {
-                "status": payload["status"],
-                "repositories": payload["repositories"],
-                "results": payload["results"],
-            },
-        )
+        session_journal.finalize_record(session, record_id, result)
     except session_journal.SessionNotFound:
         logger.warning(
             "journal session %s is gone; sync record %s stays unfinished", session, record_id

@@ -52,6 +52,24 @@ _THREAD_NAME = "mcp-gentoo-sync"
 _UNAVAILABLE_REASON = "the unread-news count could not be taken"
 """The fallback reason when the facade reports a failure without one."""
 
+_FAILURE_TAIL_CAP = 500
+"""The character cap on the failure tail the sync's failed reason carries.
+
+The sync's subprocess pipe is its only diagnostic record (design decision 2
+of ``standardize-status-tools``), so a capped tail rides in the ``reason``;
+``communicate()`` already buffers the full output, so capping what is *kept*
+does not change peak memory. The cap matches :data:`install_runner._TAIL_CAP`.
+"""
+
+_TRUNCATION_MARKER = "[… earlier output truncated]"
+"""Prepended to the failure tail when the output exceeded :data:`_FAILURE_TAIL_CAP`.
+
+The failed reason must never drop content silently — a tail carried into a
+reason respects the truncation conventions for tool output (query-conventions,
+``standardize-status-tools``) — so a capped tail announces that earlier output
+was cut instead of hiding it.
+"""
+
 
 def _spawn(command: list[str]) -> subprocess.Popen[bytes]:
     """Spawn *command*, capturing its streams; the unit suite replaces this.
@@ -114,24 +132,57 @@ def _derive_results(repositories: tuple[str, ...], returncode: int) -> tuple[Rep
     return tuple(RepoSyncResult(repository=repo, returncode=returncode) for repo in targets)
 
 
+def _failure_tail(stdout: bytes | None, stderr: bytes | None) -> str | None:
+    """Decode the bounded failure *tail* of a failed sync — pure.
+
+    The sync's pipe is its only diagnostic record, so this capped tail is the
+    failure's reason (design decision 2 of ``standardize-status-tools``).
+
+    ``emerge --sync`` writes its diagnostics to different streams depending on
+    the failure — confirmed on the QEMU harness: the VCS tool's own errors (a
+    git or rsync fetch that cannot complete) land on **stderr**, while
+    Portage's top-level messages (an unresolvable repository) go to
+    **stdout**. The tail therefore prefers stderr and falls back to stdout, so
+    the reason carries the diagnostic whichever stream it arrived on.
+    ``communicate()`` already buffered the full output, so capping what is
+    kept does not change peak memory. When the output exceeded the cap the
+    tail is prefixed with :data:`_TRUNCATION_MARKER`, so the drop is announced
+    rather than silent. Neither stream carrying output yields ``None`` — the
+    reason then falls back to the exit code alone.
+    """
+    for stream in (stderr, stdout):
+        if not stream:
+            continue
+        text = stream.decode("utf-8", errors="replace").strip()
+        if text:
+            tail = text[-_FAILURE_TAIL_CAP:]
+            return f"{_TRUNCATION_MARKER} {tail}" if len(text) > _FAILURE_TAIL_CAP else tail
+    return None
+
+
 def _run_sync(repositories: tuple[str, ...]) -> None:
     """The background body: spawn ``emerge --sync``, record pid, record outcome.
 
     Runs on the thread :func:`start_sync` spawns. A spawn failure (emerge missing
     or unrunnable) is recorded as a failed sync rather than raised into the void,
-    so ``sync_status`` reports the outcome either way. After a successful
-    outcome the unread-news snapshot is counted and recorded; a failed sync
-    counts nothing — news never rides a failure (design decision 1).
+    so ``sync_status`` reports the outcome either way — its ``OSError`` text
+    riding as the failure tail. A sync that runs but exits non-zero keeps a
+    capped tail of its output — preferring stderr, falling back to stdout, since
+    ``emerge --sync`` writes its diagnostics to different streams depending on
+    the failure — the pipe being the sync's only diagnostic record (design
+    decision 2). After a successful outcome the unread-news snapshot is counted
+    and recorded; a failed sync counts nothing — news never rides a failure
+    (design decision 1).
     """
     command = [EMERGE, "--sync", *repositories]
     try:
         process = _spawn(command)
     except OSError as exc:
         logger.error("could not start %s: %s", " ".join(command), exc)
-        sync_state.record_finish(_derive_results(repositories, 127))
+        sync_state.record_finish(_derive_results(repositories, 127), failure_tail=str(exc))
         return
     sync_state.record_spawned(process.pid)
-    process.communicate()  # drain the streams; per-repo output parsing is deferred
+    stdout, stderr = process.communicate()  # keep the failure tail; per-repo parsing deferred
     logger.debug(
         "%s for %s exited %s",
         " ".join(command),
@@ -139,7 +190,9 @@ def _run_sync(repositories: tuple[str, ...]) -> None:
         process.returncode,
     )
     results = _derive_results(repositories, process.returncode or 0)
-    sync_state.record_finish(results)
+    failed = not all(result.ok for result in results)
+    failure_tail = _failure_tail(stdout, stderr) if failed else None
+    sync_state.record_finish(results, failure_tail=failure_tail)
     if all(result.ok for result in results):
         sync_state.record_news(_count_news())
 

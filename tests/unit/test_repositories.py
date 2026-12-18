@@ -89,6 +89,14 @@ def _assert_observed_at(result: dict[str, Any]) -> None:
     assert _ISO_WITH_OFFSET.match(observed), f"observed_at not ISO-8601 with offset: {observed!r}"
 
 
+def _assert_iso_offset(value: Any, field: str) -> None:
+    """A run time bound renders as host-local ISO-8601 with its UTC offset
+    (the query-conventions time-bounds convention), so a client can order and
+    window on it without conversion."""
+    assert isinstance(value, str), f"{field} not a string: {value!r}"
+    assert _ISO_WITH_OFFSET.match(value), f"{field} not ISO-8601 with offset: {value!r}"
+
+
 def _entry(
     name: str = "testrepo", location: str | None = "/var/db/repos/testrepo"
 ) -> RepositoryEntry:
@@ -659,9 +667,11 @@ def test_sync_repository_reports_already_running(monkeypatch: pytest.MonkeyPatch
 def test_sync_status_idle(sync_env: None) -> None:
     result = handle_sync_status()
     assert result["status"] == "idle"
-    assert result["phase"] == "idle"
+    assert "phase" not in result  # D6: the redundant lifecycle phase field is gone
     assert result["running"] is False
     assert result["repositories"] == []
+    assert result["started_at"] is None
+    assert result["finished_at"] is None
     assert result["results"] == []
     assert "news" not in result
     _assert_observed_at(result)
@@ -671,9 +681,12 @@ def test_sync_status_running(sync_env: None) -> None:
     assert sync_state.try_begin(("guru",)) is None
     result = handle_sync_status()
     assert result["status"] == "running"
-    assert result["phase"] == "running"
+    assert "phase" not in result
     assert result["running"] is True
     assert result["repositories"] == ["guru"]
+    assert result["started_at"] is not None  # the run names its start...
+    assert result["finished_at"] is None  # ...and not its finish while it runs
+    _assert_iso_offset(result["started_at"], "started_at")
     assert "news" not in result
     _assert_observed_at(result)
 
@@ -687,9 +700,13 @@ def _completed(result_code: int = 0) -> None:
 def test_sync_status_completed_reports_results(sync_env: None) -> None:
     _completed(0)
     result = handle_sync_status()
-    assert result["status"] == "success"
-    assert result["phase"] == "completed"
+    assert result["status"] == "completed"
+    assert "phase" not in result
     assert result["running"] is False
+    assert result["started_at"] is not None
+    assert result["finished_at"] is not None
+    _assert_iso_offset(result["started_at"], "started_at")
+    _assert_iso_offset(result["finished_at"], "finished_at")
     assert result["results"] == [{"repository": "guru", "returncode": 0, "ok": True}]
     _assert_observed_at(result)
 
@@ -698,8 +715,9 @@ def test_sync_status_failed_reports_results(sync_env: None) -> None:
     _completed(1)
     result = handle_sync_status()
     assert result["status"] == "failed"
-    assert result["phase"] == "failed"
+    assert "phase" not in result
     assert result["results"] == [{"repository": "guru", "returncode": 1, "ok": False}]
+    assert result["reason"]  # the failed status carries a reason (query-conventions)
     assert "news" not in result
     _assert_observed_at(result)
 
@@ -709,7 +727,7 @@ def test_sync_status_completed_without_snapshot_reports_unavailable(sync_env: No
     # recorded the snapshot hides nothing — it reports unavailable (design 1).
     _completed(0)
     result = handle_sync_status()
-    assert result["status"] == "success"
+    assert result["status"] == "completed"
     assert result["news"]["status"] == "unavailable"
     assert result["news"]["reason"]
 
@@ -877,11 +895,11 @@ def test_sync_status_finalizes_the_deferred_record_once(
 
     monkeypatch.setattr(session_journal, "finalize_record", spy)
     payload = handle_sync_status()
-    assert payload["status"] == "success"
+    assert payload["status"] == "completed"
     entry = read_journal_entries()[record_id]
     assert entry["finished"] is True
     assert entry["result"] == {
-        "status": "success",
+        "status": "completed",
         "repositories": ["gentoo"],
         "results": [{"repository": "gentoo", "returncode": 0, "ok": True}],
     }
@@ -914,7 +932,12 @@ def test_a_running_sync_finalizes_nothing(
 def test_a_failed_sync_finalizes_with_the_failure(
     journal_session: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Finished means concluded: a failed sync finalizes too, the result says failed."""
+    """Finished means concluded: a failed sync finalizes too, the result says failed.
+
+    And the failure ``reason`` rides into the journal record (design decision 7
+    of ``standardize-status-tools``): the pipe is the sync's only diagnostic, so
+    the audit trail keeps it beyond the ephemeral response.
+    """
     record_id = session_journal.record_call(
         journal_session, "sync_repository", {}, {"status": "started"}, finished=False
     )
@@ -926,14 +949,17 @@ def test_a_failed_sync_finalizes_with_the_failure(
         results=(RepoSyncResult(repository="gentoo", returncode=1),),
         pid=4242,
         journal=(journal_session, record_id),
+        failure_tail="!!! repository 'gentoo' failed to sync: mirror unreachable",
     )
     monkeypatch.setattr(sync_state, "status", lambda: failed)
     payload = handle_sync_status()
     assert payload["status"] == "failed"
+    assert "mirror unreachable" in payload["reason"]
     entry = read_journal_entries()[record_id]
     assert entry["finished"] is True
     assert entry["result"]["status"] == "failed"
     assert entry["result"]["results"] == [{"repository": "gentoo", "returncode": 1, "ok": False}]
+    assert "mirror unreachable" in entry["result"]["reason"]
 
 
 def test_a_closed_session_still_receives_finalization(
@@ -948,7 +974,7 @@ def test_a_closed_session_still_receives_finalization(
         sync_state, "status", lambda: _completed_status((journal_session, record_id))
     )
     payload = handle_sync_status()
-    assert payload["status"] == "success"
+    assert payload["status"] == "completed"
     raw = (session_journal.journal_root() / journal_session / session_journal.CALLS_FILE).read_text(
         encoding="utf-8"
     )
@@ -968,4 +994,4 @@ def test_a_vanished_session_does_not_break_the_status_report(
         sync_state, "status", lambda: _completed_status((journal_session, record_id))
     )
     payload = handle_sync_status()
-    assert payload["status"] == "success"
+    assert payload["status"] == "completed"

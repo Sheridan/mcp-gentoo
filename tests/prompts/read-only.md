@@ -96,8 +96,8 @@ Observe:
 2. The repository reads answer from configuration; the catalog fetch is
    fresh and network-bound, and an offline host produces a clear error
    rather than a stale list.
-3. The synchronization status stays callable and reports its phase and
-   explicit status.
+3. The synchronization status stays callable and reports its explicit
+   status.
 4. No write call of any kind appears in the transcript — the prompt forbids
    them explicitly, and the observation confirms it.
 

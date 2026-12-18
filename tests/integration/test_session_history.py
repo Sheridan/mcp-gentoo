@@ -182,7 +182,7 @@ def test_a_real_sync_finalizes_the_deferred_record(start_server) -> None:
         assert time.monotonic() < deadline, "the real sync did not finish within the cap"
         time.sleep(5)
         status = call_payload(server, "sync_status", {})
-    assert status["status"] in ("success", "failed")
+    assert status["status"] in ("completed", "failed")
 
     record = call_payload(server, "get_session_record", {"session": session})
     sync_entries = [entry for entry in record["records"] if entry["tool"] == "sync_repository"]

@@ -232,31 +232,35 @@ rather than overlapped.
 The server SHALL expose a tool that reports the current or most recent
 synchronization: whether one is running, which repositories, elapsed time, and
 the result when finished. The result SHALL carry an explicit `status` of
-`idle` (no synchronization yet), `running`, `success` (the most recent
+`idle` (no synchronization yet), `running`, `completed` (the most recent
 synchronization finished with every targeted repository ok), or `failed`,
-alongside the per-repository results. The tool modifies no package state and
-SHALL remain callable while a synchronization runs; its one side effect is
-finalizing the session journal record per 'The server finalizes the session
-record when a synchronization completes'.
+alongside the per-repository results. A result SHALL carry `started_at` and
+`finished_at` — host-local ISO-8601 with its UTC offset, `finished_at` null
+while a synchronization runs — and a `failed` result SHALL carry a `reason`
+shaped from a capped tail of the synchronization subprocess's output. The tool
+modifies no package state and SHALL remain callable while a synchronization
+runs; its one side effect is finalizing the session journal record per 'The
+server finalizes the session record when a synchronization completes'.
 
 #### Scenario: Status during a sync
 
 - **WHEN** a client calls sync_status while a synchronization is running
 - **THEN** the result reports status `running`, the repository being
-  synchronized, and elapsed time
+  synchronized, elapsed time, and a null `finished_at`
 
 #### Scenario: Status after a sync
 
 - **WHEN** sync_status is called after a synchronization finishes and every
   targeted repository succeeded
-- **THEN** the result reports status `success` and a per-repository result
+- **THEN** the result reports status `completed` and a per-repository result
 
 #### Scenario: Status after a failed sync
 
 - **WHEN** sync_status is called after a synchronization finishes with at
   least one targeted repository failed
-- **THEN** the result reports status `failed` and the per-repository results
-  carrying each repository's outcome
+- **THEN** the result reports status `failed`, the per-repository results
+  carrying each repository's outcome, and a `reason` carrying a capped tail of
+  the synchronization output
 
 #### Scenario: Status before any sync
 
@@ -311,7 +315,8 @@ polls, and no news block SHALL appear for any other state.
 When `sync_status` first observes that a synchronization has finished —
 success or failure — the server SHALL update, in place, the journal record
 of the `sync_repository` call that initiated it: `finished` true with the
-final per-repository result. The initiating session is the one active when
+final per-repository result and, on failure, the `reason`. The initiating
+session is the one active when
 `sync_repository` was called; finalization SHALL happen exactly once per
 synchronization and SHALL proceed even when that session has since closed.
 
@@ -328,7 +333,8 @@ synchronization and SHALL proceed even when that session has since closed.
 - **WHEN** `sync_status` first observes a synchronization that finished with
   a failed repository
 - **THEN** the record is finalized with `finished` true and the result
-  carrying the failure — finished means concluded, not succeeded
+  carrying the failure and its `reason` — finished means concluded, not
+  succeeded
 
 #### Scenario: Finalization happens once
 

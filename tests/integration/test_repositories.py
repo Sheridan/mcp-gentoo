@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import subprocess
 import time
 import uuid
@@ -280,7 +281,85 @@ def test_sync_repository_runs_a_real_sync_and_guards_tree_reads(start_server: An
         time.sleep(5)
         status = _payload(_call(server, "sync_status", {}))
 
-    assert status["phase"] == "completed"
+    assert status["status"] == "completed"
     assert status["repositories"] == []  # auto-sync: no specific repository named
     assert status["results"], "a completed sync reports a result"
     assert all(result["ok"] for result in status["results"])
+
+
+def test_a_failing_sync_reports_the_failure_reason(start_server: Any, tmp_path: Path) -> None:
+    """A sync that fails reports ``failed`` with a reason carrying emerge's diagnostic.
+
+    The sync's subprocess pipe is its only diagnostic record, so the failed
+    ``reason`` carries a capped tail of the output (design decision 2 of
+    ``standardize-status-tools``). The fixture is a local git repository that is
+    removed before the sync, so ``emerge --sync`` fails fast with git's own
+    error — no network, no mirror flakiness. The reason must carry that
+    diagnostic rather than the no-output fallback, which is what confirms the
+    capture targets the stream emerge writes its diagnostics to.
+    """
+    server = start_server()
+    uri = _make_git_fixture(tmp_path)
+    name = _unique_name()
+    try:
+        added = _payload(
+            _call(
+                server,
+                "add_repository_from_url",
+                {"name": name, "url": uri, "sync_type": "git"},
+            )
+        )
+        assert added["status"] == "ok", added
+
+        # Remove the source so the sync cannot fetch from it: a deterministic
+        # failure with git's diagnostic, independent of any network.
+        shutil.rmtree(uri.removeprefix("file://"))
+
+        started = _payload(_call(server, "sync_repository", {"repositories": [name]}))
+        assert started["status"] == "started", started
+
+        deadline = time.monotonic() + SYNC_TIMEOUT_S
+        status = _payload(_call(server, "sync_status", {}))
+        while status["running"]:
+            assert time.monotonic() < deadline, "the failing sync did not finish within the cap"
+            time.sleep(1)
+            status = _payload(_call(server, "sync_status", {}))
+
+        assert status["status"] == "failed", status
+        reason = status["reason"]
+        assert reason, "a failed sync carries a reason"
+        # The reason carries the subprocess tail, not just the no-output
+        # fallback — the capture must target the stream emerge wrote to.
+        assert "no diagnostic output" not in reason, reason
+    finally:
+        _call(server, "remove_repository", {"name": name})
+
+
+def test_syncing_an_unresolvable_repo_reports_its_stdout_diagnostic(start_server: Any) -> None:
+    """A sync of a repository that does not exist fails with emerge's message.
+
+    ``emerge --sync`` reports an unresolvable repository on **stdout** (Portage's
+    top-level message; its stderr stays empty — confirmed on the QEMU harness),
+    so this pins the failure tail's stdout fallback: the reason must carry that
+    diagnostic rather than the no-output fallback. No repository is created, so
+    there is nothing to tear down.
+    """
+    server = start_server()
+    bogus = _unique_name()
+
+    started = _payload(_call(server, "sync_repository", {"repositories": [bogus]}))
+    assert started["status"] == "started", started
+
+    deadline = time.monotonic() + SYNC_TIMEOUT_S
+    status = _payload(_call(server, "sync_status", {}))
+    while status["running"]:
+        assert time.monotonic() < deadline, "the failing sync did not finish within the cap"
+        time.sleep(1)
+        status = _payload(_call(server, "sync_status", {}))
+
+    assert status["status"] == "failed", status
+    reason = status["reason"]
+    assert reason, "a failed sync carries a reason"
+    # stderr is empty for this failure, so a captured tail can only have come
+    # from stdout — the fallback is what carries emerge's diagnostic.
+    assert "no diagnostic output" not in reason, reason

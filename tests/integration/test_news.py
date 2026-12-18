@@ -220,7 +220,7 @@ def news_fixture(start_server: Any, tmp_path: Path) -> Iterator[NewsFixture]:
         assert time.monotonic() < deadline, "the fixture sync did not finish within the cap"
         time.sleep(1)
         status = _payload(_call(server, "sync_status", {}))
-    assert status["phase"] == "completed", status
+    assert status["status"] == "completed", status
     results = {entry["repository"]: entry for entry in status["results"]}
     assert results[name]["ok"], results
 

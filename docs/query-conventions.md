@@ -105,7 +105,7 @@ as host-local ISO-8601 with its UTC offset (the project's timestamp
 convention, ADR 0031). The five status tools are `install_status`,
 `uninstall_status`, `depclean_status`, `sync_status`, and
 `search_status`; the field rides every state they report — idle,
-running, completed, success, failed, cancelled, orphaned, or not_found.
+running, completed, failed, cancelled, orphaned, or not_found.
 
 The anchor is the server's clock on purpose: the history tools window
 over the host's emerge log, which Portage stamps on the host clock, so

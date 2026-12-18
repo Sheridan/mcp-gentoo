@@ -156,6 +156,11 @@ class SyncStatus:
             not be written. :func:`attach_journal` sets it; ``sync_status``
             finalizes the record from it when it first observes a finished
             synchronization (design decision 7 of ``add-session-history``).
+        failure_tail: The bounded tail of the failed sync's subprocess output,
+            set by :func:`record_finish` and ``None`` otherwise — the sync's
+            pipe is its only diagnostic record, so the tail is the failure's
+            reason (design decision 2 of ``standardize-status-tools``). A
+            spawn failure carries the ``OSError`` text instead.
     """
 
     phase: SyncPhase
@@ -166,6 +171,7 @@ class SyncStatus:
     pid: int | None
     news: NewsSnapshot | None = None
     journal: tuple[str, str] | None = None
+    failure_tail: str | None = None
 
     @property
     def elapsed(self) -> float | None:
@@ -327,18 +333,29 @@ def record_spawned(pid: int) -> None:
         _status = replace(_status, pid=pid)
 
 
-def record_finish(results: tuple[RepoSyncResult, ...]) -> None:
+def record_finish(results: tuple[RepoSyncResult, ...], failure_tail: str | None = None) -> None:
     """Record the sync's outcome and clear the PID file.
 
     The phase is :attr:`SyncPhase.COMPLETED` when every result is ``ok`` and
     :attr:`SyncPhase.FAILED` otherwise. The runner always supplies one result
     per repository it was asked to sync, so an empty *results* means an
     auto-sync that reported nothing and counts as completed.
+
+    *failure_tail* is the bounded tail of the failed sync's subprocess output
+    (or the spawn-failure ``OSError`` text) carried into ``sync_status``'s
+    failed ``reason``; the runner passes it only on the failure path, so a
+    completed sync leaves it ``None``.
     """
     global _status
     phase = SyncPhase.COMPLETED if all(result.ok for result in results) else SyncPhase.FAILED
     with _lock:
-        _status = replace(_status, phase=phase, finished_at=time.time(), results=results)
+        _status = replace(
+            _status,
+            phase=phase,
+            finished_at=time.time(),
+            results=results,
+            failure_tail=failure_tail,
+        )
     _clear_pid_file()
     logger.debug("sync finished: %s (%s result(s))", phase, len(results))
 

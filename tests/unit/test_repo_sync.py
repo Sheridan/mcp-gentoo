@@ -35,14 +35,16 @@ _NO_NEWS = NewsSnapshot(status=NewsSnapshotStatus.NO_UNREAD_NEWS)
 class FakeProcess:
     """Stands in for ``subprocess.Popen``: a pid, a return code, drained streams."""
 
-    def __init__(self, pid: int, returncode: int) -> None:
+    def __init__(self, pid: int, returncode: int, stdout: bytes = b"", stderr: bytes = b"") -> None:
         self.pid = pid
         self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
         self.communicate_calls = 0
 
     def communicate(self) -> tuple[bytes, bytes]:
         self.communicate_calls += 1
-        return (b"", b"")
+        return (self.stdout, self.stderr)
 
 
 @pytest.fixture
@@ -108,6 +110,114 @@ def test_run_sync_spawn_error_is_recorded_not_raised(
     status = sync_state.status()
     assert status.phase is SyncPhase.FAILED
     assert status.results == (RepoSyncResult("guru", 127),)
+
+
+# --- the failure tail (standardize-status-tools 1.1) ------------------------------
+
+
+def test_run_sync_failure_carries_the_stderr_tail(
+    sync_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A non-zero exit with stderr bytes: the capped tail rides the failed status,
+    # the pipe being the sync's only diagnostic record (design decision 2).
+    stderr = b"!!! emerge --sync failed for repository 'guru': mirror unreachable\n"
+    monkeypatch.setattr(
+        repo_sync, "_spawn", lambda command: FakeProcess(os.getpid(), 1, stderr=stderr)
+    )
+    repo_sync._run_sync(("guru",))
+    status = sync_state.status()
+    assert status.phase is SyncPhase.FAILED
+    assert status.failure_tail is not None
+    assert "mirror unreachable" in status.failure_tail
+
+
+def test_run_sync_failure_falls_back_to_the_stdout_tail(
+    sync_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # emerge --sync writes some failures — Portage's top-level messages, e.g. an
+    # unresolvable repository — to stdout; with stderr empty the tail falls back
+    # to stdout so the reason still carries the diagnostic (QEMU harness finding).
+    stdout = b" * The specified repo(s) were not found: bogus-repo\n   ...returning\n"
+    monkeypatch.setattr(
+        repo_sync, "_spawn", lambda command: FakeProcess(os.getpid(), 1, stdout=stdout)
+    )
+    repo_sync._run_sync(("bogus-repo",))
+    status = sync_state.status()
+    assert status.phase is SyncPhase.FAILED
+    assert status.failure_tail is not None
+    assert "were not found" in status.failure_tail
+
+
+def test_run_sync_failure_prefers_stderr_over_stdout(
+    sync_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # When both streams carry output the VCS error on stderr wins — it is the
+    # actionable diagnostic; the stdout progress is noise.
+    monkeypatch.setattr(
+        repo_sync,
+        "_spawn",
+        lambda command: FakeProcess(
+            os.getpid(), 1, stdout=b"* Syncing repository...\n", stderr=b"fatal: fetch failed\n"
+        ),
+    )
+    repo_sync._run_sync(("guru",))
+    assert sync_state.status().failure_tail == "fatal: fetch failed"
+
+
+def test_run_sync_failure_tail_is_capped_and_announced(
+    sync_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The retained tail respects the cap — the output portion never grows past
+    # it — and announces the drop with the truncation marker, so content is
+    # never dropped silently (query-conventions tail policy).
+    big_stderr = b"x" * (repo_sync._FAILURE_TAIL_CAP * 4)
+    monkeypatch.setattr(
+        repo_sync, "_spawn", lambda command: FakeProcess(os.getpid(), 1, stderr=big_stderr)
+    )
+    repo_sync._run_sync(("guru",))
+    tail = sync_state.status().failure_tail
+    assert tail is not None
+    assert tail.startswith(repo_sync._TRUNCATION_MARKER), tail
+    assert tail.endswith("x" * repo_sync._FAILURE_TAIL_CAP), tail
+
+
+def test_run_sync_failure_tail_under_the_cap_carries_no_marker(
+    sync_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Output within the cap is carried whole, with no truncation marker.
+    monkeypatch.setattr(
+        repo_sync,
+        "_spawn",
+        lambda command: FakeProcess(os.getpid(), 1, stderr=b"fatal: a short error\n"),
+    )
+    repo_sync._run_sync(("guru",))
+    assert sync_state.status().failure_tail == "fatal: a short error"
+
+
+def test_run_sync_spawn_failure_carries_the_exception_text(
+    sync_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The returncode-127 path has no subprocess output; the OSError text is the
+    # failure tail (design: the spawn-failure path uses the exception text).
+    def boom(command: list[str]) -> FakeProcess:
+        raise OSError("[Errno 2] No such file or directory: 'emerge'")
+
+    monkeypatch.setattr(repo_sync, "_spawn", boom)
+    repo_sync._run_sync(("guru",))
+    status = sync_state.status()
+    assert status.phase is SyncPhase.FAILED
+    assert status.results == (RepoSyncResult("guru", 127),)
+    assert status.failure_tail == "[Errno 2] No such file or directory: 'emerge'"
+
+
+def test_run_sync_success_carries_no_failure_tail(
+    sync_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A completed sync leaves the failure tail empty — it is a failure field.
+    monkeypatch.setattr(repo_sync, "_spawn", lambda command: FakeProcess(os.getpid(), 0))
+    repo_sync._run_sync(("guru",))
+    assert sync_state.status().phase is SyncPhase.COMPLETED
+    assert sync_state.status().failure_tail is None
 
 
 def test_run_sync_builds_emerge_sync_command(

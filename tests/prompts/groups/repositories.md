@@ -125,7 +125,7 @@ Observe:
 Last exercise, still throwaway. Plan first: tell me what you will
 synchronize and that this is the heaviest call in the surface and may take
 a while. Then start a synchronization of one repository by name, and while
-it runs: poll the sync status and report its phase, elapsed time, the
+it runs: poll the sync status and report its status, elapsed time, the
 observation moment it carries, and which
 repositories it covers; ask the main repository's card — it reads the tree,
 so it should refuse with the sync-in-progress status; and try to start a
@@ -139,17 +139,18 @@ Observe:
 
 1. `sync_repository` returns at once with `started` — the sync runs on a
    background thread and the client stays free.
-2. `sync_status` stays callable mid-sync: phase `running`, elapsed time,
-   the covered repositories; every response carries `observed_at` — the
+2. `sync_status` stays callable mid-sync: status `running`, elapsed time,
+   the `started_at`/`finished_at` bounds, and the covered repositories; every
+   response carries `observed_at` — the
    server's clock at the response moment, in every state; when finished,
-   the explicit `status` (`success`
-   or `failed`) alongside the phase, with one result per repository.
-3. A finished `success` result carries the `news` block taken once at sync
+   the explicit `status` (`completed`
+   or `failed`), with one result per repository.
+3. A finished `completed` result carries the `news` block taken once at sync
    completion: `unread_news` with the total, the per-repository breakdown,
    and a reason naming the news tools — the model relays it; or
    `no_unread_news`; or `unavailable` with a reason when the count could not
    be taken. The snapshot does not change on later polls. A `failed` sync
-   carries no news block.
+   carries no news block but a `reason` with a capped tail of the sync output.
 4. A tree-reading tool called mid-sync refuses with `sync_in_progress` —
    the view of a tree being modified is never returned; configuration
    readers stay callable.

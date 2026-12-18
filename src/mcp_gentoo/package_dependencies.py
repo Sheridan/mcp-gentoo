@@ -18,17 +18,15 @@ MCP clients see as the tool description — one source of truth for both.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from mcp_gentoo import portage_read, sync_state
 from mcp_gentoo.portage_read import DependencyResult, DepType
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
-
-logger = logging.getLogger(__name__)
 
 
 def _report(package: str, version: str | None, dep_type: DepType) -> dict[str, Any]:
@@ -230,12 +228,5 @@ TOOL_NAMES: tuple[str, ...] = tuple(name for name, _ in _TOOL_HANDLERS)
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the five dependency tools on *server*.
-
-    No description string is passed: the SDK takes each handler's
-    docstring, which keeps the client-facing description and the API
-    reference in sync by construction.
-    """
-    for name, handler in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name)
-        logger.debug("registered tool %s", name)
+    """Register the five dependency tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

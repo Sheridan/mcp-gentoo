@@ -36,7 +36,6 @@ MCP clients see as the tool description — one source of truth for both.
 from __future__ import annotations
 
 import functools
-import logging
 import re
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
@@ -52,11 +51,10 @@ from mcp_gentoo.portage_read import (
 )
 from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.sync_guard import guard_during_sync
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
-
-logger = logging.getLogger(__name__)
 
 # The scan runner lives in the shared module (add-package-search task 2.1);
 # the private aliases keep this module's handlers — and its unit tests,
@@ -466,12 +464,7 @@ TOOL_NAMES: tuple[str, ...] = tuple(name for name, _ in _TOOL_HANDLERS)
 def register(server: MCPServer[None]) -> None:
     """Register the four USE-flag tools on *server*.
 
-    No description string is passed: the SDK takes each handler's
-    docstring, which keeps the client-facing description and the API
-    reference in sync by construction. The scanning handlers carry a
-    ``Context`` parameter the SDK injects at call time and keeps out of
-    the tool's JSON schema.
+    The scanning handlers carry a ``Context`` parameter the SDK injects at
+    call time and keeps out of the tool's JSON schema.
     """
-    for name, handler in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name)
-        logger.debug("registered tool %s", name)
+    register_tools(server, _TOOL_HANDLERS)

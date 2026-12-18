@@ -27,6 +27,7 @@ from mcp_gentoo.portage_masks import (
     WriteResult,
     WriteStatus,
 )
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -326,12 +327,5 @@ TOOL_NAMES: tuple[str, ...] = tuple(name for name, _ in _TOOL_HANDLERS)
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the masking tools on *server*.
-
-    No description string is passed: the SDK takes each handler's
-    docstring, which keeps the client-facing description and the API
-    reference in sync by construction.
-    """
-    for name, handler in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name)
-        logger.debug("registered tool %s", name)
+    """Register the masking tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

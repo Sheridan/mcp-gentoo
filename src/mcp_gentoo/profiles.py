@@ -39,6 +39,7 @@ from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_read import CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT
 from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.sync_guard import guard_during_sync
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -1226,11 +1227,5 @@ TOOL_NAMES: tuple[str, ...] = tuple(name for name, _ in _TOOL_HANDLERS)
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the profile tools on *server*.
-
-    No description string is passed: the SDK takes each handler's docstring,
-    keeping the client-facing description and the API reference in sync.
-    """
-    for name, handler in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name)
-        logger.debug("registered tool %s", name)
+    """Register the profile tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

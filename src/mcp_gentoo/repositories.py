@@ -387,7 +387,7 @@ def handle_get_repository_info(name: str) -> dict[str, Any]:
 
 
 class AddStatus(StrEnum):
-    """The outcome of one add-repository call.
+    """The outcome of one add_repository call.
 
     ``ok`` configured the repository. The refusals are the distinct outcomes the
     spec separates: the name is ``already_configured``, absent from the catalog
@@ -622,7 +622,7 @@ def handle_add_repository_from_url(
 
 
 class RemoveStatus(StrEnum):
-    """The outcome of one remove-repository call.
+    """The outcome of one remove_repository call.
 
     ``ok`` removed the repository. The refusals are the distinct outcomes the
     spec separates: no such repository (``not_found``), the main repository
@@ -764,7 +764,7 @@ def handle_sync_repository(repositories: list[str] | None = None) -> dict[str, A
         "reason": f"synchronization of {scope} started in the background; poll sync_status for progress",
     }
     # The deferred record (design decision 7): the call is journaled
-    # unfinished with its immediate result; sync-status finalizes it in place
+    # unfinished with its immediate result; sync_status finalizes it in place
     # when it first observes the finished synchronization, through the journal
     # reference attached to the sync tracker.
     record_id = session_journal.record_success(

@@ -68,7 +68,7 @@ See proposal.md — Why. The current state that shapes the approach:
    avoids EXDEV and works under any `PrivateTmp` posture. Procfs and sysfs do
    not support rename-over, so edits there take an in-place open-and-write
    path; the mount type comes from `/proc/self/mountinfo` (the same data the
-   list-mounts tool exposes). Verified on the target host (Gentoo 2.18,
+   list_mounts tool exposes). Verified on the target host (Gentoo 2.18,
    2026-12-11, as root): (a) rename-over a `/proc/sys/kernel/*` file fails
    with **EXDEV (18)**, "Invalid cross-device link" — the same errno a real
    cross-device rename produces, which is why the mount table, not the

@@ -19,7 +19,7 @@ read-only.
 
 #### Scenario: A call lists every configured repository
 
-- **WHEN** a client calls the list-repositories tool
+- **WHEN** a client calls the list_repositories tool
 - **THEN** the result carries one entry per configured repository, sorted by
   name, each with its name, location, sync type, sync URI, auto-sync flag,
   priority, main flag, masters, aliases, and volatile flag
@@ -33,7 +33,7 @@ repository's name, description, and source (sync type and URI).
 
 #### Scenario: A call lists the available repositories
 
-- **WHEN** a client calls the list-available-repositories tool and the remote
+- **WHEN** a client calls the list_available_repositories tool and the remote
   catalog is reachable
 - **THEN** the result carries one entry per catalog repository with its name,
   description, and source type and URI
@@ -54,7 +54,7 @@ on the host and SHALL NOT synchronize it.
 
 #### Scenario: A catalog repository is added
 
-- **WHEN** a client calls add-repository with the name of a catalog entry whose
+- **WHEN** a client calls add_repository with the name of a catalog entry whose
   VCS tool is present
 - **THEN** the repository is configured on the host and the tool reports success
   without synchronizing it
@@ -87,7 +87,7 @@ and SHALL verify the matching VCS tool is present.
 
 #### Scenario: A git URI is added
 
-- **WHEN** a client calls add-repository-by-url with a git:// URI whose tool is
+- **WHEN** a client calls add_repository_from_url with a git:// URI whose tool is
   present and whose probe confirms a repository
 - **THEN** the repository is configured with sync type git
 
@@ -111,7 +111,7 @@ orphaned and are left to other tools.
 
 #### Scenario: A repository is removed
 
-- **WHEN** a client calls remove-repository for a repository that passes every
+- **WHEN** a client calls remove_repository for a repository that passes every
   guard
 - **THEN** its configuration and tree contents are deleted and the tool reports
   success
@@ -124,26 +124,26 @@ orphaned and are left to other tools.
 
 ### Requirement: Repository removal is guarded
 
-The remove-repository tool SHALL refuse rather than delete: the main
+The remove_repository tool SHALL refuse rather than delete: the main
 repository; any repository that another installed repository names as a master;
 and any repository that is currently synchronizing. Each refusal SHALL carry a
 distinct reason.
 
 #### Scenario: The main repository is refused
 
-- **WHEN** remove-repository is called for the main repository
+- **WHEN** remove_repository is called for the main repository
 - **THEN** the tool refuses with a main-repository reason and deletes nothing
 
 #### Scenario: A repository that is another's master is refused
 
-- **WHEN** remove-repository is called for a repository another installed
+- **WHEN** remove_repository is called for a repository another installed
   repository names as its master
 - **THEN** the tool refuses with a reason naming the dependent repository and
   deletes nothing
 
 #### Scenario: A syncing repository is refused
 
-- **WHEN** remove-repository is called for a repository that is currently
+- **WHEN** remove_repository is called for a repository that is currently
   synchronizing
 - **THEN** the tool refuses with a sync-in-progress reason and deletes nothing
 
@@ -157,21 +157,21 @@ carries a git layout.
 
 #### Scenario: A synced repository's meta is reported
 
-- **WHEN** a client calls repository-info for a synchronized repository
+- **WHEN** a client calls get_repository_info for a synchronized repository
 - **THEN** the result carries its configuration facts, a tree state of synced,
   a last-sync time, its self-reported name, and category, package, and version
   counts
 
 #### Scenario: A just-added repository is reported unsynced
 
-- **WHEN** repository-info is called for a repository configured but never
+- **WHEN** get_repository_info is called for a repository configured but never
   synchronized
 - **THEN** the tree state is unsynced and the result notes the repository must
   be synchronized before it carries packages
 
 #### Scenario: An unknown repository is reported
 
-- **WHEN** repository-info is called for a name that is not installed
+- **WHEN** get_repository_info is called for a name that is not installed
 - **THEN** the tool reports a not-found status
 
 ### Requirement: The server synchronizes repositories asynchronously
@@ -184,14 +184,14 @@ and SHALL NOT be aborted.
 
 #### Scenario: Sync-everything starts
 
-- **WHEN** a client calls sync-repository with no repository named and no sync
+- **WHEN** a client calls sync_repository with no repository named and no sync
   is running
 - **THEN** a background synchronization of the auto-sync repositories starts and
   the tool reports that it started
 
 #### Scenario: Syncing named repositories
 
-- **WHEN** sync-repository is called with repository names
+- **WHEN** sync_repository is called with repository names
 - **THEN** those repositories are synchronized regardless of their auto-sync
   flag
 
@@ -203,13 +203,13 @@ and SHALL NOT be aborted.
 ### Requirement: Only one synchronization runs at a time
 
 The server SHALL serialize synchronization: while one runs, a further
-sync-repository call SHALL NOT start a second. The synchronization state SHALL
+sync_repository call SHALL NOT start a second. The synchronization state SHALL
 persist across a server restart so a still-running subprocess is detected
 rather than overlapped.
 
 #### Scenario: A second sync is refused while one runs
 
-- **WHEN** sync-repository is called while a synchronization is running
+- **WHEN** sync_repository is called while a synchronization is running
 - **THEN** the tool reports an already-running status with the running
   repository's details and starts nothing
 
@@ -229,11 +229,11 @@ a synchronization runs.
 
 #### Scenario: Status during a sync
 
-- **WHEN** a client calls sync-status while a synchronization is running
+- **WHEN** a client calls sync_status while a synchronization is running
 - **THEN** the result reports running, the repository being synchronized, and
   elapsed time
 
 #### Scenario: Status after a sync
 
-- **WHEN** sync-status is called after a synchronization finishes
+- **WHEN** sync_status is called after a synchronization finishes
 - **THEN** the result reports the completed state and a per-repository result

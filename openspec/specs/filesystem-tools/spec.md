@@ -388,12 +388,12 @@ during a synchronization and on protected paths.
 
 #### Scenario: Mounts are listed
 
-- **WHEN** the list-mounts tool is called
+- **WHEN** the list_mounts tool is called
 - **THEN** every mount point is reported with source, type, and read-only flag
 
 #### Scenario: Mounts are listed during a sync
 
-- **WHEN** the list-mounts tool is called while a synchronization runs
+- **WHEN** the list_mounts tool is called while a synchronization runs
 - **THEN** the tool proceeds normally
 
 ### Requirement: Path arguments must be fully specified absolute paths

@@ -137,7 +137,7 @@
 
 - [x] 6.1 Carry the originating session and record id from the deferred
   `sync_repository` registration through the sync tracker, and have
-  `sync-status` finalize the record in place on first observation of a
+  `sync_status` finalize the record in place on first observation of a
   finished synchronization — success and failure alike — exactly once,
   targeting a closed session without reactivating it, leaving a daemon death
   before observation as `finished: false`. Verify: unit tests cover the

@@ -35,7 +35,7 @@ shapes this design:
 **Goals:**
 
 - An explicit `status` (`idle`/`running`/`success`/`failed`) on the
-  sync-status result, additive — existing fields keep their meaning.
+  sync_status result, additive — existing fields keep their meaning.
 - A frozen unread-news snapshot taken once at sync completion, reported as a
   `news` block on success, shaped for LLM attention.
 - Unit-testable without Gentoo or Portage: the news counter goes through the

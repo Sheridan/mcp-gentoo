@@ -58,7 +58,7 @@ modified ones; `skip_specs` does not apply.
 - `filesystem-protection`: the configured data directory joins the effective
   protected set — file-tool mutations under it refuse, reads stay open, and
   the protection cannot be removed through configuration.
-- `repositories`: `sync-status` finalizes the initiating session's journal
+- `repositories`: `sync_status` finalizes the initiating session's journal
   record on first observation of sync completion; its read-only wording is
   qualified by that one side effect.
 
@@ -67,7 +67,7 @@ modified ones; `skip_specs` does not apply.
 - **Code**: a new session-history module and registry module; registration in
   `server.py`; a shared gate-and-record hook used by ~24 mutation tools across
   eight registry modules; `config.py` for `[paths]`; `path_protection.py` for
-  the data directory; a finalization hook in the sync-status path.
+  the data directory; a finalization hook in the sync_status path.
 - **Deployment/configuration**: a new `[paths] data` key, documented in
   `deployment/config.example.toml`; the daemon creates the persistent data
   directory at startup.

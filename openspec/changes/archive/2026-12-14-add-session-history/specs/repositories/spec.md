@@ -4,31 +4,31 @@
 
 ### Requirement: The server finalizes the session record when a synchronization completes
 
-When `sync-status` first observes that a synchronization has finished —
+When `sync_status` first observes that a synchronization has finished —
 success or failure — the server SHALL update, in place, the journal record
-of the `sync-repository` call that initiated it: `finished` true with the
+of the `sync_repository` call that initiated it: `finished` true with the
 final per-repository result. The initiating session is the one active when
-`sync-repository` was called; finalization SHALL happen exactly once per
+`sync_repository` was called; finalization SHALL happen exactly once per
 synchronization and SHALL proceed even when that session has since closed.
 
 #### Scenario: A successful sync finalizes the record
 
-- **WHEN** `sync-status` is called after a successful synchronization and
+- **WHEN** `sync_status` is called after a successful synchronization and
   the initiating session's journal carries the unfinished record of that
-  `sync-repository` call
+  `sync_repository` call
 - **THEN** the record is updated in place to `finished` true carrying the
   per-repository result
 
 #### Scenario: A failed sync finalizes the record
 
-- **WHEN** `sync-status` first observes a synchronization that finished with
+- **WHEN** `sync_status` first observes a synchronization that finished with
   a failed repository
 - **THEN** the record is finalized with `finished` true and the result
   carrying the failure — finished means concluded, not succeeded
 
 #### Scenario: Finalization happens once
 
-- **WHEN** `sync-status` is polled again after the record was finalized
+- **WHEN** `sync_status` is polled again after the record was finalized
 - **THEN** the record is unchanged and no duplicate entry appears
 
 #### Scenario: A closed session still receives finalization
@@ -53,25 +53,25 @@ record when a synchronization completes'.
 
 #### Scenario: Status during a sync
 
-- **WHEN** a client calls sync-status while a synchronization is running
+- **WHEN** a client calls sync_status while a synchronization is running
 - **THEN** the result reports status `running`, the repository being
   synchronized, and elapsed time
 
 #### Scenario: Status after a sync
 
-- **WHEN** sync-status is called after a synchronization finishes and every
+- **WHEN** sync_status is called after a synchronization finishes and every
   targeted repository succeeded
 - **THEN** the result reports status `success` and a per-repository result
 
 #### Scenario: Status after a failed sync
 
-- **WHEN** sync-status is called after a synchronization finishes with at
+- **WHEN** sync_status is called after a synchronization finishes with at
   least one targeted repository failed
 - **THEN** the result reports status `failed` and the per-repository results
   carrying each repository's outcome
 
 #### Scenario: Status before any sync
 
-- **WHEN** sync-status is called and no synchronization has run since the
+- **WHEN** sync_status is called and no synchronization has run since the
   server started
 - **THEN** the result reports status `idle` and stays callable

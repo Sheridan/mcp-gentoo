@@ -14,7 +14,7 @@ accepted on the tool check alone.
 
 #### Scenario: A git URI is added
 
-- **WHEN** a client calls add-repository-by-url with a git:// URI whose tool is
+- **WHEN** a client calls add_repository_from_url with a git:// URI whose tool is
   present and whose probe confirms a repository
 - **THEN** the repository is configured with sync type git
 

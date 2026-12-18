@@ -44,6 +44,7 @@ nav:
   - Logging: logging.md
   - Test packages: test-packages.md
   - Portage API traps: portage-api-traps.md
+  - Git workflow: git-workflow.md
   - API Reference: api-reference.md
   - Architecture Decision Records:
       - "0001 — Portage via system site-packages": adr/0001-portage-system-site-packages.md
@@ -80,6 +81,7 @@ nav:
       - "0032 — the session-gate boundary: every host writer is gated and journaled": adr/0032-the-session-gate-boundary.md
       - "0033 — the configuration file is the single source of served values": adr/0033-config-single-source-and-unit-notation.md
       - "0034 — the test tiers' place in CI": adr/0034-ci-test-tier-placement.md
+      - "0035 — change-per-branch with PR integration": adr/0035-git-branch-workflow.md
 
 markdown_extensions:
   - toc:

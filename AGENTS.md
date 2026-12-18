@@ -18,3 +18,4 @@ acting on it; this file deliberately does not restate the rules.
 | Docs | Markdown, English, `make doc`; ADRs are short, numbered, English, in `docs/adr/` — read existing ones before contradicting, add one for load-bearing decisions |
 | Tools catalog | `README.md` `## Tools`, between the `tools:start`/`tools:end` markers — domains → module tables → per-capability docs pages; the update rule lives in `openspec/config.yaml` `rules.tasks` |
 | Change process | `openspec/` — proposals, designs, specs, tasks; project context and per-artifact rules in `openspec/config.yaml` |
+| Git workflow | `docs/git-workflow.md` — pipeline, phase gates, `<login>/<slug>` naming, snapshot principle; lifecycle actions in `openspec/config.yaml`; rationale: `docs/adr/0035-git-branch-workflow.md` |

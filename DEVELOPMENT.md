@@ -53,6 +53,7 @@ story: [INSTALL.md](INSTALL.md) and [docs/deployment.md](docs/deployment.md).
 | `make test` | unit tests on the host — the integration suite runs in the QEMU VM (`make qemu_test`) |
 | `make test-unit` | unit tests on the host — no Gentoo or Portage needed |
 | `make check` | everything above, including `make doctor` (host-only) |
+| `make audit` | audit the locked dependency tree for known CVEs (`uv export` → `pip-audit` over PyPI/OSV; needs network — deliberately outside `make check`, so the host check stays network-free) |
 | `make doc` | build the documentation site (mkdocs) |
 | `make clean` | empty `trash/` (scratch and tool caches) |
 | `make clean_all` | owner-only full reset: clean + `.qemu/` + `.venv` |
@@ -70,6 +71,35 @@ empties it — the QEMU environment's scratch (ISO cache, storage disks, run
 overlay, logs) is recreated on demand. `make clean_all` goes further (the
 durable QEMU state in `.qemu/`, after stopping a running VM, and `.venv`)
 and is the one documented exception to ".venv stays at the project root".
+
+## Continuous integration
+
+Every push to any branch and every pull request is validated remotely by
+GitHub Actions. `.github/workflows/ci.yml` runs one `check` job on
+`ubuntu-latest`: it builds a plain venv from the committed lock
+(`uv sync --locked` — a stale lock fails the run, which is the drift
+check by design) and runs `make lint`, `make typecheck`, and `make audit`.
+Two more workflows share the triggers: `.github/workflows/codeql.yml`
+(CodeQL analysis of the Python sources; findings land in the Security
+tab) and `.github/dependabot.yml` (weekly update PRs for the `uv` lock
+and the workflow action pins).
+
+What deliberately does not run in CI (see
+[ADR 0034](docs/adr/0034-ci-test-tier-placement.md)):
+
+- `make install`, `make check`, `make doctor` — they need the system
+  `portage` ([ADR 0001](docs/adr/0001-portage-system-site-packages.md))
+  and the runners are not Gentoo; the host gate stays the full local
+  check.
+- `make test-unit` — 18 unit tests still import the system Portage;
+  they stay host-side until a follow-up change makes them independent
+  (ADR 0034).
+- `make qemu_test` — the integration tier needs KVM, which
+  GitHub-hosted runners do not expose
+  ([ADR 0014](docs/adr/0014-qemu-test-environment.md)).
+
+The audit step needs network (PyPI/OSV); an outage shows up as a visible,
+rerunnable CI failure — not a silent one.
 
 ## GitHub issue workflow
 

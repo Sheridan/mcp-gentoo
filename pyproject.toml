@@ -21,6 +21,7 @@ dev = [
     "mkdocs",
     "mkdocstrings-python",
     "mypy",
+    "pip-audit",
     "pytest",
     "ruff",
 ]
@@ -52,12 +53,81 @@ select = [
     "I",    # isort: import order
     "UP",   # pyupgrade: modern syntax for the supported floor
     "T20",  # flake8-print: no print() in src/ and tests/; tools/ exempt below
+    "S",    # flake8-bandit: security lint, one tool for local and CI alike
 ]
 
 [tool.ruff.lint.per-file-ignores]
 # tools/ holds CLI helpers whose whole job is writing to stdout.
 # The exemption is deliberately narrow: src/ and tests/ keep T20.
 "tools/**" = ["T20"]
+
+# The S (flake8-bandit) findings were triaged rule by rule (openspec
+# change add-ci-pipeline). Every src/ exemption below is a reviewed false
+# positive on a file where the rule fired, scoped to that one file, so the
+# rest of S stays live across src/ (shell=True, tarfile slips, pickle,
+# eval, partial process paths, …). Rule justifications:
+# - S101: assert narrows types for mypy-strict against documented internal
+#   invariants ("the handler validated it", "_spawn always pipes stdout");
+#   no assert in src/ validates external input.
+# - S105: the "token"-named values are non-secrets — the documented dev
+#   placeholder, the AccessToken marker — or parser tokens (license-accept
+#   algebra, SRC_URI words); the name collides, the value is not a
+#   credential.
+# - S108: /tmp/mcp-gentoo is the documented extraction scratch root
+#   (/tmp is cleared on reboot, so the cache policy is free).
+# - S310: deliberate URL opens — url_fetch enforces the scheme allowlist
+#   on entry and every redirect hop; the catalog fetch is a pinned HTTPS
+#   URL.
+# - S314: the XML is local Portage-tree metadata and the official Gentoo
+#   catalog over HTTPS. stdlib expat resolves no external entities (no
+#   XXE), and a malicious overlay could run root ebuilds regardless — XML
+#   parsing is not this server's weak link. defusedxml would add a
+#   runtime dependency for no meaningful gain here.
+# - S603: fixed-argv subprocess is the project's core function, behind the
+#   ADR 0012/0016/0019 seams; argv is built internally from typed data,
+#   never from untrusted input, and no shell is involved.
+"src/mcp_gentoo/auth.py" = ["S105"]
+"src/mcp_gentoo/config.py" = ["S105"]
+"src/mcp_gentoo/file_tools.py" = ["S101"]
+"src/mcp_gentoo/host_info.py" = ["S603"]
+"src/mcp_gentoo/html_convert.py" = ["S603"]
+"src/mcp_gentoo/install_runner.py" = ["S101", "S603"]
+"src/mcp_gentoo/package_build_diagnostics.py" = ["S101"]
+"src/mcp_gentoo/package_documentation.py" = ["S101", "S603"]
+"src/mcp_gentoo/package_source_extraction.py" = ["S101"]
+"src/mcp_gentoo/package_use_flags.py" = ["S101"]
+"src/mcp_gentoo/portage_compat.py" = ["S101"]
+"src/mcp_gentoo/portage_files.py" = ["S603"]
+"src/mcp_gentoo/portage_licenses.py" = ["S105"]
+"src/mcp_gentoo/portage_read.py" = ["S314"]
+"src/mcp_gentoo/profiles.py" = ["S101", "S603"]
+"src/mcp_gentoo/repo_catalog.py" = ["S310", "S314"]
+"src/mcp_gentoo/repo_sync.py" = ["S603"]
+"src/mcp_gentoo/repo_vcs.py" = ["S603"]
+"src/mcp_gentoo/session_history.py" = ["S101"]
+"src/mcp_gentoo/source_extraction.py" = ["S101", "S105", "S108", "S603"]
+"src/mcp_gentoo/text_modes.py" = ["S101"]
+"src/mcp_gentoo/toolchains.py" = ["S603"]
+"src/mcp_gentoo/url_fetch.py" = ["S310"]
+
+# tests/ exercises the security surface with test-local data; every
+# finding is a test idiom, and the exemption stops at the rules that
+# fired — the rest of S stays live in tests/ too:
+# - S101: assert is the test idiom.
+# - S103: fixtures chmod 0o755 to mirror real Portage directory modes.
+# - S104: the wildcard-bind tests assert the server refuses 0.0.0.0/::.
+# - S105/S106/S107: inert unit-test credentials — the committed
+#   placeholder is deliberately not a secret (ADR 0033).
+# - S108: /tmp and simulated Portage paths (/var/tmp/portage/…),
+#   including string literals inside assertions.
+# - S110: best-effort fixture teardown — the server is going away anyway.
+# - S310: the distfile-seeding helper downloads only after its own
+#   http/https check.
+# - S324: md5 builds config-protect fixture records — Portage's own
+#   record format.
+# - S603/S607: fixed-argv invocations of system tools (git, sleep,
+#   emerge) by name, inside the integration suite.
+"tests/**" = ["S101", "S103", "S104", "S105", "S106", "S107", "S108", "S110", "S310", "S324", "S603", "S607"]
 
 [tool.mypy]
 python_version = "3.12"

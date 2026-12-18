@@ -1,0 +1,15 @@
+# Weekly update PRs (design decision 6 in the add-ci-pipeline change):
+# "uv" is the only ecosystem that parses uv.lock correctly — the "pip"
+# ecosystem has a known CVE blind spot for it — and the github-actions
+# entry keeps the workflow action pins current. No auto-merge, no version
+# grouping: deliberate v1 minimalism.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

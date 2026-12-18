@@ -5,7 +5,9 @@
 # further (host .venv — a deliberate exception to ".venv stays at the
 # root"). Test strategy: `make test` / `make check` run the unit tests on
 # the host; the integration suite runs in the QEMU VM via `make qemu_test`
-# (docs/adr/0014).
+# (docs/adr/0014). Audit strategy: `make audit` checks the locked
+# dependency tree against PyPI/OSV (pip-audit, needs network) and stays
+# deliberately out of `check`, so the host check remains network-free.
 # The venv needs --system-site-packages so the system `portage` is
 # importable (design decision 2); `install` owns that flag so nobody has to
 # remember it.
@@ -17,7 +19,7 @@ UV := uv
 QEMU := tests/qemu
 
 .PHONY: install lint format typecheck test test-unit doc \
-        clean clean_all release run sudo_run check doctor \
+        clean clean_all release run sudo_run check doctor audit \
         qemu_create qemu_start qemu_stop qemu_ssh qemu_test qemu_serve \
         qemu_emerge qemu_logs qemu_connect_info qemu_vnc
 
@@ -113,6 +115,18 @@ check: install lint typecheck test-unit doctor
 ## Preflight: verify this environment can support the project.
 doctor:
 	$(UV) run python tools/check_env.py
+
+## Audit the locked dependency tree for known vulnerabilities (pip-audit
+## against PyPI/OSV). Exports the lock into trash/ (scratch convention —
+## `make clean` sweeps it) and audits every pinned package, dev group
+## included. --locked makes a stale lock fail here loudly instead of being
+## silently re-locked. Needs network — deliberately not part of `check`,
+## so the host check stays network-free.
+audit:
+	mkdir -p trash
+	$(UV) export --format requirements.txt --locked --no-emit-project \
+		--no-hashes -o trash/requirements-audit.txt >/dev/null
+	$(UV) run pip-audit -r trash/requirements-audit.txt --no-deps
 
 ## --- QEMU test environment (openspec change add-qemu-testing, ADR 0014) ----
 ## Thin wrappers over tests/qemu/*.sh; the Makefile holds no build logic.

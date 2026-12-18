@@ -1,0 +1,45 @@
+# Per-commit CI: every push to any branch and every pull request is
+# validated remotely — lint, strict types, dependency audit — through the
+# Makefile targets, no CI-only behavior. The venv is plain: no
+# --system-site-packages, no Portage — `uv sync --locked` recreates the
+# environment from the committed lock and fails when the lock is stale,
+# which is the drift check by design. What deliberately does not run here
+# — and why — docs/adr/0034-ci-test-tier-placement.md.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# One run per workflow per ref; a newer push to the same branch cancels the
+# in-progress one (design decision 1 in the add-ci-pipeline change).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # A single job with named steps: one cached uv setup serves every step,
+  # and the step names give failure attribution (design decision 8).
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      # checkout must run before setup-uv whenever repository content is
+      # needed (setup-uv reads pyproject.toml/uv.lock for its cache key).
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Sync dependencies (locked)
+        run: uv sync --locked
+      - name: Lint (ruff check + format)
+        run: make lint
+      - name: Type-check (mypy strict)
+        run: make typecheck
+      - name: Dependency audit (pip-audit)
+        run: make audit

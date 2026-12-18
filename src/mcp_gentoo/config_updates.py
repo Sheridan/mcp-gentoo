@@ -50,6 +50,7 @@ from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_config_updates import OwnedRecord
 from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.source_extraction import DEFAULT_SCRATCH_ROOT
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -1420,12 +1421,5 @@ TOOL_NAMES: tuple[str, ...] = tuple(name for name, _, _ in _TOOL_HANDLERS)
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the config-file-updates tools on *server*.
-
-    No description string is passed: the SDK takes each handler's docstring,
-    which keeps the client-facing description and the API reference in sync
-    by construction.
-    """
-    for name, handler, annots in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name, annotations=annots)
-        logger.debug("registered tool %s", name)
+    """Register the config-file-updates tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

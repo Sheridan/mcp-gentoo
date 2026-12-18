@@ -57,6 +57,7 @@ from mcp_gentoo.fs_io import (
 )
 from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_error
 from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -733,12 +734,5 @@ TOOL_NAMES: tuple[str, ...] = tuple(name for name, _, _ in _TOOL_HANDLERS)
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the two search tools on *server*.
-
-    No description string is passed: the SDK takes each handler's
-    docstring, which keeps the client-facing description and the API
-    reference in sync by construction.
-    """
-    for name, handler, tool_annotations in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name, annotations=tool_annotations)
-        logger.debug("registered tool %s", name)
+    """Register the two search tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

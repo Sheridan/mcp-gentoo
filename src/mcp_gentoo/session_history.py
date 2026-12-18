@@ -22,7 +22,6 @@ the tool's summary verbatim into the README catalog.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -39,8 +38,7 @@ from mcp_gentoo.session_journal import (
     session_already_active_reason,
 )
 from mcp_gentoo.text_modes import resolve_head_tail_lines
-
-logger = logging.getLogger(__name__)
+from mcp_gentoo.tool_registry import register_tools
 
 OK = "ok"
 """The success status, per the project-wide convention."""
@@ -492,12 +490,5 @@ TOOL_NAMES: tuple[str, ...] = tuple(name for name, _, _ in _TOOL_HANDLERS)
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the session-history tools on *server*.
-
-    No description string is passed: the SDK takes each handler's docstring,
-    which keeps the client-facing description and the API reference in sync
-    by construction.
-    """
-    for name, handler, tool_annotations in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name, annotations=tool_annotations)
-        logger.debug("registered tool %s", name)
+    """Register the session-history tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

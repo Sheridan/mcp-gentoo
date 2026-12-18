@@ -41,6 +41,7 @@ from mcp_gentoo.config_updates import ConfigUpdateSnapshot, ConfigUpdateSnapshot
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import ActiveRun, RunKind
 from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotStatus
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -689,12 +690,5 @@ TOOL_NAMES: tuple[str, ...] = tuple(name for name, _, _ in _TOOL_HANDLERS)
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the installation tools on *server*.
-
-    No description string is passed: the SDK takes each handler's docstring,
-    which keeps the client-facing description and the API reference in sync by
-    construction.
-    """
-    for name, handler, tool_annotations in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name, annotations=tool_annotations)
-        logger.debug("registered tool %s", name)
+    """Register the installation tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

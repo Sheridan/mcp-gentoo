@@ -44,6 +44,7 @@ from mcp_gentoo import (
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind
 from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -901,15 +902,8 @@ def handle_uninstall_status(offset: int = 0, limit: int | None = None) -> dict[s
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the removal tools on *server*.
-
-    No description string is passed: the SDK takes each handler's docstring,
-    which keeps the client-facing description and the API reference in sync by
-    construction.
-    """
-    for name, handler, tool_annotations in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name, annotations=tool_annotations)
-        logger.debug("registered tool %s", name)
+    """Register the removal tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)
 
 
 _TOOL_HANDLERS: tuple[tuple[str, Any, ToolAnnotations], ...] = (

@@ -68,6 +68,7 @@ from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_erro
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.query_args import require_page, require_read_window, resolve_default_limit
 from mcp_gentoo.text_modes import resolve_head_tail_lines
+from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -2366,12 +2367,5 @@ TOOL_NAMES: tuple[str, ...] = tuple(name for name, _, _ in _TOOL_HANDLERS)
 
 
 def register(server: MCPServer[None]) -> None:
-    """Register the filesystem tools on *server*.
-
-    No description string is passed: the SDK takes each handler's
-    docstring, which keeps the client-facing description and the API
-    reference in sync by construction.
-    """
-    for name, handler, tool_annotations in _TOOL_HANDLERS:
-        server.add_tool(handler, name=name, annotations=tool_annotations)
-        logger.debug("registered tool %s", name)
+    """Register the filesystem tools on *server*."""
+    register_tools(server, _TOOL_HANDLERS)

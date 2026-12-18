@@ -71,6 +71,38 @@ overlay, logs) is recreated on demand. `make clean_all` goes further (the
 durable QEMU state in `.qemu/`, after stopping a running VM, and `.venv`)
 and is the one documented exception to ".venv stays at the project root".
 
+## GitHub issue workflow
+
+GitHub issues are worked through a project-level OpenCode skill —
+`.opencode/skills/github-issue/SKILL.md` is the authoritative flow; this
+section is the summary. A prompt that references an issue by number —
+"GitHub issue #N", "issue #N", "ишью #N", "разбери/изучи issue #N" — loads
+the skill (it can also be force-loaded with `@github-issue`), and the
+workflow runs:
+
+1. **Fetch and triage** (read-only): the repository is resolved from
+   `git remote origin`, `gh` authentication is verified, and the issue is
+   fetched. A closed issue is reported — who closed it, when, why, and the
+   linked commits and PRs — and the workflow stops. An open issue's
+   `blocked-by`/`blocking` relationships are checked and surfaced before
+   any work starts.
+2. **Explore**: the `openspec-explore` skill analyses the issue against the
+   live codebase — still valid, real scope, what is already done, risks. An
+   in-flight openspec change that already works on the issue is resumed
+   instead of duplicated.
+3. **Operator gate**: defer — a short reason is posted as an issue comment
+   — or stop, or continue. Continue routes by scale: non-trivial work goes
+   through a full openspec change (propose → design → tasks → apply →
+   archive); a trivial fix goes direct (edit, verify, commit, push). The
+   operator confirms the path.
+4. **Work and verify**: every commit carries a `Refs #<N>` trailer, so the
+   issue timeline records each one. `make check` must be green, and the
+   QEMU integration tier runs when runtime behaviour is touched.
+5. **Close**: only after the push succeeds, explicitly via
+   `gh issue close <N> --comment` with a verification summary — never via
+   `Closes #<N>` in a commit, which would close the issue on push before
+   verification.
+
 ## Testing
 
 Three tiers, in the order they run: unit tests on the host, the integration

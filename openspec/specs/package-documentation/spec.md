@@ -155,12 +155,7 @@ package to install, and SHALL NOT return raw HTML.
 
 ### Requirement: The reader delivers text in the read tool's modes
 
-The reader SHALL deliver content in the same modes the read tool defines —
-`full`, `head` (default 20 lines), `tail`, and `range` (1-based
-`start_line` plus `lines`) — with the same position fields, beyond-flags,
-per-line truncation, and size caps as the read tool's contract. Content
-that is binary after decompression SHALL be reported with a binary status;
-content that cannot be decoded SHALL be reported with an encoding status.
+The reader SHALL deliver content in the same modes the read tool defines — `full`, `head` (defaulting to the server-configured line count — 20 in the shipped configuration), `tail`, and `range` (1-based `start_line` plus `lines`) — with the same position fields, beyond-flags, per-line truncation, and size caps as the read tool's contract. Content that is binary after decompression SHALL be reported with a binary status; content that cannot be decoded SHALL be reported with an encoding status.
 
 #### Scenario: Range read of a large changelog
 
@@ -171,7 +166,6 @@ content that cannot be decoded SHALL be reported with an encoding status.
 
 - **WHEN** a decompressed file's content is not decodable text
 - **THEN** the response reports the binary status without content
-
 ### Requirement: The reader accepts any absolute path and never writes
 
 The reader SHALL accept any absolute path — map paths are pointers, not a

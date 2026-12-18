@@ -9,7 +9,8 @@ live in :mod:`mcp_gentoo.file_search`.
 
 Conventions enforced here (``query-conventions`` capability): search
 strings are case-sensitive regular expressions with search semantics;
-unbounded lists paginate with ``offset``/``limit`` (default 64) and a
+unbounded lists paginate with ``offset``/``limit`` (the
+server-configured default — 64 in the shipped configuration) and a
 ``total``; output hides nothing — per-file problems are listed with a
 reason, and truncation exists only through pagination or an explicit flag,
 never silently. Every failure carries a classified status from
@@ -49,7 +50,6 @@ from typing import TYPE_CHECKING, Any
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import repos_conf, session_journal, sync_state, timestamps
-from mcp_gentoo.config import DEFAULT_RANGE_SCAN_MAX_BYTES
 from mcp_gentoo.fs_inputs import (
     FsInputError,
     resolve_group,
@@ -59,14 +59,15 @@ from mcp_gentoo.fs_inputs import (
 )
 from mcp_gentoo.fs_io import (
     BINARY_PROBE_BYTES,
-    DEFAULT_READ_TIMEOUT_SECONDS,
-    FULL_READ_MAX_BYTES,
-    LINE_MAX_BYTES,
     read_bounded,
+    resolve_full_read_max_bytes,
+    resolve_line_max_bytes,
+    resolve_read_timeout_seconds,
 )
 from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_error
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page, require_read_window
+from mcp_gentoo.query_args import require_page, require_read_window, resolve_default_limit
+from mcp_gentoo.text_modes import resolve_head_tail_lines
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -75,24 +76,25 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-HEAD_TAIL_DEFAULT_LINES = 20
-"""The line count head and tail modes default to."""
-
-RANGE_SCAN_MAX_BYTES = DEFAULT_RANGE_SCAN_MAX_BYTES
-"""The effective range-mode scan cap.
+RANGE_SCAN_MAX_BYTES: int | None = None
+"""The effective range-mode scan cap — unset until the bridge runs.
 
 How far ``read_file``'s range mode scans forward to locate ``start_line``;
-a range start beyond it refuses ``file_too_large``. The loader's
-``[read_limits].range_scan_max_bytes`` replaces the config default at
-startup (:func:`configure_read_limits`); callers that never load a
-configuration — the unit suite and direct use alike — keep the default.
+a range start beyond it refuses ``file_too_large``. The single source is
+``[read_limits].range_scan_max_bytes`` (ADR 0033): the entry point bridges
+it at startup (:func:`configure_read_limits`), and
+:func:`resolve_range_scan_max_bytes` fails loudly when unconfigured.
 """
 
 MOUNTINFO_PATH = "/proc/self/mountinfo"
 """The kernel's mount table — parsed directly, never via ``findmnt``."""
 
-MOUNTINFO_MAX_BYTES = 4 * 1024 * 1024
-"""The scan cap for the mount table read."""
+MOUNTINFO_MAX_BYTES: int | None = None
+"""The scan cap for the mount table read — unset until the bridge runs.
+
+The single source is ``[read_limits].mountinfo_max_bytes`` (ADR 0033);
+:func:`resolve_mountinfo_max_bytes` fails loudly when unconfigured.
+"""
 
 _READ_CHUNK = 65536
 """The read granularity for the forward head scan."""
@@ -172,12 +174,13 @@ def _decode_tail_buffer(buffer: bytes, reached_start: bool) -> tuple[str | None,
 
 
 def _truncate_lines(lines: list[str]) -> tuple[list[str], bool]:
-    """Cap each line at ``LINE_MAX_BYTES`` characters; report whether any was cut."""
+    """Cap each line at the configured per-line cap; report whether any was cut."""
+    cap = resolve_line_max_bytes()
     truncated = False
     result: list[str] = []
     for line in lines:
-        if len(line) > LINE_MAX_BYTES:
-            result.append(line[:LINE_MAX_BYTES])
+        if len(line) > cap:
+            result.append(line[:cap])
             truncated = True
         else:
             result.append(line)
@@ -296,14 +299,15 @@ def _scan_directory(path: str) -> list[dict[str, Any]]:
 async def handle_list_directory(
     path: str,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
 ) -> dict[str, Any]:
     """List a directory's immediate children: name, type, and size for files.
 
     The listing is a read and works on protected paths, on ``/``, and on
     directories holding special files; symlinks appear as ``symlink``
     entries and are not followed. Results paginate with ``offset``,
-    ``limit`` (default 64), and ``total``, sorted deterministically by
+    ``limit`` (server-configured default — 64 in the shipped
+    configuration), and ``total``, sorted deterministically by
     name, so pages are stable for an unchanged directory.
 
     Statuses: ``ok``; ``invalid_path``; ``not_found``; ``not_a_directory``
@@ -314,13 +318,16 @@ async def handle_list_directory(
     Args:
         path: An absolute path to a directory.
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``path``, ``entries`` (the
         page, each ``{name, type, size, reason}``), ``total``, ``offset``,
         ``limit``, and ``reason`` (``null`` on success).
     """
+    if limit is None:
+        limit = resolve_default_limit()
     shape: dict[str, Any] = {
         "path": None,
         "entries": [],
@@ -354,31 +361,78 @@ async def handle_list_directory(
 # --- read_file ----------------------------------------------------------------
 
 
-def configure_read_limits(range_scan_max_bytes: int) -> None:
-    """Apply the loader's read limits; called once at startup.
+def configure_read_limits(
+    *, range_scan_max_bytes: int, mountinfo_max_bytes: int, diff_max_lines: int
+) -> None:
+    """Apply the loader's file-tool read limits; called once at startup.
 
-    The config default serves every caller that never loads a configuration,
-    so this only ever replaces the default with the operator's value — the
-    loader has already validated it (design decision 14).
+    The bridge globals start unset (ADR 0033): the loader has already
+    validated every value, so this only installs them, and the resolver
+    functions fail loudly until it runs.
     """
-    global RANGE_SCAN_MAX_BYTES
+    global RANGE_SCAN_MAX_BYTES, MOUNTINFO_MAX_BYTES, DIFF_MAX_LINES
     RANGE_SCAN_MAX_BYTES = range_scan_max_bytes
+    MOUNTINFO_MAX_BYTES = mountinfo_max_bytes
+    DIFF_MAX_LINES = diff_max_lines
+
+
+def resolve_range_scan_max_bytes() -> int:
+    """The configured range-mode scan cap.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if RANGE_SCAN_MAX_BYTES is None:
+        raise RuntimeError(
+            "the range scan cap is not configured — the entry point must "
+            "bridge [read_limits].range_scan_max_bytes before serving"
+        )
+    return RANGE_SCAN_MAX_BYTES
+
+
+def resolve_mountinfo_max_bytes() -> int:
+    """The configured mount-table scan cap.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if MOUNTINFO_MAX_BYTES is None:
+        raise RuntimeError(
+            "the mountinfo scan cap is not configured — the entry point must "
+            "bridge [read_limits].mountinfo_max_bytes before serving"
+        )
+    return MOUNTINFO_MAX_BYTES
+
+
+def resolve_diff_max_lines() -> int:
+    """The configured diff line cap.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if DIFF_MAX_LINES is None:
+        raise RuntimeError(
+            "the diff line cap is not configured — the entry point must "
+            "bridge [read_limits].diff_max_lines before serving"
+        )
+    return DIFF_MAX_LINES
 
 
 def _read_full(path: str, info: os.stat_result) -> dict[str, Any]:
     """The full-read core: whole content, or a classified refusal."""
-    data, timed_out = read_bounded(
-        path,
-        max_bytes=FULL_READ_MAX_BYTES + 1,
-        timeout=DEFAULT_READ_TIMEOUT_SECONDS,
-    )
+    cap = resolve_full_read_max_bytes()
+    timeout = resolve_read_timeout_seconds()
+    data, timed_out = read_bounded(path, max_bytes=cap + 1, timeout=timeout)
     base = {"path": path, "mode": "full", "content": None, "lines": None, "bytes_read": len(data)}
     if timed_out:
         return {
             "status": str(FsStatus.READ_TIMEOUT),
             "reason": (
                 f"the read of {path!r} did not complete within the "
-                f"{DEFAULT_READ_TIMEOUT_SECONDS}-second bound per wait — the path may be "
+                f"{timeout}-second bound per wait — the path may be "
                 "a blocking pseudo-file"
             ),
             **base,
@@ -386,16 +440,16 @@ def _read_full(path: str, info: os.stat_result) -> dict[str, Any]:
             "more_exists": False,
             "line_truncated": False,
         }
-    if len(data) > FULL_READ_MAX_BYTES:
+    if len(data) > cap:
         size_note = (
             f"the file reports {info.st_size} bytes"
             if info.st_size > 0
-            else f"the file is at least {FULL_READ_MAX_BYTES + 1} bytes"
+            else f"the file is at least {cap + 1} bytes"
         )
         return {
             "status": str(FsStatus.FILE_TOO_LARGE),
             "reason": (
-                f"{path!r} exceeds the {FULL_READ_MAX_BYTES}-byte full-read limit: "
+                f"{path!r} exceeds the {cap}-byte full-read limit: "
                 f"{size_note} — head and tail modes remain available for it"
             ),
             **base,
@@ -440,18 +494,18 @@ def _read_head(path: str, lines: int) -> dict[str, Any]:
     """The head core: the first *lines* lines, or a classified refusal."""
     # One byte past the cap distinguishes "the file ends here" from "there
     # is more": reading cap+1 bytes makes EOF detection exact.
-    data, timed_out = read_bounded(
-        path, max_bytes=FULL_READ_MAX_BYTES + 1, timeout=DEFAULT_READ_TIMEOUT_SECONDS
-    )
-    cap_hit = len(data) > FULL_READ_MAX_BYTES
-    data = data[:FULL_READ_MAX_BYTES]
+    cap = resolve_full_read_max_bytes()
+    timeout = resolve_read_timeout_seconds()
+    data, timed_out = read_bounded(path, max_bytes=cap + 1, timeout=timeout)
+    cap_hit = len(data) > cap
+    data = data[:cap]
     base = {"path": path, "mode": "head", "content": None, "bytes_read": len(data)}
     if timed_out:
         return {
             "status": str(FsStatus.READ_TIMEOUT),
             "reason": (
                 f"the read of {path!r} did not complete within the "
-                f"{DEFAULT_READ_TIMEOUT_SECONDS}-second bound per wait — the path may be "
+                f"{timeout}-second bound per wait — the path may be "
                 "a blocking pseudo-file"
             ),
             **base,
@@ -511,10 +565,12 @@ def _read_tail_backward(fd: int, size: int, lines: int) -> tuple[bytes, bool, bo
     collected = 0
     newlines = 0
     pos = size
-    while pos > 0 and newlines <= lines and collected < FULL_READ_MAX_BYTES:
+    cap = resolve_full_read_max_bytes()
+    timeout = resolve_read_timeout_seconds()
+    while pos > 0 and newlines <= lines and collected < cap:
         step = min(_TAIL_CHUNK, pos)
         pos -= step
-        ready, _, _ = select.select([fd], [], [], DEFAULT_READ_TIMEOUT_SECONDS)
+        ready, _, _ = select.select([fd], [], [], timeout)
         if not ready:
             return None
         os.lseek(fd, pos, os.SEEK_SET)
@@ -524,7 +580,7 @@ def _read_tail_backward(fd: int, size: int, lines: int) -> tuple[bytes, bool, bo
         chunks.append(data)
         collected += len(data)
         newlines += data.count(b"\n")
-    return b"".join(reversed(chunks)), pos == 0, collected >= FULL_READ_MAX_BYTES
+    return b"".join(reversed(chunks)), pos == 0, collected >= cap
 
 
 def _read_tail(path: str, info: os.stat_result, lines: int) -> dict[str, Any]:
@@ -546,6 +602,8 @@ def _read_tail(path: str, info: os.stat_result, lines: int) -> dict[str, Any]:
         }
 
     size = info.st_size
+    cap = resolve_full_read_max_bytes()
+    timeout = resolve_read_timeout_seconds()
     if size > 0:
         # Seekable: read backward from the end — a huge file's tail costs
         # only the bytes those lines occupy.
@@ -557,8 +615,7 @@ def _read_tail(path: str, info: os.stat_result, lines: int) -> dict[str, Any]:
         if backward is None:
             return refuse(
                 FsStatus.READ_TIMEOUT,
-                f"the read of {path!r} did not complete within the "
-                f"{DEFAULT_READ_TIMEOUT_SECONDS}-second bound per wait",
+                f"the read of {path!r} did not complete within the {timeout}-second bound per wait",
                 bytes_read=0,
                 more_exists=True,
             )
@@ -567,23 +624,21 @@ def _read_tail(path: str, info: os.stat_result, lines: int) -> dict[str, Any]:
         # Non-seekable (procfs sizes lie): read one byte past the cap so EOF
         # detection is exact, and refuse honestly when the true end is out
         # of reach rather than return the wrong lines.
-        data, timed_out = read_bounded(
-            path, max_bytes=FULL_READ_MAX_BYTES + 1, timeout=DEFAULT_READ_TIMEOUT_SECONDS
-        )
+        data, timed_out = read_bounded(path, max_bytes=cap + 1, timeout=timeout)
         if timed_out:
             return refuse(
                 FsStatus.READ_TIMEOUT,
                 f"the read of {path!r} did not complete within the "
-                f"{DEFAULT_READ_TIMEOUT_SECONDS}-second bound per wait — the path may "
+                f"{timeout}-second bound per wait — the path may "
                 "be a blocking pseudo-file",
                 bytes_read=len(data),
                 more_exists=True,
             )
-        if len(data) > FULL_READ_MAX_BYTES:
+        if len(data) > cap:
             return refuse(
                 FsStatus.FILE_TOO_LARGE,
                 f"{path!r} is non-seekable and larger than the "
-                f"{FULL_READ_MAX_BYTES}-byte scan cap, so its true tail is unreachable",
+                f"{cap}-byte scan cap, so its true tail is unreachable",
                 bytes_read=len(data),
                 more_exists=True,
             )
@@ -649,6 +704,9 @@ def _read_range(path: str, start_line: int, lines: int) -> dict[str, Any]:
         "last_line": None,
         "more_before": False,
     }
+    cap = resolve_full_read_max_bytes()
+    timeout = resolve_read_timeout_seconds()
+    scan_cap = resolve_range_scan_max_bytes()
 
     def refuse(status: FsStatus, reason: str, *, bytes_read: int) -> dict[str, Any]:
         return {"status": str(status), "reason": reason, **base, "bytes_read": bytes_read}
@@ -678,12 +736,12 @@ def _read_range(path: str, start_line: int, lines: int) -> dict[str, Any]:
             remaining = start_line - 1
             first = True
             while remaining > 0:
-                ready, _, _ = select.select([fd], [], [], DEFAULT_READ_TIMEOUT_SECONDS)
+                ready, _, _ = select.select([fd], [], [], timeout)
                 if not ready:
                     return refuse(
                         FsStatus.READ_TIMEOUT,
                         f"the read of {path!r} did not complete within the "
-                        f"{DEFAULT_READ_TIMEOUT_SECONDS}-second bound per wait — the path may be "
+                        f"{timeout}-second bound per wait — the path may be "
                         "a blocking pseudo-file",
                         bytes_read=scanned,
                     )
@@ -717,23 +775,23 @@ def _read_range(path: str, start_line: int, lines: int) -> dict[str, Any]:
                     # The start line begins inside this chunk, after the
                     # (start_line-1)-th newline; the overshoot seeds the chunk.
                     buffer += chunk[pos:]
-                elif scanned >= RANGE_SCAN_MAX_BYTES:
+                elif scanned >= scan_cap:
                     return refuse(
                         FsStatus.FILE_TOO_LARGE,
                         f"{path!r}: line {start_line} begins beyond the "
-                        f"{RANGE_SCAN_MAX_BYTES}-byte range scan cap — the scan read "
+                        f"{scan_cap}-byte range scan cap — the scan read "
                         f"{scanned} bytes without reaching it; head and tail remain available",
                         bytes_read=scanned,
                     )
 
         # Phase 2: accumulate the chunk — `lines` lines plus one of lookahead.
-        while buffer.count(b"\n") <= lines and len(buffer) <= FULL_READ_MAX_BYTES:
-            ready, _, _ = select.select([fd], [], [], DEFAULT_READ_TIMEOUT_SECONDS)
+        while buffer.count(b"\n") <= lines and len(buffer) <= cap:
+            ready, _, _ = select.select([fd], [], [], timeout)
             if not ready:
                 return refuse(
                     FsStatus.READ_TIMEOUT,
                     f"the read of {path!r} did not complete within the "
-                    f"{DEFAULT_READ_TIMEOUT_SECONDS}-second bound per wait — the path may be "
+                    f"{timeout}-second bound per wait — the path may be "
                     "a blocking pseudo-file",
                     bytes_read=scanned + len(buffer),
                 )
@@ -742,8 +800,8 @@ def _read_range(path: str, start_line: int, lines: int) -> dict[str, Any]:
                 break
             scanned += len(chunk)
             buffer += chunk
-        cap_hit = len(buffer) > FULL_READ_MAX_BYTES
-        data = bytes(buffer[:FULL_READ_MAX_BYTES])
+        cap_hit = len(buffer) > cap
+        data = bytes(buffer[:cap])
 
         if _is_binary(data[:BINARY_PROBE_BYTES]):
             return refuse(
@@ -819,14 +877,15 @@ def _read_file_sync(path: str, mode: str, lines: int, start_line: int | None) ->
 async def handle_read_file(
     path: str,
     mode: str = "full",
-    lines: int = HEAD_TAIL_DEFAULT_LINES,
+    lines: int | None = None,
     start_line: int | None = None,
 ) -> dict[str, Any]:
     """Read a file's content: the whole file, its first or last N lines, or a middle range.
 
     ``mode`` selects ``full``, ``head``, ``tail``, or ``range``. Head and
-    tail count lines (default 20); range reads the middle of the file: the
-    ``lines`` lines starting at the 1-based ``start_line``, reported with
+    tail count lines (the server-configured default — 20 in the shipped
+    configuration — when ``lines`` is omitted); range reads the middle of
+    the file: the ``lines`` lines starting at the 1-based ``start_line``, reported with
     their positions (``first_line``/``last_line``) and whether content
     exists before and after them (``more_before``/``more_exists``). A range
     start beyond the file's end returns zero lines with the file's line
@@ -852,8 +911,9 @@ async def handle_read_file(
     Args:
         path: An absolute path to a regular file.
         mode: ``full``, ``head``, ``tail``, or ``range``.
-        lines: The line count for head, tail, and range (at least 1,
-            default 20).
+        lines: The line count for head, tail, and range (at least 1; the
+            server-configured default — 20 in the shipped configuration —
+            when omitted).
         start_line: The 1-based line the range chunk starts at — required
             in range mode, at least 1; rejected in every other mode.
 
@@ -884,6 +944,8 @@ async def handle_read_file(
         target = validate_path(path)
     except FsInputError as exc:
         return {"status": str(exc.status), "reason": exc.reason, **shape}
+    if lines is None:
+        lines = resolve_head_tail_lines()
     refusal = require_read_window(mode, lines, start_line)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
@@ -933,16 +995,17 @@ def parse_mountinfo(text: str) -> list[dict[str, Any]]:
 
 async def handle_list_mounts(
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
 ) -> dict[str, Any]:
     """List the host's mount points: mount point, source, filesystem type, read-only flag.
 
     The table is parsed from the kernel's own mount info
     (``/proc/self/mountinfo``), never via a subprocess. Listing mounts is a
     system read: it remains callable during a synchronization and on
-    protected paths. Results paginate with ``offset``, ``limit`` (default
-    64), and ``total``; the order is the kernel's mount order, stable for
-    an unchanged mount table.
+    protected paths. Results paginate with ``offset``, ``limit``
+    (server-configured default — 64 in the shipped configuration), and
+    ``total``; the order is the kernel's mount order, stable for an
+    unchanged mount table.
 
     Statuses: ``ok``; ``invalid_path`` never applies (no path argument);
     ``invalid_page`` (the pagination arguments are outside the
@@ -951,13 +1014,16 @@ async def handle_list_mounts(
 
     Args:
         offset: How many mounts to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``mounts`` (the page, each
         ``{mountpoint, source, fstype, read_only}``), ``total``, ``offset``,
         ``limit``, and ``reason`` (``null`` on success).
     """
+    if limit is None:
+        limit = resolve_default_limit()
     shape: dict[str, Any] = {"mounts": [], "total": 0, "offset": offset, "limit": limit}
     refusal = require_page(offset, limit)
     if refusal is not None:
@@ -965,7 +1031,9 @@ async def handle_list_mounts(
 
     def read_mountinfo() -> str:
         data, timed_out = read_bounded(
-            MOUNTINFO_PATH, max_bytes=MOUNTINFO_MAX_BYTES, timeout=DEFAULT_READ_TIMEOUT_SECONDS
+            MOUNTINFO_PATH,
+            max_bytes=resolve_mountinfo_max_bytes(),
+            timeout=resolve_read_timeout_seconds(),
         )
         if timed_out:
             raise TimeoutError(f"the read of {MOUNTINFO_PATH} did not complete within the bound")
@@ -996,8 +1064,13 @@ DEFAULT_FILE_MODE = 0o644
 DEFAULT_DIRECTORY_MODE = 0o755
 """The creation default for directories, applied to every created level."""
 
-DIFF_MAX_LINES = 2000
-"""The cap on returned diff lines; beyond it the diff is truncated with a flag."""
+DIFF_MAX_LINES: int | None = None
+"""The cap on returned diff lines — unset until the bridge runs.
+
+Beyond it the diff is truncated with a flag. The single source is
+``[read_limits].diff_max_lines`` (ADR 0033); :func:`resolve_diff_max_lines`
+fails loudly when unconfigured.
+"""
 
 _TMP_PREFIX = ".mcp-gentoo-"
 _TMP_SUFFIX = ".tmp"
@@ -1836,24 +1909,23 @@ def _edit_sync(
     # owner/mode the atomic write re-applies. Directories fail on the read
     # below (EISDIR → io_error); special files refuse here.
     info, _ = _classify_or_refuse(path)
-    data, timed_out = read_bounded(
-        path, max_bytes=FULL_READ_MAX_BYTES + 1, timeout=DEFAULT_READ_TIMEOUT_SECONDS
-    )
+    cap = resolve_full_read_max_bytes()
+    timeout = resolve_read_timeout_seconds()
+    data, timed_out = read_bounded(path, max_bytes=cap + 1, timeout=timeout)
     if timed_out:
         raise _MutationRefused(
             FsStatus.READ_TIMEOUT,
-            f"the read of {path!r} did not complete within the "
-            f"{DEFAULT_READ_TIMEOUT_SECONDS}-second bound per wait",
+            f"the read of {path!r} did not complete within the {timeout}-second bound per wait",
         )
-    if len(data) > FULL_READ_MAX_BYTES:
+    if len(data) > cap:
         size_note = (
             f"the file reports {info.st_size} bytes"
             if info.st_size > 0
-            else f"the file is at least {FULL_READ_MAX_BYTES + 1} bytes"
+            else f"the file is at least {cap + 1} bytes"
         )
         raise _MutationRefused(
             FsStatus.FILE_TOO_LARGE,
-            f"{path!r} exceeds the {FULL_READ_MAX_BYTES}-byte edit limit: {size_note}",
+            f"{path!r} exceeds the {cap}-byte edit limit: {size_note}",
         )
     if b"\0" in data[:BINARY_PROBE_BYTES]:
         raise _MutationRefused(
@@ -1898,9 +1970,10 @@ def _edit_sync(
         )
     )
     total = len(diff_lines)
-    diff_truncated = total > DIFF_MAX_LINES
+    diff_cap = resolve_diff_max_lines()
+    diff_truncated = total > diff_cap
     if diff_truncated:
-        diff_lines = diff_lines[:DIFF_MAX_LINES]
+        diff_lines = diff_lines[:diff_cap]
     _write_target(path, new_text.encode("utf-8"), info)
     return {
         "diff": "".join(diff_lines),

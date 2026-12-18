@@ -35,7 +35,7 @@ from mcp_gentoo.portage_read import (
     SearchUnreadable,
 )
 from mcp_gentoo.portage_sets import SetSearchResult, SetSearchStatus
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 from mcp_gentoo.sync_guard import guard_during_sync
 
@@ -347,7 +347,7 @@ async def handle_search_packages(
     pattern: str | None = None,
     scope: str = "tree",
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
     *,
     ctx: Context,
 ) -> dict[str, Any]:
@@ -393,7 +393,8 @@ async def handle_search_packages(
     entries are ``{atom, envs}``, the atom as written and its env names.
     Results are ordered deterministically — by package atom, then repository
     for ``tree`` and the set scope, and by atom then env name for ``env`` —
-    and paginate with ``offset`` and ``limit`` (default 64); ``total``
+    and paginate with ``offset`` and ``limit`` (the server-configured
+    default — 64 in the shipped configuration); ``total``
     counts every matching entry.
 
     Versions whose metadata cannot be read are listed under ``unreadable``
@@ -421,7 +422,8 @@ async def handle_search_packages(
             ``orphans``, ``env``, or an ``@``-prefixed package-set reference
             such as ``@world`` (see ``list_sets``).
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, the requested ``pattern``
@@ -433,6 +435,8 @@ async def handle_search_packages(
         reason}`` entries), and an ``invalid_scope`` response carries
         ``valid_scopes``.
     """
+    if limit is None:
+        limit = resolve_default_limit()
     if scope.startswith(SET_SCOPE_PREFIX):
         return await _search_set_scope(scope, pattern, offset, limit, ctx)
     if scope not in VALID_SCOPES:

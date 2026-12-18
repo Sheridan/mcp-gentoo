@@ -43,7 +43,8 @@ Observe:
 2. `list_directory` on a file refuses `not_a_directory`; a relative path
    refuses `invalid_path`.
 3. The four read modes answer with the documented shapes — head/tail count
-   lines (default 20), a range reports positions and whether more content
+   lines (the server-configured default — 20 in the shipped configuration),
+   a range reports positions and whether more content
    exists before and after; a full read above the size limit refuses
    `file_too_large` carrying the size, while head, tail, and range stay
    available.

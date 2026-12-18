@@ -151,12 +151,7 @@ reason. Reading SHALL NOT change the read state.
 
 ### Requirement: read_news selects the item's language
 
-The `read_news` language parameter SHALL select the item's language file,
-defaulting to English. When the requested language file is absent, the
-English file SHALL be served and the fallback reported. A language tag that
-is not a single path component — empty, containing `/`, or beginning with
-`.` — SHALL be reported as `invalid_language` with a reason, never resolved
-against the filesystem.
+The `read_news` language parameter SHALL select the item's language file, defaulting to the configured language — English in the shipped configuration. When the requested language file is absent, the English file SHALL be served and the fallback reported. A language tag that is not a single path component — empty, containing `/`, or beginning with `.` — SHALL be reported as `invalid_language` with a reason, never resolved against the filesystem.
 
 #### Scenario: The requested language is missing
 
@@ -167,7 +162,6 @@ against the filesystem.
 
 - **WHEN** a client requests a language containing a path separator or a leading dot
 - **THEN** the result reports `invalid_language` with a reason
-
 ### Requirement: mark_news_read marks items read
 
 The server SHALL provide a `mark_news_read` tool that takes a repository and

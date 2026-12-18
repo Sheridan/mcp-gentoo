@@ -35,8 +35,39 @@ _NLM_F_REQUEST_DUMP = 0x301
 _IFA_ADDRESS = 1
 _IFA_LOCAL = 2
 
-_NETLINK_TIMEOUT_SECONDS = 5
-"""The dump's ceiling: a local kernel read answers in microseconds."""
+_NETLINK_TIMEOUT_SECONDS: int | None = None
+"""The dump's ceiling: a local kernel read answers in microseconds.
+
+Unset until the entry point bridges ``[timeouts].netlink`` at startup
+(ADR 0033); :func:`resolve_netlink_timeout` fails loudly when
+unconfigured.
+"""
+
+
+def configure_netlink_timeout(seconds: int) -> None:
+    """Bridge the configured netlink timeout; called once at startup.
+
+    The loader has already validated the value (positive — the same domain
+    call-time enforcement uses), so this only installs it.
+    """
+    global _NETLINK_TIMEOUT_SECONDS
+    _NETLINK_TIMEOUT_SECONDS = seconds
+
+
+def resolve_netlink_timeout() -> int:
+    """The configured netlink socket timeout.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if _NETLINK_TIMEOUT_SECONDS is None:
+        raise RuntimeError(
+            "the netlink timeout is not configured — the entry point must "
+            "bridge [timeouts].netlink before serving"
+        )
+    return _NETLINK_TIMEOUT_SECONDS
+
 
 _ADDR_DUMP_REQUEST = struct.pack(
     "IHHII", 24, _RTM_GETADDR, _NLM_F_REQUEST_DUMP, 1, 0
@@ -291,7 +322,7 @@ def _netlink_addr_dump() -> list[bytes]:
     chunks: list[bytes] = []
     with socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, _NETLINK_ROUTE) as sock:
         sock.bind((0, 0))
-        sock.settimeout(_NETLINK_TIMEOUT_SECONDS)
+        sock.settimeout(resolve_netlink_timeout())
         sock.send(_ADDR_DUMP_REQUEST)
         while True:
             chunk = sock.recv(65536)

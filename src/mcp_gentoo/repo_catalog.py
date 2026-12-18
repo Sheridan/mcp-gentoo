@@ -5,8 +5,9 @@ catalog of overlays a host could add, published by Gentoo at
 :data:`CATALOG_URL`. It fetches the catalog directly with the standard library
 rather than shelling out to ``eselect``, whose ``wget`` carries no timeout and
 hung for minutes on the target host during exploration (design decision 1 of
-``add-repositories``); the fetch here is bounded by :data:`DEFAULT_TIMEOUT` and
-never cached, so a slow or unreachable catalog becomes a fast
+``add-repositories``); the fetch here is bounded by the configured
+``[timeouts].catalog`` budget and never cached, so a slow or unreachable
+catalog becomes a fast
 :attr:`CatalogStatus.FETCH_FAILED` instead of a stalled call (design decision
 4).
 
@@ -32,13 +33,44 @@ logger = logging.getLogger(__name__)
 CATALOG_URL = "https://api.gentoo.org/overlays/repositories.xml"
 """The remote catalog's canonical location (eselect's ``REMOTE_LIST_URI``)."""
 
-DEFAULT_TIMEOUT = 15.0
+CATALOG_TIMEOUT_SECONDS: int | None = None
 """The hard timeout, in seconds, on the catalog download.
 
 The catalog is a few hundred kilabytes; a well-behaved fetch finishes in well
 under a second, so this bounds a stalled connection (the failure mode that made
 ``eselect`` hang) without ever truncating a healthy one.
+
+Unset until the entry point bridges ``[timeouts].catalog`` at startup
+(ADR 0033); :func:`resolve_catalog_timeout` fails loudly when unconfigured.
+The name carries no ``DEFAULT_`` prefix because nothing is defaulted in
+code any more: ``fetch_catalog``'s ``timeout`` parameter is a sentinel
+resolved from the configuration.
 """
+
+
+def configure_catalog_timeout(seconds: int) -> None:
+    """Bridge the configured catalog-fetch timeout; called once at startup.
+
+    The loader has already validated the value (positive — the same domain
+    call-time enforcement uses), so this only installs it.
+    """
+    global CATALOG_TIMEOUT_SECONDS
+    CATALOG_TIMEOUT_SECONDS = seconds
+
+
+def resolve_catalog_timeout() -> int:
+    """The configured catalog-fetch timeout.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if CATALOG_TIMEOUT_SECONDS is None:
+        raise RuntimeError(
+            "the catalog timeout is not configured — the entry point must "
+            "bridge [timeouts].catalog before serving"
+        )
+    return CATALOG_TIMEOUT_SECONDS
 
 
 class CatalogStatus(StrEnum):
@@ -140,7 +172,7 @@ def _parse_catalog(document: bytes) -> tuple[CatalogEntry, ...]:
     return tuple(entries)
 
 
-def fetch_catalog(*, timeout: float = DEFAULT_TIMEOUT, url: str = CATALOG_URL) -> CatalogResult:
+def fetch_catalog(*, timeout: float | None = None, url: str = CATALOG_URL) -> CatalogResult:
     """Fetch and parse the remote repository catalog.
 
     The download is bounded by *timeout* and never cached (design decision 4):
@@ -150,12 +182,15 @@ def fetch_catalog(*, timeout: float = DEFAULT_TIMEOUT, url: str = CATALOG_URL) -
     transient cause — and empty entries, never a partial list.
 
     Args:
-        timeout: The hard timeout on the download, in seconds.
+        timeout: The hard timeout on the download, in seconds; the
+            configured ``[timeouts].catalog`` budget when omitted.
         url: The catalog location; overridable for tests and mirrors.
 
     Returns:
         The :class:`CatalogResult`.
     """
+    if timeout is None:
+        timeout = resolve_catalog_timeout()
     try:
         document = _download(url, timeout)
     except Exception as exc:  # any transport failure is a fetch failure, not a crash

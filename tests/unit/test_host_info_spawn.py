@@ -166,5 +166,8 @@ def test_command_section_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     assert section["command"] == "lspci"
 
 
-def test_timeout_seconds_is_the_adr_0012_budget() -> None:
-    assert host_info.COMMAND_TIMEOUT_SECONDS == 10.0
+def test_command_timeout_is_the_configured_adr_0012_budget() -> None:
+    # The budget lives in the configuration file now (ADR 0033): the unit
+    # fixture bridges the shipped example's value — the ADR 0012 budget —
+    # and the resolver reads the bridge global the startup bridge installed.
+    assert host_info.resolve_command_timeout() == 10

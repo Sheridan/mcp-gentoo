@@ -343,7 +343,7 @@ def test_a_fresh_unclosed_session_is_active() -> None:
 
 def test_a_session_lapsed_past_the_window_is_not_active() -> None:
     session = session_journal.start_session()
-    _age_session(session, session_journal.LIVENESS_WINDOW_SECONDS + 3600)
+    _age_session(session, session_journal.resolve_liveness_window() + 3600)
     assert session_journal.current_session() is None
 
 

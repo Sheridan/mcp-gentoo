@@ -30,7 +30,7 @@ from mcp.server import MCPServer
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import session_journal
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page, require_read_window
+from mcp_gentoo.query_args import require_page, require_read_window, resolve_default_limit
 from mcp_gentoo.session_journal import (
     INVALID_COMMENT,
     NOT_FOUND,
@@ -38,14 +38,12 @@ from mcp_gentoo.session_journal import (
     SessionNotFound,
     session_already_active_reason,
 )
+from mcp_gentoo.text_modes import resolve_head_tail_lines
 
 logger = logging.getLogger(__name__)
 
 OK = "ok"
 """The success status, per the project-wide convention."""
-
-HEAD_TAIL_DEFAULT_LINES = 20
-"""The head/tail/range line count default, mirroring ``read_file``."""
 
 READ_ONLY = ToolAnnotations(read_only_hint=True)
 """The annotation of the four tools that read the journal."""
@@ -169,7 +167,7 @@ def handle_close_session() -> dict[str, Any]:
 
 def handle_list_sessions(
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
 ) -> dict[str, Any]:
     """List the journal's sessions, most recent first, with the active one marked.
 
@@ -177,7 +175,8 @@ def handle_list_sessions(
     (``active``, ``closed``, ``lapsed``, or ``unreadable`` — a session whose
     journal files cannot be read, surfaced rather than hidden), and its
     recorded-call and comment counts. Results paginate with ``offset``,
-    ``limit`` (default 64), and ``total``, sorted most recent first, so
+    ``limit`` (the server-configured default — 64 in the shipped
+    configuration), and ``total``, sorted most recent first, so
     pages are stable for an unchanged journal.
 
     Statuses: ``ok``, or ``invalid_page`` when the pagination arguments are
@@ -185,13 +184,16 @@ def handle_list_sessions(
 
     Args:
         offset: How many sessions to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``reason`` (``null``),
         ``sessions`` (the page, each ``{session, started_at, state, records,
         comments}``), ``total``, ``offset``, and ``limit``.
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
@@ -320,16 +322,18 @@ def handle_get_session_comment(
     session: str,
     comment: str,
     mode: str = "full",
-    lines: int = HEAD_TAIL_DEFAULT_LINES,
+    lines: int | None = None,
     start_line: int | None = None,
 ) -> dict[str, Any]:
     """Read one session comment: the whole text, its first or last N lines, or a middle range.
 
     ``mode`` selects ``full``, ``head``, ``tail``, or ``range`` — the
     ``read_file`` content conventions, so a comment reads exactly like the
-    files the host carries. Head and tail count lines (default 20); range
-    reads the ``lines`` lines starting at the 1-based ``start_line``, with
-    their positions and whether content exists before and after them.
+    files the host carries. Head and tail count lines (the
+    server-configured default — 20 in the shipped configuration — when
+    ``lines`` is omitted); range reads the ``lines`` lines starting at the
+    1-based ``start_line``, with their positions and whether content exists
+    before and after them.
 
     Statuses: ``ok``; ``not_found`` (no session carries the id, or the
     session carries no such comment); ``invalid_chunk`` (the read-window
@@ -339,8 +343,9 @@ def handle_get_session_comment(
         session: The session id.
         comment: The comment id, as ``get_session_record`` reports it.
         mode: ``full``, ``head``, ``tail``, or ``range``.
-        lines: The line count for head, tail, and range (at least 1,
-            default 20).
+        lines: The line count for head, tail, and range (at least 1; the
+            server-configured default — 20 in the shipped configuration —
+            when omitted).
         start_line: The 1-based line the range chunk starts at — required
             in range mode, at least 1; rejected in every other mode.
 
@@ -365,6 +370,8 @@ def handle_get_session_comment(
         shape["first_line"] = None
         shape["last_line"] = None
         shape["more_before"] = False
+    if lines is None:
+        lines = resolve_head_tail_lines()
     refusal = require_read_window(mode, lines, start_line)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}

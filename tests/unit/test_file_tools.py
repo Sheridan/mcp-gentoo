@@ -21,7 +21,7 @@ from typing import Any
 import anyio
 import pytest
 
-from mcp_gentoo import file_tools, path_protection
+from mcp_gentoo import file_tools, fs_io, path_protection, query_args
 
 
 def run(awaitable_factory: Callable[[], Coroutine[Any, Any, Any]]) -> Any:
@@ -146,6 +146,20 @@ def test_list_directory_page_and_offset_bounds(tmp_path: Path) -> None:
     beyond = list_directory(str(tmp_path), offset=99, limit=2)
     assert beyond["entries"] == []
     assert beyond["total"] == 5
+
+
+def test_unconfigured_default_limit_faults_the_server_not_the_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bridge test (explicit-config-defaults task 10.1): an unconfigured
+    resolver surfaces a server fault — a ``RuntimeError`` from the bridge
+    global — never an ``invalid_page``-style caller refusal (query-conventions:
+    a fault is not a refusal)."""
+    monkeypatch.setattr(query_args, "CONFIGURED_DEFAULT_LIMIT", None)
+    directory = tmp_path / "dir"
+    directory.mkdir()
+    with pytest.raises(RuntimeError, match="not configured"):
+        run(lambda: file_tools.handle_list_directory(str(directory)))
 
 
 def test_list_directory_on_protected_path_works(tmp_path: Path) -> None:
@@ -370,12 +384,20 @@ def test_read_file_range_validation(tmp_path: Path) -> None:
     assert "range mode only" in other["reason"]
 
 
-def test_configure_read_limits_replaces_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The startup bridge replaces the default cap with the loader's value;
-    the loader has already validated it (design decision 14)."""
-    monkeypatch.setattr(file_tools, "RANGE_SCAN_MAX_BYTES", file_tools.DEFAULT_RANGE_SCAN_MAX_BYTES)
-    file_tools.configure_read_limits(4096)
+def test_configure_read_limits_installs_the_loader_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The startup bridge installs the loader's validated values into the
+    bridge globals, which start unset (ADR 0033)."""
+    monkeypatch.setattr(file_tools, "RANGE_SCAN_MAX_BYTES", 64 * 1024 * 1024)
+    monkeypatch.setattr(file_tools, "MOUNTINFO_MAX_BYTES", 4 * 1024 * 1024)
+    monkeypatch.setattr(file_tools, "DIFF_MAX_LINES", 2000)
+    file_tools.configure_read_limits(
+        range_scan_max_bytes=4096, mountinfo_max_bytes=8192, diff_max_lines=100
+    )
     assert file_tools.RANGE_SCAN_MAX_BYTES == 4096
+    assert file_tools.MOUNTINFO_MAX_BYTES == 8192
+    assert file_tools.DIFF_MAX_LINES == 100
 
 
 def test_read_file_binary_is_refused(tmp_path: Path) -> None:
@@ -395,7 +417,7 @@ def test_read_file_invalid_encoding_is_refused(tmp_path: Path) -> None:
 
 
 def test_read_file_too_large_reports_size(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(file_tools, "FULL_READ_MAX_BYTES", 16)
+    monkeypatch.setattr(fs_io, "FULL_READ_MAX_BYTES", 16)
     target = tmp_path / "big"
     target.write_text("x" * 50, encoding="utf-8")
     result = read_file(str(target))
@@ -411,7 +433,7 @@ def test_read_file_too_large_reports_size(tmp_path: Path, monkeypatch: pytest.Mo
 def test_read_file_long_lines_flagged_truncated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(file_tools, "LINE_MAX_BYTES", 5)
+    monkeypatch.setattr(fs_io, "LINE_MAX_BYTES", 5)
     target = tmp_path / "long"
     target.write_text("abcdefgh\nshort\n", encoding="utf-8")
     head = read_file(str(target), mode="head", lines=10)
@@ -468,11 +490,49 @@ def test_read_file_timeout_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert result["reason"]
 
 
+def test_configured_full_read_cap_is_honored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bridge test (explicit-config-defaults task 6.1): a small
+    configured ``full_read_max_bytes`` makes ``file_too_large`` fire early —
+    the served bound is the bridge global's value, not a code default."""
+    monkeypatch.setattr(fs_io, "FULL_READ_MAX_BYTES", 8 * 1024 * 1024)
+    monkeypatch.setattr(fs_io, "LINE_MAX_BYTES", 4096)
+    monkeypatch.setattr(fs_io, "READ_TIMEOUT_SECONDS", 5)
+    fs_io.configure_read_limits(full_read_max_bytes=16, line_max_bytes=4096, read_timeout_seconds=5)
+    target = tmp_path / "big"
+    target.write_text("x" * 50, encoding="utf-8")
+    result = read_file(str(target))
+    assert result["status"] == "file_too_large"
+    assert "16-byte full-read limit" in result["reason"]
+
+
+def test_configured_read_timeout_surfaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A small configured ``read_timeout_seconds`` surfaces ``read_timeout``
+    — and the reason names the configured bound, not a code default."""
+
+    def fake_read_bounded(path: str, **kwargs: Any) -> tuple[bytes, bool]:
+        return b"", True
+
+    monkeypatch.setattr(file_tools, "read_bounded", fake_read_bounded)
+    monkeypatch.setattr(fs_io, "FULL_READ_MAX_BYTES", 8 * 1024 * 1024)
+    monkeypatch.setattr(fs_io, "LINE_MAX_BYTES", 4096)
+    monkeypatch.setattr(fs_io, "READ_TIMEOUT_SECONDS", 5)
+    fs_io.configure_read_limits(
+        full_read_max_bytes=8 * 1024 * 1024, line_max_bytes=4096, read_timeout_seconds=2
+    )
+    target = tmp_path / "file"
+    target.write_text("x", encoding="utf-8")
+    result = read_file(str(target))
+    assert result["status"] == "read_timeout"
+    assert "2-second bound" in result["reason"]
+
+
 def test_read_file_utf8_split_at_scan_cap_is_not_a_decode_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A multi-byte character cut by the scan cap must withhold, not raise.
-    monkeypatch.setattr(file_tools, "FULL_READ_MAX_BYTES", 8)
+    monkeypatch.setattr(fs_io, "FULL_READ_MAX_BYTES", 8)
     target = tmp_path / "utf"
     target.write_text("a\nb\nпривет\n", encoding="utf-8")
     head = read_file(str(target), mode="head", lines=2)

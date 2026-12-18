@@ -28,7 +28,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -254,6 +254,96 @@ def call_payload(server: LiveServer, tool: str, arguments: dict[str, Any]) -> di
     return payload
 
 
+def generated_config_text(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 1337,
+    token: str = TEST_TOKEN,
+    protected_patterns: Sequence[str] = (),
+) -> str:
+    """A complete valid configuration body with test-sane values.
+
+    The strict loader requires every section and key (ADR 0033), so the
+    factory's default body is a complete configuration mirroring the
+    shipped example. A failure-mode test still fails for its intended
+    reason because it carries a defective value for the key under test —
+    never because the body is a partial configuration. ``MCP_GENTOO_DATA_DIR``
+    (set per start by the factory) overrides ``[paths].data``, so no run
+    writes under ``/var/lib``; the remaining values are the shipped ones,
+    which the tests exercise as production exercises them.
+
+    ``protected_patterns`` are TOML literal strings (``'...'``), the
+    documented way to write regexes without doubling backslashes.
+    """
+    patterns = ", ".join(f"'{pattern}'" for pattern in protected_patterns)
+    return f"""\
+[server]
+host = "{host}"
+port = {port}
+token = "{token}"
+
+[repositories]
+location = "/var/db/repos"
+
+[protected_paths]
+patterns = [{patterns}]
+descendant_report_limit = 20
+
+[read_limits]
+range_scan_max_bytes = "64M"
+full_read_max_bytes = "8M"
+line_max_bytes = 4096
+mountinfo_max_bytes = "4M"
+diff_max_lines = 2000
+head_tail_lines = 20
+read_timeout_seconds = 5
+
+[query]
+default_limit = 64
+
+[search]
+max_stored_matches = 10000
+max_stored_errors = 100
+max_match_lines_per_file = 50
+max_tracked_jobs = 256
+
+[fetch]
+max_bytes = "4M"
+timeout_seconds = 15
+max_redirects = 10
+cache_ttl_seconds = 300
+cache_max_bytes = "32M"
+
+[extraction]
+root = "/tmp/mcp-gentoo"
+max_total_bytes = "512M"
+max_files = 20000
+download_timeout_seconds = 300
+
+[logging]
+level = "info"
+
+[paths]
+data = "/var/lib/mcp-gentoo"
+
+[news]
+language = "en"
+
+[sessions]
+liveness_window_seconds = 86400
+
+[timeouts]
+host_info_command = 10
+toolchain_activation = 60
+profile_switch = 60
+systemctl = 10
+doc_convert = 30
+netlink = 5
+vcs_probe = 20
+catalog = 15
+"""
+
+
 @pytest.fixture
 def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
     """Factory fixture: start a server subprocess; every one is stopped afterwards.
@@ -266,7 +356,10 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
         wait_ready: Block until the health route answers (``False`` for
             configurations that must fail startup).
         config_text: Use this configuration body verbatim instead of
-            generating one from *token*/*host*/*port*.
+            generating one from *token*/*host*/*port*. The strict loader
+            requires every section and key (ADR 0033), so a verbatim body
+            must be complete — :func:`generated_config_text` builds one
+            with overrides rather than starting from a partial body.
         write_config: Set ``False`` to point the server at a file that does
             not exist (the missing-file failure mode).
         session: Open a journal session on the running server (the default)
@@ -294,7 +387,7 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
             body = (
                 config_text
                 if config_text is not None
-                else f'[server]\nhost = "{host}"\nport = {port}\ntoken = "{token}"\n'
+                else generated_config_text(host=host, port=port, token=token)
             )
             config_path.write_text(body, encoding="utf-8")
         stdout_path = config_path.with_suffix(".stdout.log")

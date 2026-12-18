@@ -9,8 +9,7 @@ from __future__ import annotations
 import anyio
 import pytest
 
-from mcp_gentoo import file_tools, text_modes
-from mcp_gentoo.fs_io import LINE_MAX_BYTES
+from mcp_gentoo import file_tools, fs_io, text_modes
 
 
 def hundred() -> str:
@@ -61,10 +60,11 @@ def test_range_past_the_end_is_empty_with_a_note() -> None:
 
 
 def test_over_long_lines_are_truncated_and_flagged() -> None:
-    text = "x" * (LINE_MAX_BYTES + 500) + "\nshort\n"
+    cap = fs_io.resolve_line_max_bytes()
+    text = "x" * (cap + 500) + "\nshort\n"
     result = text_modes.slice_text(text, "head", 5, None)
     assert result["line_truncated"] is True
-    assert result["lines"][0] == "x" * LINE_MAX_BYTES
+    assert result["lines"][0] == "x" * cap
 
 
 def test_read_file_keeps_the_same_contract_on_a_real_file(tmp_path) -> None:
@@ -95,3 +95,34 @@ def test_unknown_mode_is_the_callers_problem() -> None:
     # start_line.
     with pytest.raises(AssertionError):
         text_modes.slice_text("x\n", "range", 5, None)
+
+
+# --- the read-window default bridge (explicit-config-defaults task 5.1) --------------
+
+
+def test_omitted_lines_serves_the_configured_default(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bridge test: a non-default configured line count is served when
+    ``lines`` is omitted — the handler resolves the sentinel from the
+    bridge global, no code default anywhere (ADR 0033)."""
+    target = tmp_path / "doc.txt"
+    target.write_text(hundred(), encoding="utf-8")
+    monkeypatch.setattr(text_modes, "HEAD_TAIL_LINES", 7)
+    result = anyio.run(lambda: file_tools.handle_read_file(str(target), mode="head"))
+    assert result["status"] == "ok"
+    assert result["lines_returned"] == 7
+    assert result["lines"] == [f"line {i:03d}" for i in range(1, 8)]
+
+
+def test_unconfigured_head_tail_default_is_a_server_fault(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unconfigured resolver surfaces a server fault (a ``RuntimeError``
+    from the bridge global), never a caller refusal — query-conventions:
+    a fault is not a refusal."""
+    target = tmp_path / "doc.txt"
+    target.write_text(hundred(), encoding="utf-8")
+    monkeypatch.setattr(text_modes, "HEAD_TAIL_LINES", None)
+    with pytest.raises(RuntimeError, match="head_tail_lines"):
+        anyio.run(lambda: file_tools.handle_read_file(str(target), mode="head"))

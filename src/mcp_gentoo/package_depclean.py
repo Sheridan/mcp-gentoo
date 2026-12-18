@@ -66,7 +66,7 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind, RunOutcome
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -456,7 +456,7 @@ def _compute_leftovers(session: str | None, run: InstallRun) -> dict[str, Any]:
     }
 
 
-def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
+def handle_depclean_status(offset: int = 0, limit: int | None = None) -> dict[str, Any]:
     """Report the current or most recent depclean run — the pull-style
     window into both phases, and the only status that reads depclean runs
     (``install_status`` may surface one by kind; ``uninstall_status`` never
@@ -499,7 +499,8 @@ def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[
     Args:
         offset: The removal-list or leftover-file page's starting offset
             (query-conventions).
-        limit: The page size, default 64.
+        limit: The page size (the server-configured default — 64 in
+            the shipped configuration — when omitted).
 
     Returns:
         A JSON-compatible dict with ``status`` (one of the states above,
@@ -511,6 +512,8 @@ def handle_depclean_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[
         ``unmerged`` and the paginated ``leftovers`` on a completed
         executor run.
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}

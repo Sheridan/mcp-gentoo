@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_gentoo import portage_read, portage_repositories, session_journal, sync_state
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_read import CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -45,10 +45,41 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SWITCH_TIMEOUT_SECONDS = 60.0
+SWITCH_TIMEOUT_SECONDS: int | None = None
 """The ``eselect profile set`` timeout. The switch is a symlink swap and
 finishes in milliseconds; the budget is the toolchains' generosity, bounded
-(ADR 0020)."""
+(ADR 0020).
+
+Unset until the entry point bridges ``[timeouts].profile_switch`` at
+startup (ADR 0033); :func:`resolve_switch_timeout` fails loudly when
+unconfigured.
+"""
+
+
+def configure_switch_timeout(seconds: int) -> None:
+    """Bridge the configured profile-switch timeout; called once at startup.
+
+    The loader has already validated the value (positive — the same domain
+    call-time enforcement uses), so this only installs it.
+    """
+    global SWITCH_TIMEOUT_SECONDS
+    SWITCH_TIMEOUT_SECONDS = seconds
+
+
+def resolve_switch_timeout() -> int:
+    """The configured profile-switch timeout.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if SWITCH_TIMEOUT_SECONDS is None:
+        raise RuntimeError(
+            "the profile switch timeout is not configured — the entry point "
+            "must bridge [timeouts].profile_switch before serving"
+        )
+    return SWITCH_TIMEOUT_SECONDS
+
 
 _FAMILY_FILES = frozenset(
     {
@@ -412,7 +443,7 @@ def _shape_active(active: SelectedProfile | None) -> dict[str, Any] | None:
 
 
 @guard_during_sync
-def handle_list_profiles(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
+def handle_list_profiles(offset: int = 0, limit: int | None = None) -> dict[str, Any]:
     """List the settable Portage profile targets of every configured repository.
 
     Read only: nothing is modified, and each call re-reads the host — an
@@ -430,7 +461,8 @@ def handle_list_profiles(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[st
 
     Args:
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,
@@ -441,6 +473,8 @@ def handle_list_profiles(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[st
         ``null`` when no profile link exists), ``total`` (every matching
         entry), ``offset``, ``limit``, and ``reason`` (``null`` when ``ok``).
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
@@ -968,12 +1002,12 @@ def _run_switch(command: list[str], config_root: str) -> SwitchOutcome:
     except OSError as exc:
         return SwitchOutcome(False, f"could not run eselect: {exc.strerror or exc}")
     try:
-        _stdout, stderr = process.communicate(timeout=SWITCH_TIMEOUT_SECONDS)
+        _stdout, stderr = process.communicate(timeout=resolve_switch_timeout())
     except subprocess.TimeoutExpired:
         process.kill()
         process.communicate()
         return SwitchOutcome(
-            False, f"eselect did not finish within {SWITCH_TIMEOUT_SECONDS:g} seconds"
+            False, f"eselect did not finish within {resolve_switch_timeout():g} seconds"
         )
     if process.returncode != 0:
         logger.warning(

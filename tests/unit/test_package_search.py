@@ -151,7 +151,8 @@ def test_search_default_limit(monkeypatch: pytest.MonkeyPatch) -> None:
 
     result = anyio.run(lambda: package_search.handle_search_packages("mg", ctx=FakeContext()))
 
-    assert package_search.DEFAULT_LIMIT == 64
+    # The omitted ``limit`` carries the server-configured default (the unit
+    # fixture bridges 64 — the shipped configuration's value).
     assert result["limit"] == 64
     assert len(result["packages"]) == 64
     assert result["total"] == 600

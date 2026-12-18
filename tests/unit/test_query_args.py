@@ -12,9 +12,21 @@ from __future__ import annotations
 
 import pytest
 
+from mcp_gentoo import query_args
 from mcp_gentoo.query_args import INVALID_CHUNK, INVALID_PAGE, require_page, require_read_window
 
 # --- the pagination domain -------------------------------------------------------
+
+
+def test_an_unconfigured_default_limit_is_a_server_fault(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bridge global starts unset (ADR 0033 — the configuration file is
+    the single source): the resolver fails loudly — a server fault, never a
+    caller refusal (query-conventions: a fault is not a refusal)."""
+    monkeypatch.setattr(query_args, "CONFIGURED_DEFAULT_LIMIT", None)
+    with pytest.raises(RuntimeError, match="not configured"):
+        query_args.resolve_default_limit()
 
 
 @pytest.mark.parametrize("offset", [-1, -512])

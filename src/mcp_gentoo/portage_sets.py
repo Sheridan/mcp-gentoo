@@ -51,7 +51,7 @@ from mcp_gentoo.portage_read import (
     SearchUnreadable,
     _build_atom_validator,
 )
-from mcp_gentoo.query_args import DEFAULT_LIMIT
+from mcp_gentoo.query_args import resolve_default_limit
 
 logger = logging.getLogger(__name__)
 
@@ -352,7 +352,7 @@ def _paginate(members: Sequence[str], offset: int, limit: int) -> tuple[tuple[st
     return tuple(members[offset : offset + limit]), len(members)
 
 
-def get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> SetMembershipResult:
+def get_set(name: str, offset: int = 0, limit: int | None = None) -> SetMembershipResult:
     """Report the resolved membership of the set named *name*.
 
     Read only: it creates, modifies, and deletes nothing, and it is offered
@@ -371,7 +371,9 @@ def get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> SetMember
     Args:
         name: The set name.
         offset: How many members to skip (at least 0; caller-validated).
-        limit: The page size (at least 1; caller-validated).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted;
+            caller-validated).
 
     Returns:
         The :class:`SetMembershipResult` — ``found`` with one page and the
@@ -387,6 +389,8 @@ def get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> SetMember
         their data, so a call can take a moment; membership is re-read per
         call (ADR 0008, no caching).
     """
+    if limit is None:
+        limit = resolve_default_limit()
     with _PORTAGE_LOCK:
         registry = _build_set_registry()
         _log_registry_errors(registry)

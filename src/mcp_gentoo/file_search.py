@@ -50,13 +50,13 @@ from mcp_gentoo.file_tools import type_name, under_path
 from mcp_gentoo.fs_inputs import FsInputError, compile_pattern, validate_path
 from mcp_gentoo.fs_io import (
     BINARY_PROBE_BYTES,
-    DEFAULT_READ_TIMEOUT_SECONDS,
-    FULL_READ_MAX_BYTES,
-    LINE_MAX_BYTES,
     read_bounded,
+    resolve_full_read_max_bytes,
+    resolve_line_max_bytes,
+    resolve_read_timeout_seconds,
 )
 from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_error
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -65,20 +65,114 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MAX_STORED_MATCHES = 10_000
-"""The per-job match cap; beyond it the job reports truncation, not silence."""
+MAX_STORED_MATCHES: int | None = None
+"""The per-job match cap; beyond it the job reports truncation, not silence.
 
-MAX_STORED_ERRORS = 100
-"""The per-job error-record cap; the total is always reported."""
+Unset until the entry point bridges ``[search].max_stored_matches`` at
+startup (ADR 0033); :func:`resolve_max_stored_matches` fails loudly when
+unconfigured.
+"""
 
-MAX_MATCH_LINES_PER_FILE = 50
-"""The per-file cap on recorded matching lines; ``lines_total`` tells the truth."""
+MAX_STORED_ERRORS: int | None = None
+"""The per-job error-record cap; the total is always reported.
 
-MAX_TRACKED_JOBS = 256
-"""How many jobs the registry keeps; the oldest completed job is evicted beyond it."""
+Unset until the bridge runs (``[search].max_stored_errors``).
+"""
+
+MAX_MATCH_LINES_PER_FILE: int | None = None
+"""The per-file cap on recorded matching lines; ``lines_total`` tells the truth.
+
+Unset until the bridge runs (``[search].max_match_lines_per_file``).
+"""
+
+MAX_TRACKED_JOBS: int | None = None
+"""How many jobs the registry keeps; the oldest completed job is evicted beyond it.
+
+Unset until the bridge runs (``[search].max_tracked_jobs``).
+"""
 
 _SEARCH_ID_LENGTH = 12
 """The search id length — hex characters, unique per job for any practical run."""
+
+
+def configure_search_caps(
+    *,
+    max_stored_matches: int,
+    max_stored_errors: int,
+    max_match_lines_per_file: int,
+    max_tracked_jobs: int,
+) -> None:
+    """Bridge the loader's search caps; called once at startup.
+
+    The loader has already validated every cap (plain integer counts, each
+    at least 1), so this only installs them; the resolver functions fail
+    loudly until it runs (ADR 0033).
+    """
+    global MAX_STORED_MATCHES, MAX_STORED_ERRORS, MAX_MATCH_LINES_PER_FILE, MAX_TRACKED_JOBS
+    MAX_STORED_MATCHES = max_stored_matches
+    MAX_STORED_ERRORS = max_stored_errors
+    MAX_MATCH_LINES_PER_FILE = max_match_lines_per_file
+    MAX_TRACKED_JOBS = max_tracked_jobs
+
+
+def resolve_max_stored_matches() -> int:
+    """The configured per-job match cap.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if MAX_STORED_MATCHES is None:
+        raise RuntimeError(
+            "the per-job match cap is not configured — the entry point must "
+            "bridge [search].max_stored_matches before serving"
+        )
+    return MAX_STORED_MATCHES
+
+
+def resolve_max_stored_errors() -> int:
+    """The configured per-job error-record cap.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if MAX_STORED_ERRORS is None:
+        raise RuntimeError(
+            "the per-job error cap is not configured — the entry point must "
+            "bridge [search].max_stored_errors before serving"
+        )
+    return MAX_STORED_ERRORS
+
+
+def resolve_max_match_lines_per_file() -> int:
+    """The configured per-file matching-line cap.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if MAX_MATCH_LINES_PER_FILE is None:
+        raise RuntimeError(
+            "the per-file match-line cap is not configured — the entry point "
+            "must bridge [search].max_match_lines_per_file before serving"
+        )
+    return MAX_MATCH_LINES_PER_FILE
+
+
+def resolve_max_tracked_jobs() -> int:
+    """The configured registry job cap.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if MAX_TRACKED_JOBS is None:
+        raise RuntimeError(
+            "the tracked-jobs cap is not configured — the entry point must "
+            "bridge [search].max_tracked_jobs before serving"
+        )
+    return MAX_TRACKED_JOBS
 
 
 class SearchPhase(StrEnum):
@@ -98,7 +192,8 @@ class MatchRecord:
         type: The readable entry type (``file``, ``directory``, …).
         size: The entry's size in bytes, or ``None`` when not a file.
         lines: The recorded matching lines (content mode), each
-            ``{line, text}`` with the text capped at ``LINE_MAX_BYTES``.
+            ``{line, text}`` with the text capped at the configured
+            per-line cap (``[read_limits].line_max_bytes``).
         lines_total: Every matching line the file carries — more than
             ``len(lines)`` means the per-file cap cut the sample.
     """
@@ -166,7 +261,7 @@ class SearchJob:
     def add_match(self, record: MatchRecord) -> None:
         with self._lock:
             self._total_matches += 1
-            if len(self._matches) < MAX_STORED_MATCHES:
+            if len(self._matches) < resolve_max_stored_matches():
                 self._matches.append(record)
             else:
                 self._matches_truncated = True
@@ -174,7 +269,7 @@ class SearchJob:
     def add_error(self, path: str, status: FsStatus | str, reason: str) -> None:
         with self._lock:
             self._total_errors += 1
-            if len(self._errors) < MAX_STORED_ERRORS:
+            if len(self._errors) < resolve_max_stored_errors():
                 self._errors.append(SkipRecord(path=path, status=str(status), reason=reason))
             else:
                 self._errors_truncated = True
@@ -259,7 +354,7 @@ def _register(job: SearchJob) -> None:
     """Add *job* to the registry, evicting the oldest completed job past the cap."""
     with _registry_lock:
         _registry[job.search_id] = job
-        while len(_registry) > MAX_TRACKED_JOBS:
+        while len(_registry) > resolve_max_tracked_jobs():
             for search_id, candidate in _registry.items():
                 if candidate.phase is not SearchPhase.RUNNING:
                     del _registry[search_id]
@@ -375,12 +470,10 @@ def _consider(job: SearchJob, path: str) -> None:
 
 def _search_content(job: SearchJob, path: str, size: int | None) -> None:
     """Read one regular file within the bounds and match its lines."""
+    cap = resolve_full_read_max_bytes()
+    timeout = resolve_read_timeout_seconds()
     try:
-        data, timed_out = read_bounded(
-            path,
-            max_bytes=FULL_READ_MAX_BYTES + 1,
-            timeout=DEFAULT_READ_TIMEOUT_SECONDS,
-        )
+        data, timed_out = read_bounded(path, max_bytes=cap + 1, timeout=timeout)
     except OSError as exc:
         job.add_error(path, status_for_error(exc), reason_for_error(exc))
         return
@@ -389,15 +482,15 @@ def _search_content(job: SearchJob, path: str, size: int | None) -> None:
             path,
             FsStatus.READ_TIMEOUT,
             f"the read of {path!r} did not complete within the "
-            f"{DEFAULT_READ_TIMEOUT_SECONDS}-second bound per wait — the path may be "
+            f"{timeout}-second bound per wait — the path may be "
             "a blocking pseudo-file",
         )
         return
-    if len(data) > FULL_READ_MAX_BYTES:
+    if len(data) > cap:
         job.add_error(
             path,
             FsStatus.FILE_TOO_LARGE,
-            f"{path!r} exceeds the {FULL_READ_MAX_BYTES}-byte content-search cap",
+            f"{path!r} exceeds the {cap}-byte content-search cap",
         )
         return
     if b"\0" in data[:BINARY_PROBE_BYTES]:
@@ -418,11 +511,13 @@ def _search_content(job: SearchJob, path: str, size: int | None) -> None:
         return
     matched: list[dict[str, Any]] = []
     total = 0
+    line_cap = resolve_line_max_bytes()
+    lines_cap = resolve_max_match_lines_per_file()
     for lineno, line in enumerate(text.splitlines(), start=1):
         if content_re.search(line):
             total += 1
-            if len(matched) < MAX_MATCH_LINES_PER_FILE:
-                matched.append({"line": lineno, "text": line[:LINE_MAX_BYTES]})
+            if len(matched) < lines_cap:
+                matched.append({"line": lineno, "text": line[:line_cap]})
     if total:
         job.add_match(
             MatchRecord(
@@ -544,13 +639,14 @@ def handle_search_files(roots: list[str], name: str = "", content: str = "") -> 
 def handle_search_status(
     search_id: str,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
 ) -> dict[str, Any]:
     """Report a background search's phase, progress, and a page of results.
 
     The phase is ``running`` (with the number of paths scanned so far and
     the results found up to now), ``completed``, or ``failed``. Matches and
-    errors paginate together with ``offset`` and ``limit`` (default 64);
+    errors paginate together with ``offset`` and ``limit`` (the
+    server-configured default — 64 in the shipped configuration);
     the totals — ``total_matches`` and ``total_errors`` — count everything
     the job found, and ``matches_truncated``/``errors_truncated`` flag a
     job that hit its storage cap. An unknown or evicted id reports
@@ -569,7 +665,8 @@ def handle_search_status(
     Args:
         search_id: The id ``search_files`` returned.
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``observed_at`` (the
@@ -610,6 +707,8 @@ def handle_search_status(
             ),
             **shape,
         }
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}

@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 import uvicorn
+from conftest import unit_server_config
 from mcp.server import MCPServer
 
 from mcp_gentoo import (
@@ -58,7 +59,6 @@ from mcp_gentoo import (
     use_flags,
 )
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
-from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.server import (
     MCP_PATH,
     SERVER_NAME,
@@ -68,7 +68,7 @@ from mcp_gentoo.server import (
     build_server,
 )
 
-CONFIG = ServerConfig(host="127.0.0.1", port=1337, token="unit-test-token")
+CONFIG = unit_server_config()
 
 
 @pytest.fixture(autouse=True)
@@ -138,7 +138,7 @@ def test_build_server_verifier_matches_configured_token() -> None:
 
 def test_build_server_formats_ipv6_authorities() -> None:
     """``::1`` is a valid bind address; the auth URLs must bracket it."""
-    server = build_server(ServerConfig(host="::1", port=1337, token="unit-test-token"))
+    server = build_server(unit_server_config(host="::1"))
     assert server.settings.auth.resource_server_url is not None
     assert str(server.settings.auth.resource_server_url) == "http://[::1]:1337/mcp"
 
@@ -353,7 +353,13 @@ def test_the_package_set_tool_schemas_match_their_parameters() -> None:
     membership = tools["get_set"]
     assert sorted(membership.input_schema["properties"]) == ["limit", "name", "offset"]
     assert membership.input_schema.get("required") == ["name"]
-    assert membership.input_schema["properties"]["limit"]["default"] == 64
+    # The sentinel ``limit: int | None = None`` keeps the schema honest
+    # (ADR 0033): nullable-optional with no numeric default — the served
+    # default is server-configured, and every response echoes the
+    # effective limit.
+    limit_schema = membership.input_schema["properties"]["limit"]
+    assert limit_schema["default"] is None
+    assert {"type": "integer"} in limit_schema["anyOf"]
 
     creator = tools["create_set"]
     assert sorted(creator.input_schema["properties"]) == ["name"]

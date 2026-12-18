@@ -48,7 +48,7 @@ from mcp_gentoo.file_tools import type_name
 from mcp_gentoo.fs_status import FsStatus, status_for_error
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_config_updates import OwnedRecord
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.source_extraction import DEFAULT_SCRATCH_ROOT
 
 if TYPE_CHECKING:
@@ -450,7 +450,7 @@ def _group(conflicts: Sequence[PendingConflict]) -> list[tuple[str, list[str]]]:
     return list(groups.items())
 
 
-def handle_list_config_files_updates(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
+def handle_list_config_files_updates(offset: int = 0, limit: int | None = None) -> dict[str, Any]:
     """List the config files waiting for a merge decision after updates.
 
     Read only: nothing is created, modified, or deleted. When an update
@@ -470,7 +470,8 @@ def handle_list_config_files_updates(offset: int = 0, limit: int = DEFAULT_LIMIT
 
     Args:
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``unavailable``, or
@@ -482,6 +483,8 @@ def handle_list_config_files_updates(offset: int = 0, limit: int = DEFAULT_LIMIT
         be read, ``guidance`` (the resolution rule), and ``reason``
         (``null`` when ``ok``; otherwise the explanation).
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
@@ -607,14 +610,17 @@ def _read_config_text(path: str) -> tuple[str | None, str | None, str | None]:
         )
     if not stat.S_ISREG(st.st_mode):
         return None, str(FsStatus.SPECIAL_FILE), f"{path} is not a regular file"
-    if st.st_size > fs_io.FULL_READ_MAX_BYTES:
+    cap = fs_io.resolve_full_read_max_bytes()
+    if st.st_size > cap:
         return (
             None,
             str(FsStatus.FILE_TOO_LARGE),
-            f"{path} exceeds the {fs_io.FULL_READ_MAX_BYTES}-byte full-read limit — read_file's range mode reaches it",
+            f"{path} exceeds the {cap}-byte full-read limit — read_file's range mode reaches it",
         )
     try:
-        data, timed_out = fs_io.read_bounded(path)
+        data, timed_out = fs_io.read_bounded(
+            path, max_bytes=cap, timeout=fs_io.resolve_read_timeout_seconds()
+        )
     except OSError as exc:
         return (
             None,
@@ -738,10 +744,11 @@ def handle_get_config_update_diff(path: str, pending: str | None = None) -> dict
         text += "\n"
     truncated = False
     encoded = text.encode("utf-8")
-    if len(encoded) > fs_io.FULL_READ_MAX_BYTES:
+    diff_cap = fs_io.resolve_full_read_max_bytes()
+    if len(encoded) > diff_cap:
         # Cut at a line boundary — the kept bytes are whole lines and decode
         # cleanly — then announce the truncation and point at read_file.
-        cut = encoded[: fs_io.FULL_READ_MAX_BYTES]
+        cut = encoded[:diff_cap]
         last_newline = cut.rfind(b"\n")
         text = cut[: last_newline + 1].decode("utf-8", "replace") if last_newline != -1 else ""
         shown = text.count("\n")

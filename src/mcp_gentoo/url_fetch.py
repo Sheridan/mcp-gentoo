@@ -42,13 +42,10 @@ from typing import TYPE_CHECKING, Any
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import __version__, timestamps
-from mcp_gentoo.config import (
-    DEFAULT_FETCH_CONFIG,
-    FetchConfig,
-)
+from mcp_gentoo.config import FetchConfig
 from mcp_gentoo.html_convert import convert_html
 from mcp_gentoo.query_args import require_read_window
-from mcp_gentoo.text_modes import HEAD_TAIL_DEFAULT_LINES, slice_text
+from mcp_gentoo.text_modes import resolve_head_tail_lines, slice_text
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -69,24 +66,41 @@ door and at every redirect hop (design decision 1).
 USER_AGENT = f"mcp-gentoo/{__version__}"
 """The User-Agent every request carries."""
 
-FETCH_LIMITS: FetchConfig = DEFAULT_FETCH_CONFIG
-"""The effective bounds.
+FETCH_LIMITS: FetchConfig | None = None
+"""The effective bounds — unset until the bridge runs.
 
-The loader's ``[fetch]`` table replaces the config default at startup
-(:func:`configure_fetch`); callers that never load a configuration — the
-unit suite and direct use alike — keep the defaults.
+The single source of the fetch bounds is the ``[fetch]`` table (ADR
+0033): the bridge global starts unset, the entry point installs the
+loader's validated values at startup (:func:`configure_fetch`), and
+:func:`resolve_fetch_limits` fails loudly when unconfigured — a server
+fault, never a caller refusal.
 """
 
 
 def configure_fetch(config: FetchConfig) -> None:
     """Apply the loader's fetch bounds; called once at startup.
 
-    The config default serves every caller that never loads a
-    configuration, so this only ever replaces the default with the
-    operator's validated values (the ``configure_read_limits`` pattern).
+    The loader has already validated every bound (positive counts, byte
+    and time values through the unit-suffix parser), so this only
+    installs them (the ``configure_read_limits`` pattern).
     """
     global FETCH_LIMITS
     FETCH_LIMITS = config
+
+
+def resolve_fetch_limits() -> FetchConfig:
+    """The configured fetch bounds.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if FETCH_LIMITS is None:
+        raise RuntimeError(
+            "the fetch bounds are not configured — the entry point must "
+            "bridge [fetch] before serving"
+        )
+    return FETCH_LIMITS
 
 
 READ_ONLY = ToolAnnotations(read_only_hint=True)
@@ -474,11 +488,12 @@ class _TextCache:
 
     def get(self, url: str) -> _CacheEntry | None:
         """The live entry for *url*, or ``None``; a hit marks it most-recent."""
+        limits = resolve_fetch_limits()
         with self._lock:
             entry = self._entries.get(url)
             if entry is None:
                 return None
-            if _age_seconds(entry) > FETCH_LIMITS.cache_ttl_seconds:
+            if _age_seconds(entry) > limits.cache_ttl_seconds:
                 self._discard(url, entry)
                 return None
             self._entries.move_to_end(url)
@@ -495,8 +510,9 @@ class _TextCache:
         An entry larger than the whole cap is not cached at all — there
         would be no room for it and nothing to evict in its favour.
         """
+        limits = resolve_fetch_limits()
         size = len(entry.text.encode("utf-8"))
-        if size > FETCH_LIMITS.cache_max_bytes:
+        if size > limits.cache_max_bytes:
             return
         with self._lock:
             old = self._entries.pop(url, None)
@@ -505,7 +521,7 @@ class _TextCache:
             self._entries[url] = entry
             self._total += size
             self._entries.move_to_end(url)
-            while self._total > FETCH_LIMITS.cache_max_bytes and self._entries:
+            while self._total > limits.cache_max_bytes and self._entries:
                 _, victim = self._entries.popitem(last=False)
                 self._total -= len(victim.text.encode("utf-8"))
 
@@ -580,19 +596,20 @@ def _read_capped(resp: Any, cap: int) -> bytes:
 
 def _fetch_sync(url: str) -> _Fetched:
     """The blocking fetch core; raises :class:`_FetchRefusal` on refusal."""
-    handler = _AllowlistRedirectHandler(FETCH_LIMITS.max_redirects)
+    limits = resolve_fetch_limits()
+    handler = _AllowlistRedirectHandler(limits.max_redirects)
     opener = urllib.request.build_opener(handler, urllib.request.FTPHandler())
     req = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
     )
     try:
-        resp = opener.open(req, timeout=FETCH_LIMITS.timeout_seconds)
+        resp = opener.open(req, timeout=limits.timeout_seconds)
     except _TooManyRedirects as exc:
         raise _FetchRefusal(
             "too_many_redirects",
             f"the redirect chain from {url!r} exceeded the configured cap of "
-            f"{FETCH_LIMITS.max_redirects} hops (last target {exc.url!r})",
+            f"{limits.max_redirects} hops (last target {exc.url!r})",
         ) from exc
     except _SchemeNotAllowed as exc:
         raise _FetchRefusal(
@@ -616,7 +633,7 @@ def _fetch_sync(url: str) -> _Fetched:
 
     with resp:
         try:
-            data = _read_capped(resp, FETCH_LIMITS.max_bytes)
+            data = _read_capped(resp, limits.max_bytes)
         except _ResponseTooLarge as exc:
             raise _FetchRefusal(
                 "too_large",
@@ -659,8 +676,8 @@ def _fetch_sync(url: str) -> _Fetched:
             )
         conversion = convert_html(
             data,
-            timeout_seconds=FETCH_LIMITS.timeout_seconds,
-            max_bytes=FETCH_LIMITS.max_bytes,
+            timeout_seconds=limits.timeout_seconds,
+            max_bytes=limits.max_bytes,
         )
         if conversion.text is None:
             if not conversion.failures:
@@ -758,7 +775,7 @@ def _base_shape(url: str, mode: str) -> dict[str, Any]:
 async def handle_fetch_url(
     url: str,
     mode: str = "full",
-    lines: int = HEAD_TAIL_DEFAULT_LINES,
+    lines: int | None = None,
     start_line: int | None = None,
 ) -> dict[str, Any]:
     """Fetch a documentation URL and return its text, in chunks when asked.
@@ -772,8 +789,10 @@ async def handle_fetch_url(
     archives) is refused with its content type and size.
 
     ``mode`` selects ``full``, ``head``, ``tail``, or ``range`` — the same
-    contract as ``read_file``: head and tail count lines (default 20);
-    range reads the ``lines`` lines starting at the 1-based ``start_line``,
+    contract as ``read_file``: head and tail count lines (the
+    server-configured default — 20 in the shipped configuration — when
+    ``lines`` is omitted); range reads the ``lines`` lines starting at the
+    1-based ``start_line``,
     reported with ``first_line``/``last_line`` and ``more_before``/
     ``more_exists``. Over-long lines come back truncated with an explicit
     ``line_truncated`` flag. A response past the configured transfer cap
@@ -796,8 +815,9 @@ async def handle_fetch_url(
     Args:
         url: The URL to fetch — ``http``, ``https``, or ``ftp``.
         mode: ``full``, ``head``, ``tail``, or ``range``.
-        lines: The line count for head, tail, and range (at least 1,
-            default 20).
+        lines: The line count for head, tail, and range (at least 1; the
+            server-configured default — 20 in the shipped configuration —
+            when omitted).
         start_line: The 1-based line the range chunk starts at — required
             in range mode, at least 1; rejected in every other mode.
 
@@ -812,6 +832,8 @@ async def handle_fetch_url(
         status.
     """
     shape: dict[str, Any] = _base_shape(url if isinstance(url, str) else "", mode)
+    if lines is None:
+        lines = resolve_head_tail_lines()
     chunk_refusal = require_read_window(mode, lines, start_line)
     if chunk_refusal is not None:
         return {"status": chunk_refusal[0], "reason": chunk_refusal[1]}

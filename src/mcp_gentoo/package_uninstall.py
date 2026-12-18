@@ -43,7 +43,7 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -219,7 +219,7 @@ def handle_uninstall_packages_check(
     set: str | None = None,
     orphans: bool = False,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
 ) -> dict[str, Any]:
     """Resolve a package-removal request to the exact installed packages it
     would remove, and record the decision — with every package's full file
@@ -250,7 +250,8 @@ def handle_uninstall_packages_check(
         set: A user set name to resolve (``@`` prefix optional).
         orphans: Resolve the orphan scope instead.
         offset: The page's starting offset (query-conventions).
-        limit: The page size, default 64.
+        limit: The page size (the server-configured default — 64 in
+            the shipped configuration — when omitted).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``, ``not_installed``,
@@ -260,6 +261,8 @@ def handle_uninstall_packages_check(
         the paginated ``packages`` page with ``total``, and the
         ``not_installed`` and ``warnings`` lists.
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
@@ -745,7 +748,7 @@ def _compute_leftovers(session: str | None, run: InstallRun) -> dict[str, Any]:
     }
 
 
-def handle_uninstall_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
+def handle_uninstall_status(offset: int = 0, limit: int | None = None) -> dict[str, Any]:
     """Report the current or most recent uninstall run — the pull-style
     window into the removal, and the only status that reads uninstall runs
     (``install_status`` reports install, update, and pretend runs).
@@ -781,7 +784,8 @@ def handle_uninstall_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict
 
     Args:
         offset: The leftover file list's starting offset (query-conventions).
-        limit: The page size, default 64.
+        limit: The page size (the server-configured default — 64 in
+            the shipped configuration — when omitted).
 
     Returns:
         A JSON-compatible dict with ``status`` (one of the states above,
@@ -791,6 +795,8 @@ def handle_uninstall_status(offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict
         the state-specific fields — ``unmerged`` and the paginated
         ``leftovers`` on completion.
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}

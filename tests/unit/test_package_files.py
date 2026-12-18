@@ -109,7 +109,7 @@ def call_handler(
     runtime_paths: list[str] | None = None,
     service_users: list[str] | None = None,
     offset: int = 0,
-    limit: int = package_files.DEFAULT_LIMIT,
+    limit: int | None = None,
 ) -> dict[str, Any]:
     return anyio.run(
         lambda: package_files.handle_list_package_files(

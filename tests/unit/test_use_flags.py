@@ -233,7 +233,8 @@ def test_find_packages_default_limit(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda: use_flags.handle_find_packages_using_use_flag("ssl", ctx=FakeContext())
     )
 
-    assert use_flags.DEFAULT_LIMIT == 64
+    # The omitted ``limit`` carries the server-configured default (the unit
+    # fixture bridges 64 — the shipped configuration's value).
     assert result["limit"] == 64
     assert len(result["packages"]) == 64
     assert result["total"] == 600

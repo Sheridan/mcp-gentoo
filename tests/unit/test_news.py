@@ -28,7 +28,6 @@ from mcp_gentoo.portage_news import (
     NewsRejection,
     RejectedItem,
 )
-from mcp_gentoo.query_args import DEFAULT_LIMIT
 
 
 @pytest.fixture
@@ -41,7 +40,7 @@ def fake_list(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         *,
         relevant_only: bool = False,
         offset: int = 0,
-        limit: int = DEFAULT_LIMIT,
+        limit: int | None = None,
     ) -> NewsListResult:
         calls.append(
             {
@@ -139,7 +138,7 @@ def test_list_news_payload_is_json_compatible(fake_list: list[dict[str, Any]]) -
 
 @pytest.fixture
 def fake_read(monkeypatch: pytest.MonkeyPatch) -> NewsReadResult:
-    def _read_news(repository: str, item: str, language: str = "en") -> NewsReadResult:
+    def _read_news(repository: str, item: str, language: str | None = None) -> NewsReadResult:
         return NewsReadResult(
             status=NewsReadStatus.OK,
             repository=repository,
@@ -153,6 +152,34 @@ def fake_read(monkeypatch: pytest.MonkeyPatch) -> NewsReadResult:
 
     monkeypatch.setattr(portage_news, "read_news", _read_news)
     return _read_news("gentoo", "2026-01-02-good")
+
+
+def test_read_news_default_is_the_configured_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The news bridge test (explicit-config-defaults task 9.1): an omitted
+    ``language`` carries the server-configured default — a non-English
+    configured language is what the tool layer resolves and serves. The
+    English fallback when an item does not ship the language stays the
+    canonical one the news spec pins."""
+    seen: list[str | None] = []
+
+    def _read_news(repository: str, item: str, language: str | None = None) -> NewsReadResult:
+        seen.append(language)
+        return NewsReadResult(
+            status=NewsReadStatus.OK,
+            repository=repository,
+            item=item,
+            header={"Title": "Gutes Stück", "Posted": "2026-01-02"},
+            body="Der Text.",
+            language=language or "en",
+            fallback=None,
+            reason=None,
+        )
+
+    monkeypatch.setattr(portage_news, "read_news", _read_news)
+    monkeypatch.setattr(portage_news, "CONFIGURED_LANGUAGE", "de")
+    payload = news.handle_read_news("gentoo", "2026-01-02-good")
+    assert seen == ["de"]
+    assert payload["language"] == "de"
 
 
 def test_read_news_shapes_header_body_and_language(fake_read: NewsReadResult) -> None:
@@ -170,7 +197,7 @@ def test_read_news_shapes_header_body_and_language(fake_read: NewsReadResult) ->
 
 
 def test_read_news_reports_a_not_found_status(monkeypatch: pytest.MonkeyPatch) -> None:
-    def _read_news(repository: str, item: str, language: str = "en") -> NewsReadResult:
+    def _read_news(repository: str, item: str, language: str | None = None) -> NewsReadResult:
         return NewsReadResult(
             status=NewsReadStatus.ITEM_NOT_FOUND,
             repository=repository,

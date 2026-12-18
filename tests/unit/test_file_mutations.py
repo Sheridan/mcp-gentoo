@@ -26,7 +26,7 @@ from typing import Any
 import anyio
 import pytest
 
-from mcp_gentoo import file_search, file_tools, path_protection, repos_conf, sync_state
+from mcp_gentoo import file_search, file_tools, fs_io, path_protection, repos_conf, sync_state
 
 # Every test in this module calls the gated mutation handlers: the shared
 # journal_session fixture opens the session the gate admits, and the
@@ -727,7 +727,7 @@ def test_edit_invalid_encoding_is_refused(tmp_path: Path) -> None:
 
 
 def test_edit_too_large_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(file_tools, "FULL_READ_MAX_BYTES", 8)
+    monkeypatch.setattr(fs_io, "FULL_READ_MAX_BYTES", 8)
     target = tmp_path / "big"
     target.write_text("x" * 50, encoding="utf-8")
     result = edit(str(target), content="y")

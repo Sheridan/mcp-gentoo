@@ -102,12 +102,7 @@ the named subject; no implicit filtering, sampling, or recency bias is applied.
 
 ### Requirement: Unbounded list results paginate with offset, limit, and total
 
-A tool whose result list is unbounded SHALL accept `offset` and `limit`
-parameters (default limit 64, offset at least 0, no hard maximum) and SHALL
-report the total number of matching entries. Results SHALL be sorted
-deterministically so pages are stable for an unchanged tree, and every entry
-SHALL be reachable by advancing the offset. Each page reflects the tree as of
-its own call.
+A tool whose result list is unbounded SHALL accept `offset` and `limit` parameters (offset at least 0, no hard maximum; a call without `limit` carries the server-configured default page size — 64 in the shipped configuration) and SHALL report the total number of matching entries. Results SHALL be sorted deterministically so pages are stable for an unchanged tree, and every entry SHALL be reachable by advancing the offset. Each page reflects the tree as of its own call.
 
 #### Scenario: The first page of a large result
 
@@ -117,7 +112,7 @@ its own call.
 #### Scenario: A call without a limit carries the default page
 
 - **WHEN** a paginated tool is called without a `limit`
-- **THEN** the result carries at most 64 entries and the total
+- **THEN** the result carries at most the configured default page size — 64 under the shipped configuration — entries and the total
 
 #### Scenario: Advancing the offset
 
@@ -128,7 +123,6 @@ its own call.
 
 - **WHEN** the offset reaches or passes the total
 - **THEN** the result carries an empty page and the total
-
 ### Requirement: Pagination arguments outside their domain refuse with invalid_page
 
 The pagination domain — `offset` at least 0, `limit` at least 1 — SHALL refuse a violation with `invalid_page` and a reason naming the offending argument and its received value. This refusal is one shared convention defined here, not restated per tool: every tool that paginates refuses alike.

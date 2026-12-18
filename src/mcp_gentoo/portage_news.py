@@ -50,7 +50,7 @@ from mcp_gentoo.portage_read import (
     _build_settings,
     _build_vardb,
 )
-from mcp_gentoo.query_args import DEFAULT_LIMIT
+from mcp_gentoo.query_args import resolve_default_limit
 
 logger = logging.getLogger(__name__)
 
@@ -62,13 +62,51 @@ The same construction ``portage.news.count_unread_news`` uses
 """
 
 DEFAULT_LANGUAGE = "en"
-"""The item language ``read_news`` serves when the caller names none.
+"""The canonical English language of a GLEP 42 item.
 
 GLEP 42 items ship one ``<item>.<lang>.txt`` file per language; the
 eselect module always ends its language list with ``en``, and this adapter
 mirrors that: an explicitly requested language falls back to English when
-the item does not ship it.
+the item does not ship it. The served default lives in ``[news].language``
+(ADR 0033) — this constant is the canonical English fallback the news spec
+pins, never a code default for the tool argument.
 """
+
+CONFIGURED_LANGUAGE: str | None = None
+"""The configured default item language — unset until the bridge runs.
+
+The single source of the ``read_news`` default is ``[news].language``
+(ADR 0033): the bridge global starts unset and :func:`resolve_news_language`
+fails loudly when unconfigured. ``DEFAULT_LANGUAGE`` stays the canonical
+English fallback; this is the served default.
+"""
+
+
+def configure_news_language(language: str) -> None:
+    """Bridge the configured default item language; called once at startup.
+
+    The loader has already validated the grammar (a single path component —
+    the same domain the tool enforces at call time), so this only installs
+    it.
+    """
+    global CONFIGURED_LANGUAGE
+    CONFIGURED_LANGUAGE = language
+
+
+def resolve_news_language() -> str:
+    """The configured default item language.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if CONFIGURED_LANGUAGE is None:
+        raise RuntimeError(
+            "the news language is not configured — the entry point must "
+            "bridge [news].language before serving"
+        )
+    return CONFIGURED_LANGUAGE
+
 
 _DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 """The GLEP 42 item-name date prefix — the fallback posted date."""
@@ -745,7 +783,7 @@ def list_news(
     *,
     relevant_only: bool = False,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
 ) -> NewsListResult:
     """List every GLEP 42 news item on disk (spec: list_news enumerates
     every news item on disk).
@@ -767,7 +805,9 @@ def list_news(
         relevant_only: When true, keep only the entries relevant to the
             host; when false (the default), keep every entry.
         offset: How many entries to skip (at least 0; caller-validated).
-        limit: The page size (at least 1; caller-validated).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted;
+            caller-validated).
 
     Returns:
         The :class:`NewsListResult` — ``ok`` with one page and the total,
@@ -779,6 +819,8 @@ def list_news(
     Note:
         Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
     """
+    if limit is None:
+        limit = resolve_default_limit()
     with _PORTAGE_LOCK:
         context = _build_news_context()
         if context.profile is None:
@@ -828,7 +870,7 @@ def list_news(
     )
 
 
-def read_news(repository: str, item: str, language: str = DEFAULT_LANGUAGE) -> NewsReadResult:
+def read_news(repository: str, item: str, language: str | None = None) -> NewsReadResult:
     """Read one news item's header and body (spec: read_news returns an
     item's header and body).
 
@@ -842,7 +884,9 @@ def read_news(repository: str, item: str, language: str = DEFAULT_LANGUAGE) -> N
     Args:
         repository: The repository carrying the item.
         item: The item name — one path component under ``metadata/news``.
-        language: The requested item language; ``"en"`` by default.
+        language: The requested item language; the server-configured
+            default (``[news].language`` — ``en`` in the shipped
+            configuration) when omitted.
 
     Returns:
         The :class:`NewsReadResult` — ``ok`` with the header and body, or
@@ -855,6 +899,8 @@ def read_news(repository: str, item: str, language: str = DEFAULT_LANGUAGE) -> N
     Note:
         Concurrent calls are serialized on :data:`_PORTAGE_LOCK` (trap 7).
     """
+    if language is None:
+        language = resolve_news_language()
     name_error = _item_name_error(item)
     if name_error is not None:
         return NewsReadResult(

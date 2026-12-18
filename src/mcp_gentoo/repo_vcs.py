@@ -30,8 +30,41 @@ from enum import StrEnum
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PROBE_TIMEOUT = 20.0
-"""Seconds a remote probe may take before it is reported as failed."""
+PROBE_TIMEOUT_SECONDS: int | None = None
+"""Seconds a remote probe may take before it is reported as failed.
+
+Unset until the entry point bridges ``[timeouts].vcs_probe`` at startup
+(ADR 0033); :func:`resolve_probe_timeout` fails loudly when unconfigured.
+The name carries no ``DEFAULT_`` prefix because nothing is defaulted in
+code any more: the probe's ``timeout`` parameter is a sentinel resolved
+from the configuration.
+"""
+
+
+def configure_probe_timeout(seconds: int) -> None:
+    """Bridge the configured probe timeout; called once at startup.
+
+    The loader has already validated the value (positive — the same domain
+    call-time enforcement uses), so this only installs it.
+    """
+    global PROBE_TIMEOUT_SECONDS
+    PROBE_TIMEOUT_SECONDS = seconds
+
+
+def resolve_probe_timeout() -> int:
+    """The configured remote-probe timeout.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if PROBE_TIMEOUT_SECONDS is None:
+        raise RuntimeError(
+            "the vcs probe timeout is not configured — the entry point must "
+            "bridge [timeouts].vcs_probe before serving"
+        )
+    return PROBE_TIMEOUT_SECONDS
+
 
 #: Maps a Portage sync type to the host tool that drives it. ``mercurial`` is
 #: Portage's name for the ``hg`` syncer; an unmapped type has no known tool.
@@ -130,7 +163,7 @@ def _probe_command(command: list[str], kind: str, timeout: float) -> ProbeResult
     )
 
 
-def probe(sync_type: str | None, uri: str, timeout: float = DEFAULT_PROBE_TIMEOUT) -> ProbeResult:
+def probe(sync_type: str | None, uri: str, timeout: float | None = None) -> ProbeResult:
     """Confirm a repository lives at *uri* for *sync_type*, best-effort.
 
     ``git`` is probed with ``git ls-remote --exit-code`` (which also works for
@@ -142,11 +175,14 @@ def probe(sync_type: str | None, uri: str, timeout: float = DEFAULT_PROBE_TIMEOU
     Args:
         sync_type: The repository's sync type.
         uri: The sync URI to probe.
-        timeout: Seconds the probe may take.
+        timeout: Seconds the probe may take; the configured
+            ``[timeouts].vcs_probe`` budget when omitted.
 
     Returns:
         The :class:`ProbeResult`.
     """
+    if timeout is None:
+        timeout = resolve_probe_timeout()
     normalized = (sync_type or "").lower()
     if normalized == "git":
         return _probe_command(["git", "ls-remote", "--exit-code", uri], "git", timeout)

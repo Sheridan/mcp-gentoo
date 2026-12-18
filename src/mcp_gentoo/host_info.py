@@ -102,8 +102,39 @@ COMMAND_PACKAGES: dict[str, str] = {
 """The Gentoo package each external command comes from (spec: a missing
 command's status carries the install suggestion)."""
 
-COMMAND_TIMEOUT_SECONDS = 10.0
-"""The per-command timeout, matching the ADR 0012 systemctl budget."""
+COMMAND_TIMEOUT_SECONDS: int | None = None
+"""The per-command timeout, matching the ADR 0012 systemctl budget.
+
+Unset until the entry point bridges ``[timeouts].host_info_command`` at
+startup (ADR 0033); :func:`resolve_command_timeout` fails loudly when
+unconfigured.
+"""
+
+
+def configure_command_timeout(seconds: int) -> None:
+    """Bridge the configured command timeout; called once at startup.
+
+    The loader has already validated the value (positive — the same domain
+    call-time enforcement uses), so this only installs it.
+    """
+    global COMMAND_TIMEOUT_SECONDS
+    COMMAND_TIMEOUT_SECONDS = seconds
+
+
+def resolve_command_timeout() -> int:
+    """The configured per-command timeout.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if COMMAND_TIMEOUT_SECONDS is None:
+        raise RuntimeError(
+            "the host-info command timeout is not configured — the entry "
+            "point must bridge [timeouts].host_info_command before serving"
+        )
+    return COMMAND_TIMEOUT_SECONDS
+
 
 PROC = Path("/proc")
 """procfs root; module-level so the unit suite can point it at fixtures."""
@@ -178,13 +209,13 @@ def run_command(command: list[str]) -> CommandOutcome:
             HostInfoStatus.COMMAND_FAILED, reason=f"could not run {name}: {exc.strerror or exc}"
         )
     try:
-        stdout, stderr = process.communicate(timeout=COMMAND_TIMEOUT_SECONDS)
+        stdout, stderr = process.communicate(timeout=resolve_command_timeout())
     except subprocess.TimeoutExpired:
         process.kill()
         process.communicate()
         return CommandOutcome(
             HostInfoStatus.COMMAND_TIMEOUT,
-            reason=f"{name} did not finish within {COMMAND_TIMEOUT_SECONDS:g} seconds",
+            reason=f"{name} did not finish within {resolve_command_timeout():g} seconds",
         )
     decoded_out = stdout.decode("utf-8", errors="replace")
     decoded_err = stderr.decode("utf-8", errors="replace")

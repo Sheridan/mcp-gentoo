@@ -59,13 +59,7 @@ special files. Listing a path that is not a directory SHALL report
 
 ### Requirement: The server reads file content in full, by head and tail lines, or by middle range
 
-The read tool SHALL return a file's entire content, its first or last N
-lines (head and tail, default 20), or a middle range starting at a 1-based
-line for N lines, reporting the lines returned, their positions, and whether
-content exists beyond them. A read above the documented size limit SHALL
-report `file_too_large` with the size; a range start beyond the scan cap
-reports the same status with the reason. Binary SHALL report `is_binary`;
-non-UTF-8 SHALL report `invalid_encoding`.
+The read tool SHALL return a file's entire content, its first or last N lines (head and tail, configured default 20), or a middle range starting at a 1-based line for N lines, reporting the lines returned, their positions, and whether content exists beyond them. A read above the documented size limit SHALL report `file_too_large` with the size; a range start beyond the scan cap reports the same status with the reason. Binary SHALL report `is_binary`; non-UTF-8 SHALL report `invalid_encoding`.
 
 #### Scenario: A small text file is read in full
 
@@ -111,7 +105,6 @@ non-UTF-8 SHALL report `invalid_encoding`.
 
 - **WHEN** the read tool returns a line longer than the documented per-line cap
 - **THEN** the line comes back truncated with an explicit flag
-
 ### Requirement: Search runs in the background with concurrent jobs
 
 The server SHALL run file searches as background jobs: launching a search

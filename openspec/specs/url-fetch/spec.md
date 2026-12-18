@@ -149,11 +149,7 @@ magic bytes at the start of the data.
 
 ### Requirement: Text is delivered in full, head, tail, and range modes
 
-The tool SHALL deliver text in the same modes the read tool defines —
-`full`, `head` (first N lines, default 20), `tail` (last N lines), and
-`range` (1-based `start_line` plus `lines`) — reporting the lines returned,
-their positions, whether more content exists beyond them, and per-line
-truncation, with the same caps and flags as the read tool's contract.
+The tool SHALL deliver text in the same modes the read tool defines — `full`, `head` (first N lines, defaulting to the server-configured count — 20 in the shipped configuration), `tail` (last N lines), and `range` (1-based `start_line` plus `lines`) — reporting the lines returned, their positions, whether more content exists beyond them, and per-line truncation, with the same caps and flags as the read tool's contract.
 
 #### Scenario: Head mode
 
@@ -164,7 +160,6 @@ truncation, with the same caps and flags as the read tool's contract.
 
 - **WHEN** the tool is called with `mode=range`, `start_line=10`, and `lines=10`
 - **THEN** the response contains lines 10–19 with their positions and beyond-flags
-
 ### Requirement: Responses state whether content was cached
 
 Every successful text response SHALL report whether the content was served

@@ -24,12 +24,25 @@ import sys
 from pathlib import Path
 
 from mcp_gentoo import (
+    file_search,
     file_tools,
+    fs_io,
+    host_info,
+    host_info_network,
+    package_documentation,
     package_source_extraction,
     path_protection,
     portage_compat,
+    portage_files,
+    portage_news,
+    profiles,
+    query_args,
+    repo_catalog,
+    repo_vcs,
     repos_conf,
     session_journal,
+    text_modes,
+    toolchains,
     url_fetch,
     warmup,
 )
@@ -106,6 +119,10 @@ def main(argv: list[str] | None = None) -> int:
         # broken. Runs before the protection install, which protects the
         # resolved data directory.
         session_journal.configure(config.data_dir)
+        # Bridge the session liveness window: a session lives this long past
+        # the modification of its newest file (the shipped one-day window
+        # keeps the spec's "modified 25 hours ago" scenario true).
+        session_journal.configure_liveness_window(config.liveness_window_seconds)
         # Install the filesystem protection model: the configured union of the
         # built-in minimum and the [protected_paths] patterns, plus the path
         # of the own-config rule and the data directory — the journal's home,
@@ -118,10 +135,59 @@ def main(argv: list[str] | None = None) -> int:
             own_config_path=str(args.config),
             data_dir=str(session_journal.resolve_data_dir()),
         )
-        # Bridge the loader's read limits into the file tools: the range-mode
-        # scan cap, validated at load time. The tools serve the config default
-        # until this runs, so a caller that never builds a server stays sane.
-        file_tools.configure_read_limits(config.range_scan_max_bytes)
+        # Bridge the descendant-report limit: how many protected descendants
+        # a refusal names before the report truncates.
+        path_protection.configure_descendant_report_limit(config.descendant_report_limit)
+        # Bridge the loader's read limits into the file tools and the
+        # bounded-read helper: the scan cap, the mount-table cap, and the
+        # diff cap land in the file tools; the full-read cap, the per-line
+        # cap, and the per-wait timeout land in fs_io. The bridge globals
+        # start unset (ADR 0033), so the resolvers fault loudly until this
+        # runs — a server fault, never a caller refusal.
+        file_tools.configure_read_limits(
+            range_scan_max_bytes=config.read_limits.range_scan_max_bytes,
+            mountinfo_max_bytes=config.read_limits.mountinfo_max_bytes,
+            diff_max_lines=config.read_limits.diff_max_lines,
+        )
+        fs_io.configure_read_limits(
+            full_read_max_bytes=config.read_limits.full_read_max_bytes,
+            line_max_bytes=config.read_limits.line_max_bytes,
+            read_timeout_seconds=config.read_limits.read_timeout_seconds,
+        )
+        # Bridge the background search caps into the search module: the
+        # per-job match and error caps, the per-file line cap, and the
+        # registry size (explicit-config-defaults task 7.1).
+        file_search.configure_search_caps(
+            max_stored_matches=config.search.max_stored_matches,
+            max_stored_errors=config.search.max_stored_errors,
+            max_match_lines_per_file=config.search.max_match_lines_per_file,
+            max_tracked_jobs=config.search.max_tracked_jobs,
+        )
+        # Bridge the eight cross-domain timeouts into the modules that spend
+        # them (explicit-config-defaults task 8.1): the bridge globals start
+        # unset, so the resolvers fault loudly until this runs.
+        host_info.configure_command_timeout(config.timeouts.host_info_command)
+        toolchains.configure_activation_timeout(config.timeouts.toolchain_activation)
+        profiles.configure_switch_timeout(config.timeouts.profile_switch)
+        portage_files.configure_systemctl_timeout(config.timeouts.systemctl)
+        package_documentation.configure_convert_timeout(config.timeouts.doc_convert)
+        host_info_network.configure_netlink_timeout(config.timeouts.netlink)
+        repo_vcs.configure_probe_timeout(config.timeouts.vcs_probe)
+        repo_catalog.configure_catalog_timeout(config.timeouts.catalog)
+        # Bridge the configured news language: the default ``read_news``
+        # serves when the caller names none (the English fallback stays the
+        # canonical one the news spec pins).
+        portage_news.configure_news_language(config.news_language)
+        # Bridge the configured default page size into the query conventions:
+        # every paginating handler resolves an omitted ``limit`` from it
+        # (explicit-config-defaults; the sentinel signatures carry no code
+        # default, so an unbridged server faults loudly instead of guessing).
+        query_args.configure_default_limit(config.default_limit)
+        # Bridge the read-window default line count into the shared text
+        # modes: the read-window handlers resolve an omitted ``lines`` from
+        # it (the three independent line-count constants collapse into this
+        # one configured value).
+        text_modes.configure_head_tail_lines(config.read_limits.head_tail_lines)
         # Bridge the loader's fetch bounds into the fetch tool the same way
         # (add-url-fetch): transfer cap, timeouts, redirect cap, cache bounds.
         url_fetch.configure_fetch(config.fetch)

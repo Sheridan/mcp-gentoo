@@ -66,8 +66,39 @@ PROTECTED_PATH = str(FsStatus.PROTECTED_PATH)
 SPECIAL_FILE = str(FsStatus.SPECIAL_FILE)
 """The status a mutation of — or content read from — a special file carries."""
 
-DESCENDANT_REPORT_LIMIT = 20
-"""How many protected descendants a refusal names before it truncates."""
+DESCENDANT_REPORT_LIMIT: int | None = None
+"""How many protected descendants a refusal names before it truncates.
+
+Unset until the entry point bridges ``[protected_paths].descendant_report_limit``
+at startup (ADR 0033); :func:`resolve_descendant_report_limit` fails loudly
+when unconfigured.
+"""
+
+
+def configure_descendant_report_limit(limit: int) -> None:
+    """Bridge the configured descendant-report limit; called once at startup.
+
+    The loader has already validated the value (a count, at least 1 — the
+    same domain call-time enforcement uses), so this only installs it.
+    """
+    global DESCENDANT_REPORT_LIMIT
+    DESCENDANT_REPORT_LIMIT = limit
+
+
+def resolve_descendant_report_limit() -> int:
+    """The configured descendant-report limit.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if DESCENDANT_REPORT_LIMIT is None:
+        raise RuntimeError(
+            "the descendant report limit is not configured — the entry point "
+            "must bridge [protected_paths].descendant_report_limit before serving"
+        )
+    return DESCENDANT_REPORT_LIMIT
+
 
 _PSEUDO_FILESYSTEM_ROOTS = ("/proc", "/sys", "/dev")
 """The trees whose mutation surface the pseudo-filesystem rule limits."""
@@ -483,7 +514,7 @@ def protected_descendants(root: str) -> DescendantScan:
             if violation is not None:
                 violations.append(violation)
                 dirnames.clear()  # the whole subtree is covered; prune it
-                if len(violations) >= DESCENDANT_REPORT_LIMIT:
+                if len(violations) >= resolve_descendant_report_limit():
                     truncated = True
                     break
                 continue
@@ -492,7 +523,7 @@ def protected_descendants(root: str) -> DescendantScan:
             match = _match(candidate, patterns, resolve=False)
             if match is not None:
                 violations.append(_pattern_violation(candidate, match))
-                if len(violations) >= DESCENDANT_REPORT_LIMIT:
+                if len(violations) >= resolve_descendant_report_limit():
                     truncated = True
                     break
         if truncated:
@@ -503,7 +534,7 @@ def protected_descendants(root: str) -> DescendantScan:
 def _descendants_reason(scan: DescendantScan) -> str:
     listed = "; ".join(violation.reason for violation in scan.violations)
     suffix = (
-        f" (the scan stopped at {DESCENDANT_REPORT_LIMIT} violation(s); more may exist)"
+        f" (the scan stopped at {resolve_descendant_report_limit()} violation(s); more may exist)"
         if scan.truncated
         else ""
     )

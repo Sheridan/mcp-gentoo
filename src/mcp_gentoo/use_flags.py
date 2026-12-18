@@ -12,7 +12,8 @@ The request and response conventions live in the ``query-conventions``
 capability and are enforced here: flag names follow the PMS grammar,
 search strings are case-sensitive regular expressions with search
 semantics, package-atom parameters are validated by Portage itself, and
-unbounded lists paginate with ``offset``/``limit`` (default 64) and a
+unbounded lists paginate with ``offset``/``limit`` (the
+server-configured default — 64 in the shipped configuration) and a
 ``total``. Output hides nothing: unreadable packages are listed with a
 reason, description sources are identified, and truncation exists only
 through pagination.
@@ -49,7 +50,7 @@ from mcp_gentoo.portage_read import (
     UseFlagStatus,
     VersionCoverage,
 )
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -201,7 +202,7 @@ async def handle_find_packages_using_use_flag(
     flag: str,
     package: str | None = None,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
     *,
     ctx: Context,
 ) -> dict[str, Any]:
@@ -226,7 +227,8 @@ async def handle_find_packages_using_use_flag(
     (the pagination arguments are outside the query-conventions domain).
 
     Results paginate: ``total`` counts every matching package, ``offset`` and
-    ``limit`` (default 64) select one page, and the order is deterministic.
+    ``limit`` (the server-configured default — 64 in the shipped
+    configuration) select one page, and the order is deterministic.
     Every page reflects the tree as of its own call. Versions whose metadata
     cannot be read are listed under ``unreadable`` with a reason, never
     silently dropped.
@@ -244,7 +246,8 @@ async def handle_find_packages_using_use_flag(
             omitted, the whole tree is scanned; when named, only matching
             versions are considered and granularity is computed within them.
         offset: How many packages to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``flag``, ``reason``
@@ -274,6 +277,8 @@ async def handle_find_packages_using_use_flag(
             "offset": offset,
             "limit": limit,
         }
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
@@ -301,7 +306,7 @@ async def handle_find_packages_using_use_flag(
 async def handle_list_use_flags(
     pattern: str | None = None,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
     *,
     ctx: Context,
 ) -> dict[str, Any]:
@@ -318,7 +323,8 @@ async def handle_list_use_flags(
     Statuses: ``found``, ``invalid_pattern`` (the pattern cannot compile),
     and ``invalid_page`` (the pagination arguments are outside the
     query-conventions domain). Results paginate: ``total`` counts every
-    matching name, ``offset`` and ``limit`` (default 64) select one page,
+    matching name, ``offset`` and ``limit`` (the server-configured
+    default — 64 in the shipped configuration) select one page,
     and the order is alphabetical. Versions whose metadata cannot be read
     contribute no flags; the package scan reports those packages explicitly.
 
@@ -329,7 +335,8 @@ async def handle_list_use_flags(
         pattern: An optional case-sensitive regular expression (search
             semantics) filtering the flag names.
         offset: How many names to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status``, ``flags`` (the page),
@@ -344,6 +351,8 @@ async def handle_list_use_flags(
             return _invalid_pattern_response(
                 pattern, exc, flags=[], total=0, offset=offset, limit=limit
             )
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}

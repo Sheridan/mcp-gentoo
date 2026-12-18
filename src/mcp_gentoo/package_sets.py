@@ -40,7 +40,7 @@ from mcp_gentoo.portage_sets import (
     SetMutationResult,
     SetStatus,
 )
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -107,7 +107,7 @@ def handle_list_sets() -> dict[str, Any]:
 
 
 @guard_during_sync
-def handle_get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
+def handle_get_set(name: str, offset: int = 0, limit: int | None = None) -> dict[str, Any]:
     """Show the members of a package set.
 
     Read only: nothing is created, modified, or deleted. Membership is the
@@ -120,7 +120,8 @@ def handle_get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> di
     Args:
         name: The set name.
         offset: How many members to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``found``,
@@ -130,6 +131,8 @@ def handle_get_set(name: str, offset: int = 0, limit: int = DEFAULT_LIMIT) -> di
         sorted page), ``total``, ``offset``, ``limit``, and ``reason``
         (``null`` when ``found``).
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}

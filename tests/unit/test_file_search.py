@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from mcp_gentoo import file_search, repos_conf, sync_state
+from mcp_gentoo import file_search, fs_io, repos_conf, sync_state
 
 
 def launch(roots: list[str], name: str = "", content: str = "") -> dict[str, Any]:
@@ -233,7 +233,7 @@ def test_blocking_read_surfaces_read_timeout(
 
 
 def test_too_large_file_is_surfaced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(file_search, "FULL_READ_MAX_BYTES", 8)
+    monkeypatch.setattr(fs_io, "FULL_READ_MAX_BYTES", 8)
     target = tmp_path / "big"
     target.write_text("x" * 20 + "needle", encoding="utf-8")
     result = wait_for(launch([str(tmp_path)], content="needle")["search_id"])
@@ -242,6 +242,31 @@ def test_too_large_file_is_surfaced(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 def test_match_cap_truncates_honestly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(file_search, "MAX_STORED_MATCHES", 3)
+    for index in range(10):
+        (tmp_path / f"f{index}").write_text("x", encoding="utf-8")
+    result = wait_for(launch([str(tmp_path)], name="f")["search_id"])
+    assert result["total_matches"] == 10
+    assert result["matches_truncated"] is True
+    assert len(result["matches"]) == 3
+
+
+def test_configured_match_cap_bounds_the_served_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bridge test (explicit-config-defaults task 7.1): a configured
+    ``max_stored_matches`` bounds the served result where the anchor used
+    to — the resolver reads the bridge global the startup bridge installed,
+    and the globals start unset (ADR 0033)."""
+    monkeypatch.setattr(file_search, "MAX_STORED_MATCHES", 10_000)
+    monkeypatch.setattr(file_search, "MAX_STORED_ERRORS", 100)
+    monkeypatch.setattr(file_search, "MAX_MATCH_LINES_PER_FILE", 50)
+    monkeypatch.setattr(file_search, "MAX_TRACKED_JOBS", 256)
+    file_search.configure_search_caps(
+        max_stored_matches=3,
+        max_stored_errors=100,
+        max_match_lines_per_file=50,
+        max_tracked_jobs=256,
+    )
     for index in range(10):
         (tmp_path / f"f{index}").write_text("x", encoding="utf-8")
     result = wait_for(launch([str(tmp_path)], name="f")["search_id"])

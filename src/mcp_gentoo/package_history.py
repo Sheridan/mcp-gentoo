@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import portage_read, timestamps
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -409,7 +409,7 @@ def _log_unavailable(source: str | None, exc: OSError | RuntimeError) -> dict[st
 def handle_package_install_history(
     package: str | None = None,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
     since: str | None = None,
     until: str | None = None,
     last: str | None = None,
@@ -459,6 +459,8 @@ def handle_package_install_history(
         each a host-local ISO-8601 string with offset, or ``null`` when
         unbounded.
     """
+    if limit is None:
+        limit = resolve_default_limit()
     page_refusal = require_page(offset, limit)
     if page_refusal is not None:
         return {"status": page_refusal[0], "reason": page_refusal[1]}
@@ -480,7 +482,7 @@ def handle_package_install_history(
 def handle_package_uninstall_history(
     package: str | None = None,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
     since: str | None = None,
     until: str | None = None,
     last: str | None = None,
@@ -529,6 +531,8 @@ def handle_package_uninstall_history(
         each a host-local ISO-8601 string with offset, or ``null`` when
         unbounded.
     """
+    if limit is None:
+        limit = resolve_default_limit()
     page_refusal = require_page(offset, limit)
     if page_refusal is not None:
         return {"status": page_refusal[0], "reason": page_refusal[1]}

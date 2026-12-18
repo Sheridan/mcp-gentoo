@@ -27,13 +27,44 @@ from __future__ import annotations
 INVALID_PAGE = "invalid_page"
 """The status a paginated tool refuses an out-of-domain ``offset``/``limit`` with (query-conventions)."""
 
-DEFAULT_LIMIT = 64
-"""The default page size every paginating tool carries without a ``limit`` (query-conventions: default limit 64).
+CONFIGURED_DEFAULT_LIMIT: int | None = None
+"""The configured default page size — unset until the entry point bridges it.
 
-The single code anchor for the convention default: every module's signature
-uses ``limit: int = DEFAULT_LIMIT`` so the value the tool documents, the
-value its JSON schema reports, and the value it serves stay one number.
+The single source of the convention default is ``[query].default_limit``
+(ADR 0033): the bridge global starts unset, and :func:`resolve_default_limit`
+fails loudly when unconfigured, so a server that forgot to bridge surfaces
+a server fault instead of serving a code default. The tool signatures carry
+the sentinel ``limit: int | None = None`` — the schema honestly reports
+"optional, server-configured default" — and every paginated response echoes
+the effective ``limit``, so the client always sees the value in force.
 """
+
+
+def configure_default_limit(limit: int) -> None:
+    """Bridge the configured default page size; called once at startup.
+
+    The loader has already validated the value (``default_limit`` ≥ 1 — the
+    same domain call-time enforcement uses), so this only installs it.
+    """
+    global CONFIGURED_DEFAULT_LIMIT
+    CONFIGURED_DEFAULT_LIMIT = limit
+
+
+def resolve_default_limit() -> int:
+    """The configured default page size for an omitted ``limit``.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal (query-conventions:
+            a fault is not a refusal).
+    """
+    if CONFIGURED_DEFAULT_LIMIT is None:
+        raise RuntimeError(
+            "the default page size is not configured — the entry point must "
+            "bridge [query].default_limit before serving"
+        )
+    return CONFIGURED_DEFAULT_LIMIT
+
 
 INVALID_CHUNK = "invalid_chunk"
 """The status a read-window tool refuses an out-of-domain ``mode``/``lines``/``start_line`` with (query-conventions)."""

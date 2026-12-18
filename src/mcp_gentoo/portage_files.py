@@ -55,8 +55,39 @@ the public call so unit tests point it at ``tmp_path``.
 SYSTEMCTL = "systemctl"
 """The systemd query command; resolved on the daemon's PATH (ADR 0012)."""
 
-SYSTEMCTL_TIMEOUT_SECONDS = 10.0
-"""How long one ``systemctl show`` query may run before it is killed."""
+SYSTEMCTL_TIMEOUT_SECONDS: int | None = None
+"""How long one ``systemctl show`` query may run before it is killed.
+
+Unset until the entry point bridges ``[timeouts].systemctl`` at startup
+(ADR 0033); :func:`resolve_systemctl_timeout` fails loudly when
+unconfigured.
+"""
+
+
+def configure_systemctl_timeout(seconds: int) -> None:
+    """Bridge the configured systemctl query timeout; called once at startup.
+
+    The loader has already validated the value (positive — the same domain
+    call-time enforcement uses), so this only installs it.
+    """
+    global SYSTEMCTL_TIMEOUT_SECONDS
+    SYSTEMCTL_TIMEOUT_SECONDS = seconds
+
+
+def resolve_systemctl_timeout() -> int:
+    """The configured systemctl query timeout.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if SYSTEMCTL_TIMEOUT_SECONDS is None:
+        raise RuntimeError(
+            "the systemctl timeout is not configured — the entry point must "
+            "bridge [timeouts].systemctl before serving"
+        )
+    return SYSTEMCTL_TIMEOUT_SECONDS
+
 
 PROGRESS_EVERY = 256
 """How often the runtime walk reports progress and polls the abort flag."""
@@ -477,7 +508,7 @@ def _query_systemctl(pattern: str) -> str | None:
         logger.warning("systemctl query unavailable (%s): %s", pattern, exc)
         return None
     try:
-        stdout, _stderr = process.communicate(timeout=SYSTEMCTL_TIMEOUT_SECONDS)
+        stdout, _stderr = process.communicate(timeout=resolve_systemctl_timeout())
     except subprocess.TimeoutExpired:
         process.kill()
         process.communicate()

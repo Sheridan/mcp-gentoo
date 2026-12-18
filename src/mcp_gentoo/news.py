@@ -43,14 +43,14 @@ from typing import TYPE_CHECKING, Any
 
 from mcp_gentoo import portage_news, session_journal, sync_state
 from mcp_gentoo.portage_news import (
-    DEFAULT_LANGUAGE,
     NewsCountsResult,
     NewsEntry,
     NewsListResult,
     NewsMarkResult,
     NewsReadResult,
+    resolve_news_language,
 )
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.sync_guard import guard_during_sync
 
 if TYPE_CHECKING:
@@ -139,7 +139,7 @@ def handle_list_news(
     repository: str | None = None,
     relevant_only: bool = False,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
 ) -> dict[str, Any]:
     """List the GLEP 42 news items of the host's repositories.
 
@@ -165,7 +165,8 @@ def handle_list_news(
         relevant_only: When true, keep only the entries relevant to this
             host; when false (the default), keep every entry.
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,
@@ -177,6 +178,8 @@ def handle_list_news(
         not empty; otherwise the explanation, including a named repository
         that carries no news).
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
@@ -195,9 +198,7 @@ def handle_list_news(
 
 
 @guard_during_sync
-def handle_read_news(
-    repository: str, item: str, language: str = DEFAULT_LANGUAGE
-) -> dict[str, Any]:
+def handle_read_news(repository: str, item: str, language: str | None = None) -> dict[str, Any]:
     """Read one news item's header and body.
 
     Read only: reading never changes the item's read state — use
@@ -214,7 +215,9 @@ def handle_read_news(
         repository: The repository carrying the item.
         item: The item name — one path component under the repository's
             ``metadata/news`` directory.
-        language: The requested item language (default ``en``).
+        language: The requested item language; the server-configured
+            default (``[news].language`` — ``en`` in the shipped
+            configuration) when omitted.
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,
@@ -225,6 +228,8 @@ def handle_read_news(
         ``fallback`` (``null`` unless a language switch happened), and
         ``reason`` (``null`` when the item reads cleanly).
     """
+    if language is None:
+        language = resolve_news_language()
     result: NewsReadResult = portage_news.read_news(repository, item, language)
     payload = _shape_read(result)
     logger.debug("read_news %s/%s: %s", repository, item, payload["status"])

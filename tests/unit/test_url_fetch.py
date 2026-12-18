@@ -14,7 +14,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +25,25 @@ import pytest
 
 from mcp_gentoo import url_fetch
 from mcp_gentoo.config import FetchConfig
+
+
+def fetch_config(**overrides: int) -> FetchConfig:
+    """The shipped example's fetch bounds with *overrides* applied.
+
+    ``FetchConfig``'s fields are all required (ADR 0033 — no code
+    default is substituted), so a test exercising one bound starts from
+    the complete shipped baseline and replaces only the one it cares
+    about.
+    """
+    base = FetchConfig(
+        max_bytes=4 * 1024 * 1024,
+        timeout_seconds=15,
+        max_redirects=10,
+        cache_ttl_seconds=300,
+        cache_max_bytes=32 * 1024 * 1024,
+    )
+    return replace(base, **overrides)
+
 
 # --- the local HTTP fixture -------------------------------------------------------
 
@@ -104,7 +123,7 @@ def fetch(url: str, **kwargs: Any) -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def clean_state() -> Any:
-    """A cold cache and the config defaults around every test."""
+    """A cold cache and the bridged fetch bounds around every test."""
     url_fetch._CACHE.clear()
     original = url_fetch.FETCH_LIMITS
     yield
@@ -206,7 +225,7 @@ def test_http_error_status_is_named_in_the_reason() -> None:
 
 
 def test_redirect_loop_refuses_at_the_configured_cap() -> None:
-    url_fetch.configure_fetch(FetchConfig(max_redirects=3))
+    url_fetch.configure_fetch(fetch_config(max_redirects=3))
 
     def responder(handler: BaseHTTPRequestHandler, path: str) -> None:
         send_redirect(handler, "/loop")
@@ -221,7 +240,7 @@ def test_redirect_loop_refuses_at_the_configured_cap() -> None:
 
 
 def test_stalled_response_reports_timeout() -> None:
-    url_fetch.configure_fetch(FetchConfig(timeout_seconds=1))
+    url_fetch.configure_fetch(fetch_config(timeout_seconds=1))
 
     def responder(handler: BaseHTTPRequestHandler, path: str) -> None:
         time.sleep(3)
@@ -236,7 +255,7 @@ def test_stalled_response_reports_timeout() -> None:
 
 
 def test_oversized_body_refuses_too_large_naming_the_cap(tmp_path: Path) -> None:
-    url_fetch.configure_fetch(FetchConfig(max_bytes=1024))
+    url_fetch.configure_fetch(fetch_config(max_bytes=1024))
 
     def responder(handler: BaseHTTPRequestHandler, path: str) -> None:
         send_text(handler, "x" * 4096)
@@ -399,7 +418,7 @@ def test_no_converter_asks_to_install(converters: Path) -> None:
 
 
 def test_every_converter_failing_reports_convert_failed(converters: Path) -> None:
-    url_fetch.configure_fetch(FetchConfig(timeout_seconds=1))
+    url_fetch.configure_fetch(fetch_config(timeout_seconds=1))
     fake_converter(converters, "html2text", "sleep 5")
     fake_converter(converters, "w3m", "exit 1")
     fake_converter(converters, "lynx", "echo boom >&2; exit 2")
@@ -454,7 +473,7 @@ def test_expired_entries_are_refetched() -> None:
 
 
 def test_byte_cap_evicts_least_recently_used() -> None:
-    url_fetch.configure_fetch(FetchConfig(cache_max_bytes=200))
+    url_fetch.configure_fetch(fetch_config(cache_max_bytes=200))
     cache = url_fetch._TextCache()
 
     def entry(payload: str) -> url_fetch._CacheEntry:

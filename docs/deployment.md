@@ -29,13 +29,88 @@ Configuration is a single TOML file with two known locations:
 | development | `deployment/config.example.toml` (committed) | the repository |
 | production | `/etc/portage/mcp-gentoo.toml` | the package's first install; otherwise the administrator |
 
-Same keys, same shape, same loader. The deployed service fails to start when
-its configuration file is absent — that structural guard is what keeps the
-example (with its obviously non-secret placeholder credential) away from
-production. The emerge path removes the manual step and keeps the guard: the
-package's first install creates the file from the example and replaces the
-placeholder credential with a freshly generated one (see `INSTALL.md`). Every
-key is documented in `deployment/config.example.toml`.
+Same keys, same shape, same loader. **The configuration file is the single
+source of the server's settings**
+([ADR 0033](adr/0033-config-single-source-and-unit-notation.md)): every
+section and key is required — a missing or unsupported section or key fails
+startup naming it, and no code default is ever substituted for an absent
+setting. The deployed service fails to start when its configuration file is
+absent or incomplete — that structural guard is what keeps the example (with
+its obviously non-secret placeholder credential) away from production. The
+emerge path removes the manual step and keeps the guard: the package's first
+install creates the file from the example and replaces the placeholder
+credential with a freshly generated one (see `INSTALL.md`). Every supported
+key appears in `deployment/config.example.toml` uncommented, valued, and
+commented with what it controls, its unit, and its accepted range — and a
+reconciliation test pins the loader's supported section/key set against the
+example in both directions, so the two cannot drift.
+
+### Value notation
+
+Byte-count and time settings are readable at a glance:
+
+- **Byte-count values** accept a plain integer (bytes) or a string carrying
+  the case-sensitive suffix `k`, `M`, `G`, or `T` — 1024-based, the systemd
+  and `du -h` precedent of SI letters with binary semantics, so `"8M"` is
+  8388608 bytes.
+- **Time values** accept a plain integer (seconds) or a string carrying the
+  suffix `s`, `m`, `h`, `d`, `w`, or `y` (w = 7 days, y = 365 days —
+  approximations: these are config windows, not calendar arithmetic).
+- **Counters** accept plain integers only.
+- A plain integer is always the key's canonical unit. The suffix family must
+  match the key's type: a wrong-family, unknown, or wrongly-cased suffix
+  fails startup naming the key.
+
+One table-driven parser in the loader normalizes everything to plain
+integers at load time — the runtime and the bridges never see a string.
+
+### The complete surface
+
+Every section and every key is required. Units and accepted ranges (the
+shipped values live in `deployment/config.example.toml`, each key commented
+with its meaning):
+
+| Section | Key | Unit | Accepted range / values |
+|---|---|---|---|
+| `server` | `host` | bind address | `"localhost"` or a loopback IP; wildcards refused |
+| `server` | `port` | TCP port | 1–65535 |
+| `server` | `token` | bearer credential | non-empty, no surrounding whitespace |
+| `repositories` | `location` | absolute path | non-empty |
+| `protected_paths` | `patterns` | regex array | non-empty strings, each within 256 characters |
+| `protected_paths` | `descendant_report_limit` | count | 1 and up |
+| `read_limits` | `range_scan_max_bytes` | bytes | 1 and up; `k`/`M`/`G`/`T` suffixes |
+| `read_limits` | `full_read_max_bytes` | bytes | 1 and up; `k`/`M`/`G`/`T` suffixes |
+| `read_limits` | `line_max_bytes` | bytes | 1 and up; `k`/`M`/`G`/`T` suffixes |
+| `read_limits` | `mountinfo_max_bytes` | bytes | 1 and up; `k`/`M`/`G`/`T` suffixes |
+| `read_limits` | `diff_max_lines` | lines | 1 and up |
+| `read_limits` | `head_tail_lines` | lines | 1 and up |
+| `read_limits` | `read_timeout_seconds` | seconds | 1 and up; time suffixes |
+| `query` | `default_limit` | entries | 1 and up; no hard maximum |
+| `search` | `max_stored_matches` | matches per job | 1 and up |
+| `search` | `max_stored_errors` | errors per job | 1 and up |
+| `search` | `max_match_lines_per_file` | lines per file | 1 and up |
+| `search` | `max_tracked_jobs` | jobs | 1 and up |
+| `fetch` | `max_bytes` | bytes | 1 and up; `k`/`M`/`G`/`T` suffixes |
+| `fetch` | `timeout_seconds` | seconds | 1 and up; time suffixes |
+| `fetch` | `max_redirects` | hops | 1 and up |
+| `fetch` | `cache_ttl_seconds` | seconds | 1 and up; time suffixes |
+| `fetch` | `cache_max_bytes` | bytes | 1 and up; `k`/`M`/`G`/`T` suffixes |
+| `extraction` | `root` | absolute path | non-empty |
+| `extraction` | `max_total_bytes` | bytes | 1 and up; `k`/`M`/`G`/`T` suffixes |
+| `extraction` | `max_files` | files | 1 and up |
+| `extraction` | `download_timeout_seconds` | seconds | 1 and up; time suffixes |
+| `logging` | `level` | log level | `fatal`, `error`, `warning`, `info`, `debug` (case-insensitive) |
+| `paths` | `data` | absolute path | non-empty |
+| `news` | `language` | language tag | a single path component: non-empty, no `/`, not `.`-prefixed |
+| `sessions` | `liveness_window_seconds` | seconds | 1 and up; time suffixes |
+| `timeouts` | `host_info_command` | seconds | 1 and up; time suffixes |
+| `timeouts` | `toolchain_activation` | seconds | 1 and up; time suffixes |
+| `timeouts` | `profile_switch` | seconds | 1 and up; time suffixes |
+| `timeouts` | `systemctl` | seconds | 1 and up; time suffixes |
+| `timeouts` | `doc_convert` | seconds | 1 and up; time suffixes |
+| `timeouts` | `netlink` | seconds | 1 and up; time suffixes |
+| `timeouts` | `vcs_probe` | seconds | 1 and up; time suffixes |
+| `timeouts` | `catalog` | seconds | 1 and up; time suffixes |
 
 ### Credential
 
@@ -70,12 +145,14 @@ workaround belongs in the ebuild.
 
 ### Protected paths
 
-The optional `[protected_paths]` section bounds what the filesystem mutation
+The `[protected_paths]` section bounds what the filesystem mutation
 tools may touch. `patterns` is an array of anchored, case-sensitive regular
 expressions, compiled at startup — an entry that cannot compile, a wrong
 type, or an over-long entry fails startup naming the entry. A pattern
 protects the paths it fullmatches plus everything beneath them, so a
-directory pattern protects its whole subtree.
+directory pattern protects its whole subtree. `descendant_report_limit` is
+how many protected descendants a refusal names before the report truncates
+(the scan stops at that many violations; the reason says more may exist).
 
 The built-in minimum — `/boot`, `/etc/passwd`, `/etc/shadow`, `/etc/group`,
 `/etc/gshadow` — is always in effect and configuration cannot remove it; the
@@ -88,22 +165,70 @@ documented with the `filesystem-protection` capability.
 
 ### Read limits
 
-The optional `[read_limits]` section tunes the file tools' read bounds.
-`range_scan_max_bytes` is the scan cap of `read_file`'s range mode: the
-forward scan that locates `start_line` reads at most this many bytes, and a
-range start beyond it refuses `file_too_large` — head and tail stay
-available. The value is an integer count of bytes, at least 1; a wrong type
-or a non-positive value fails startup naming the key. The default is
-67108864 (64 MiB), generous because counting newlines is C-speed.
+The `[read_limits]` section tunes the file tools' read bounds — all seven
+keys required. `range_scan_max_bytes` is the scan cap of `read_file`'s range
+mode: the forward scan that locates `start_line` reads at most this many
+bytes, and a range start beyond it refuses `file_too_large` — head and tail
+stay available. `full_read_max_bytes` is the size above which a full read
+refuses `file_too_large` (head, tail, and range stay available for larger
+files); `line_max_bytes` truncates over-long returned lines;
+`mountinfo_max_bytes` caps the `list_mounts` mount-table read;
+`diff_max_lines` caps the `edit_file` diff; `head_tail_lines` is the
+server-configured line count the head and tail modes serve when the caller
+names no `lines`; and `read_timeout_seconds` bounds each wait for data, so
+a blocking pseudo-file surfaces `read_timeout` instead of hanging. The byte
+caps and the timeout accept unit suffixes; the line counts are plain
+integers; a wrong type or an out-of-range value fails startup naming the key.
 
 ### Fetch
 
-The optional `[fetch]` section tunes the `fetch_url` tool: `max_bytes` (the
-transfer cap, 4 MiB by default), `timeout_seconds`, `max_redirects`,
-`cache_ttl_seconds`, and `cache_max_bytes` (the in-memory cache of
-converted text). Every key is a positive integer count; a wrong type or a
-non-positive value fails startup naming the key. See
+The `[fetch]` section tunes the `fetch_url` tool: `max_bytes` (the transfer
+cap, counted on decoded bytes before any conversion), `timeout_seconds`
+(the per-operation socket timeout), `max_redirects` (the hop cap — every hop
+re-checks the scheme allowlist), `cache_ttl_seconds` (the freshness bound of
+the in-memory cache of converted text), and `cache_max_bytes` (the cache's
+total size bound). The byte caps accept the `k`/`M`/`G`/`T` suffix notation
+and the time keys the time notation; every key is required and positive —
+a wrong type or an out-of-range value fails startup naming the key. See
 [URL fetch](url-fetch.md) for what each bound does.
+
+### Timeouts
+
+The `[timeouts]` section gathers the cross-domain timeouts — the family a
+slow host is most likely to tune — in seconds (the section-level unit, so
+the key names carry none): `host_info_command` (the external-command budget
+of the host-information probes, the ADR 0012 budget),
+`toolchain_activation`, `profile_switch`, `systemctl` (the read-only
+systemd queries, ADR 0012), `doc_convert` (the HTML-to-text conversion
+chain), `netlink` (the host-information network queries), `vcs_probe` (the
+repository URI probe), and `catalog` (the Gentoo catalog fetch). Plain
+integers or time-suffixed strings, all positive; a wrong type or an
+out-of-range value fails startup naming the key.
+
+### The tool-tuning sections
+
+Four smaller sections tune single behaviors. `[query] default_limit` is the
+default page size every paginating tool carries when the caller names no
+`limit` — a deliberate measured value (the archived `tune-default-page-size`
+change lowered it from 512 on LLM-context measurements); the tool schemas
+report `limit` as optional with the server-configured default, and every
+paginated response echoes the effective value. `[search]` caps the
+background search: `max_stored_matches` and `max_stored_errors` per job
+(a job past a cap reports truncation, not silence — the totals always tell
+the truth), `max_match_lines_per_file`, and `max_tracked_jobs` (the registry
+size; the oldest completed job is evicted beyond it). `[news] language` is
+the item language `read_news` serves when the caller names none — the
+English fallback when an item does not ship the language is unchanged.
+`[sessions] liveness_window_seconds` is how long a session lives past the
+modification of its newest file; after the window an unclosed session is
+lapsed and mutations refuse `no_active_session` until `start_session` opens
+a new one. `[extraction]` bounds `extract_package_source`: the absolute
+scratch `root` extractions land under (the shipped `/tmp/mcp-gentoo` is
+cleared on reboot, so the cleanup obligation the tool reports needs no
+sweeper — on a tmpfs host where extraction RAM matters, point it at disk),
+the per-call `max_total_bytes` and `max_files`, and the
+`download_timeout_seconds` of the `emerge --fetchonly` download for missing
+distfiles.
 
 ### Egress
 
@@ -118,8 +243,8 @@ filters. The `[fetch]` section tunes volume and freshness, not reach.
 
 ### Data directory
 
-**`[paths] data` names the daemon's persistent-state root** — default
-`/var/lib/mcp-gentoo`. The session-history journal lives at
+**`[paths] data` names the daemon's persistent-state root** — required; the
+shipped value is `/var/lib/mcp-gentoo`. The session-history journal lives at
 `<data>/history`: the durable audit trail of every host mutation, grouped
 into sessions and annotated with the reasons for the changes
 ([Session history](session-history.md), ADR 0022). The daemon creates the
@@ -140,6 +265,21 @@ state.
 `MCP_GENTOO_DATA_DIR` overrides the configured value — the test-isolation
 seam the suites use, mirroring the sync PID file's override. Pointing it
 at a scratch directory changes nothing about production behavior.
+
+### Documented exceptions
+
+A few values deliberately live outside the file (ADR 0033): the bootstrap
+log level (it runs before the file is read), the configuration file's own
+path, the obviously-non-secret development placeholder credential, the
+security skeleton (the built-in protection minimum, the pattern length cap,
+the journal's file modes), and the five `MCP_GENTOO_*` environment seams
+with their fallbacks — `MCP_GENTOO_REPOS_BASE` (the entry point bridges the
+configured repository base into it), `MCP_GENTOO_DATA_DIR` (the override
+above), `MCP_GENTOO_PORTAGE_CONFIG_ROOT` (the Portage config root for the
+facade's test isolation), and the two PID files
+(`MCP_GENTOO_SYNC_PID_FILE`, `MCP_GENTOO_INSTALL_PID_FILE`). These are the
+test-isolation backbone and the forced bootstrap exceptions — few, unlikely
+to change, and documented rather than configurable.
 
 ## Systemd service
 

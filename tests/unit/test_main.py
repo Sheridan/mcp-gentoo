@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import COMPLETE_CONFIG_BODY
 from test_portage_compat import build_fake_portage
 
 import mcp_gentoo.__main__ as main_module
@@ -31,8 +32,9 @@ from mcp_gentoo import (
     warmup,
 )
 
-VALID_CONFIG = '[server]\nhost = "127.0.0.1"\nport = 1337\ntoken = "unit-test-token"\n'
-"""The smallest configuration ``load_config`` accepts (loopback, credential)."""
+VALID_CONFIG = COMPLETE_CONFIG_BODY
+"""The configuration ``load_config`` accepts: complete, loopback, credential
+— every section and key the strict loader requires (ADR 0033)."""
 
 
 @pytest.fixture()

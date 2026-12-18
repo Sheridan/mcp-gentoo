@@ -18,19 +18,54 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp_gentoo.fs_io import LINE_MAX_BYTES
+from mcp_gentoo.fs_io import resolve_line_max_bytes
 
-HEAD_TAIL_DEFAULT_LINES = 20
-"""The line count head and tail modes default to (the read_file default)."""
+HEAD_TAIL_LINES: int | None = None
+"""The configured head/tail default line count — unset until the bridge runs.
+
+The single source of the read-window default is ``[read_limits].head_tail_lines``
+(ADR 0033): the three independent copies the change replaces collapse into
+one configured value. The bridge global starts unset and
+:func:`resolve_head_tail_lines` fails loudly when unconfigured; the
+read-window handlers carry the sentinel ``lines: int | None = None`` and
+resolve an omitted count from here before the domain check runs.
+"""
+
+
+def configure_head_tail_lines(lines: int) -> None:
+    """Bridge the configured head/tail default line count; called once at startup.
+
+    The loader has already validated the value (``head_tail_lines`` ≥ 1 —
+    the same domain call-time enforcement uses), so this only installs it.
+    """
+    global HEAD_TAIL_LINES
+    HEAD_TAIL_LINES = lines
+
+
+def resolve_head_tail_lines() -> int:
+    """The configured default line count for head and tail modes.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal (query-conventions:
+            a fault is not a refusal).
+    """
+    if HEAD_TAIL_LINES is None:
+        raise RuntimeError(
+            "the head/tail default line count is not configured — the entry "
+            "point must bridge [read_limits].head_tail_lines before serving"
+        )
+    return HEAD_TAIL_LINES
 
 
 def truncate_lines(lines: list[str]) -> tuple[list[str], bool]:
-    """Cap each line at ``LINE_MAX_BYTES`` characters; report whether any was cut."""
+    """Cap each line at the configured per-line cap; report whether any was cut."""
+    cap = resolve_line_max_bytes()
     result: list[str] = []
     truncated = False
     for line in lines:
-        if len(line) > LINE_MAX_BYTES:
-            result.append(line[:LINE_MAX_BYTES])
+        if len(line) > cap:
+            result.append(line[:cap])
             truncated = True
         else:
             result.append(line)

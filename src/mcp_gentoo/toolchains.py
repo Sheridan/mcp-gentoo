@@ -83,9 +83,39 @@ _PYTHON_BIN = re.compile(r"python3\.\d+$")
 """An installed CPython interpreter name (``python3.13``), excluding its
 ``-config``/``-m`` siblings."""
 
-ACTIVATION_TIMEOUT_SECONDS = 60.0
+ACTIVATION_TIMEOUT_SECONDS: int | None = None
 """The activation timeout. ``gcc-config`` regenerates symlinks and env files and
-can be slower than a read-only query; the budget is generous but bounded."""
+can be slower than a read-only query; the budget is generous but bounded.
+
+Unset until the entry point bridges ``[timeouts].toolchain_activation`` at
+startup (ADR 0033); :func:`resolve_activation_timeout` fails loudly when
+unconfigured.
+"""
+
+
+def configure_activation_timeout(seconds: int) -> None:
+    """Bridge the configured activation timeout; called once at startup.
+
+    The loader has already validated the value (positive — the same domain
+    call-time enforcement uses), so this only installs it.
+    """
+    global ACTIVATION_TIMEOUT_SECONDS
+    ACTIVATION_TIMEOUT_SECONDS = seconds
+
+
+def resolve_activation_timeout() -> int:
+    """The configured activation timeout.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if ACTIVATION_TIMEOUT_SECONDS is None:
+        raise RuntimeError(
+            "the toolchain activation timeout is not configured — the entry "
+            "point must bridge [timeouts].toolchain_activation before serving"
+        )
+    return ACTIVATION_TIMEOUT_SECONDS
 
 
 class ToolchainStatus(StrEnum):
@@ -612,12 +642,12 @@ def _run_activation(command: list[str]) -> ActivationOutcome:
     except OSError as exc:
         return ActivationOutcome(False, f"could not run {name}: {exc.strerror or exc}")
     try:
-        process.communicate(timeout=ACTIVATION_TIMEOUT_SECONDS)
+        process.communicate(timeout=resolve_activation_timeout())
     except subprocess.TimeoutExpired:
         process.kill()
         process.communicate()
         return ActivationOutcome(
-            False, f"{name} did not finish within {ACTIVATION_TIMEOUT_SECONDS:g} seconds"
+            False, f"{name} did not finish within {resolve_activation_timeout():g} seconds"
         )
     if process.returncode != 0:
         return ActivationOutcome(False, f"{name} exited with code {process.returncode}")

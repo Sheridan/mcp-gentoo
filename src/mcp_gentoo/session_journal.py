@@ -79,12 +79,44 @@ SESSION_FILE_MODE = 0o600
 DATA_DIR_MODE = 0o700
 """Directories the journal creates are root-only, for the same reason."""
 
-LIVENESS_WINDOW_SECONDS = 24 * 3600
-"""A session lives 24 hours past the modification of its newest file.
+LIVENESS_WINDOW_SECONDS: int | None = None
+"""A session lives this long past the modification of its newest file.
 
 After the window an unclosed session is lapsed: no session is active, and a
 mutation refuses with :data:`NO_ACTIVE_SESSION` until ``start_session`` opens
-a new one (design decision 4)."""
+a new one (design decision 4).
+
+Unset until the entry point bridges ``[sessions].liveness_window_seconds``
+at startup (ADR 0033); :func:`resolve_liveness_window` fails loudly when
+unconfigured. The shipped configuration's one-day window keeps the spec's
+"modified 25 hours ago" scenario true.
+"""
+
+
+def configure_liveness_window(seconds: int) -> None:
+    """Bridge the configured session liveness window; called once at startup.
+
+    The loader has already validated the value (positive — the same domain
+    call-time enforcement uses), so this only installs it.
+    """
+    global LIVENESS_WINDOW_SECONDS
+    LIVENESS_WINDOW_SECONDS = seconds
+
+
+def resolve_liveness_window() -> int:
+    """The configured session liveness window, in seconds.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if LIVENESS_WINDOW_SECONDS is None:
+        raise RuntimeError(
+            "the session liveness window is not configured — the entry point "
+            "must bridge [sessions].liveness_window_seconds before serving"
+        )
+    return LIVENESS_WINDOW_SECONDS
+
 
 _DATE_NAME_RE = re.compile(r"\d{4}\.\d{2}\.\d{2}")
 """The date-directory grammar — the journal's first nesting level."""
@@ -404,7 +436,7 @@ def current_session() -> str | None:
     newest = _newest_mtime(latest)
     if newest is None:
         return None
-    if time.time() - newest > LIVENESS_WINDOW_SECONDS:
+    if time.time() - newest > resolve_liveness_window():
         return None
     return _session_id(root, latest)
 

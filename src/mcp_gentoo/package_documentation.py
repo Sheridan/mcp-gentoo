@@ -49,13 +49,13 @@ from mcp_types import ToolAnnotations
 
 from mcp_gentoo import portage_files, portage_read, portage_repositories, source_extraction
 from mcp_gentoo.fs_inputs import FsInputError, validate_path
-from mcp_gentoo.fs_io import BINARY_PROBE_BYTES, FULL_READ_MAX_BYTES
+from mcp_gentoo.fs_io import BINARY_PROBE_BYTES, resolve_full_read_max_bytes
 from mcp_gentoo.fs_status import reason_for_error, status_for_error
 from mcp_gentoo.html_convert import MISSING_CONVERTER_PACKAGE, convert_html
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page, require_read_window
+from mcp_gentoo.query_args import require_page, require_read_window, resolve_default_limit
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 from mcp_gentoo.sync_guard import guard_during_sync
-from mcp_gentoo.text_modes import HEAD_TAIL_DEFAULT_LINES, slice_text
+from mcp_gentoo.text_modes import resolve_head_tail_lines, slice_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -72,14 +72,45 @@ READ_ONLY = ToolAnnotations(read_only_hint=True)
 reader decompresses in memory. The set's only writer is
 ``extract_package_source``."""
 
-CONVERT_TIMEOUT_SECONDS = 30
+CONVERT_TIMEOUT_SECONDS: int | None = None
 """The per-converter subprocess timeout of the reader's HTML conversion.
 
 The fetch tool bounds conversion by its transfer cap and timeout; the
 reader has no network bound to reuse, so the converter gets its own
 generous-but-bounded budget (design decision 11: no new config section —
-``[read_limits]`` caps the size side via :data:`FULL_READ_MAX_BYTES`).
+``[read_limits]`` caps the size side via the configured full-read cap).
+
+Unset until the entry point bridges ``[timeouts].doc_convert`` at startup
+(ADR 0033); :func:`resolve_convert_timeout` fails loudly when
+unconfigured. The private ``_ZSTD_TIMEOUT_SECONDS`` stays a mechanics
+constant — ``doc_convert`` covers the documentation converter family.
 """
+
+
+def configure_convert_timeout(seconds: int) -> None:
+    """Bridge the configured conversion timeout; called once at startup.
+
+    The loader has already validated the value (positive — the same domain
+    call-time enforcement uses), so this only installs it.
+    """
+    global CONVERT_TIMEOUT_SECONDS
+    CONVERT_TIMEOUT_SECONDS = seconds
+
+
+def resolve_convert_timeout() -> int:
+    """The configured per-converter timeout.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if CONVERT_TIMEOUT_SECONDS is None:
+        raise RuntimeError(
+            "the documentation convert timeout is not configured — the entry "
+            "point must bridge [timeouts].doc_convert before serving"
+        )
+    return CONVERT_TIMEOUT_SECONDS
+
 
 _ZSTD_TIMEOUT_SECONDS = 30
 """The zstd subprocess timeout of the reader's decompression."""
@@ -593,7 +624,7 @@ async def handle_get_package_documentation(
     package: str,
     version: str | None = None,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
     *,
     ctx: Context,
 ) -> dict[str, Any]:
@@ -630,8 +661,8 @@ async def handle_get_package_documentation(
     Sources are ordered by kind (man, info, doc, data, ebuild-copy,
     ebuild, patches, changelog, metadata, upstream, repo-uri, distfile),
     then CPV, then location, and paginate with ``offset`` and ``limit``
-    (default 64 — the query-conventions default, applied like every
-    other list on the server). ``total`` counts the full
+    (the server-configured default — 64 in the shipped configuration,
+    applied like every other list on the server). ``total`` counts the full
     list; ``installed`` says whether any version is in the database.
 
     Args:
@@ -639,7 +670,8 @@ async def handle_get_package_documentation(
         version: A version. When named, only that version is mapped;
             when omitted, every version in the tree is.
         offset: How many sources to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``ok``,
@@ -651,6 +683,8 @@ async def handle_get_package_documentation(
         size_bytes, status, read_with, detail}`` —, ``total``, ``offset``,
         and ``limit``. Every key is present for every status.
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
@@ -817,18 +851,18 @@ def _read_doc_sync(path: str, mode: str, lines: int, start_line: int | None) -> 
         return refuse("special_file", f"{path!r} is not a regular file — the reader serves files")
     base["size_bytes"] = info.st_size
 
+    cap = resolve_full_read_max_bytes()
     try:
         with open(path, "rb") as handle:
-            raw = handle.read(FULL_READ_MAX_BYTES + 1)
+            raw = handle.read(cap + 1)
     except OSError as exc:
         return refuse(str(status_for_error(exc)), reason_for_error(exc))
-    if len(raw) > FULL_READ_MAX_BYTES:
+    if len(raw) > cap:
         return refuse(
             "file_too_large",
-            f"{path!r} is {info.st_size} bytes — above the {FULL_READ_MAX_BYTES}-byte cap",
+            f"{path!r} is {info.st_size} bytes — above the {cap}-byte cap",
         )
 
-    cap = FULL_READ_MAX_BYTES
     head = raw[:6]
     compressed: str | None = None
     data = raw
@@ -873,7 +907,7 @@ def _read_doc_sync(path: str, mode: str, lines: int, start_line: int | None) -> 
     fmt = _detect_format(text, path)
     base["format"] = fmt
     if fmt == "html":
-        conversion = convert_html(data, timeout_seconds=CONVERT_TIMEOUT_SECONDS, max_bytes=cap)
+        conversion = convert_html(data, timeout_seconds=resolve_convert_timeout(), max_bytes=cap)
         if conversion.text is None:
             if not conversion.failures:
                 return refuse(
@@ -898,7 +932,7 @@ def _read_doc_sync(path: str, mode: str, lines: int, start_line: int | None) -> 
 async def handle_read_package_documentation(
     path: str,
     mode: str = "full",
-    lines: int = HEAD_TAIL_DEFAULT_LINES,
+    lines: int | None = None,
     start_line: int | None = None,
 ) -> dict[str, Any]:
     """Read a documentation file: decompressed, format-named, in chunks.
@@ -917,9 +951,10 @@ async def handle_read_package_documentation(
 
     ``mode`` selects ``full``, ``head``, ``tail``, or ``range`` — the
     same contract as ``read_file`` and ``fetch_url``: head and tail count
-    lines (default 20); range reads the ``lines`` lines starting at the
-    1-based ``start_line``, reported with ``first_line``/``last_line``
-    and ``more_before``/``more_exists``. Over-long lines come back
+    lines (the server-configured default — 20 in the shipped
+    configuration — when ``lines`` is omitted); range reads the ``lines``
+    lines starting at the 1-based ``start_line``, reported with
+    ``first_line``/``last_line`` and ``more_before``/``more_exists``. Over-long lines come back
     truncated with an explicit ``line_truncated`` flag. Binary content
     refuses with ``is_binary``; undecodable content with
     ``invalid_encoding``; content above the size cap with
@@ -932,8 +967,9 @@ async def handle_read_package_documentation(
     Args:
         path: An absolute path to a regular file.
         mode: ``full``, ``head``, ``tail``, or ``range``.
-        lines: The line count for head, tail, and range (at least 1,
-            default 20).
+        lines: The line count for head, tail, and range (at least 1; the
+            server-configured default — 20 in the shipped configuration —
+            when omitted).
         start_line: The 1-based line the range chunk starts at — required
             in range mode, at least 1; rejected in every other mode.
 
@@ -967,6 +1003,8 @@ async def handle_read_package_documentation(
         shape["first_line"] = None
         shape["last_line"] = None
         shape["more_before"] = False
+    if lines is None:
+        lines = resolve_head_tail_lines()
     refusal = require_read_window(mode, lines, start_line)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}

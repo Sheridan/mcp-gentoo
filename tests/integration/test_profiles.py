@@ -476,15 +476,12 @@ def test_set_refuses_a_protected_link_path(
     """The daemon's configured protection rules reach the switch: a pattern
     matching the link path refuses with ``protected_path`` and the selection
     stays."""
-    from conftest import TEST_TOKEN, free_port
+    from conftest import free_port, generated_config_text
 
     world = profile_world
     world.link.symlink_to(str(world.base))
     port = free_port()
-    config = (
-        f'[server]\nhost = "127.0.0.1"\nport = {port}\ntoken = "{TEST_TOKEN}"\n\n'
-        f"[protected_paths]\npatterns = ['{re.escape(str(world.link))}']\n"
-    )
+    config = generated_config_text(port=port, protected_patterns=[re.escape(str(world.link))])
     server = start_server(port=port, config_text=config)
 
     payload = _set_profile(server, profile="base")

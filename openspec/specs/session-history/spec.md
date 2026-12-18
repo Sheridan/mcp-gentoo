@@ -93,12 +93,7 @@ With no active session it SHALL refuse with a `no_active_session` status.
 
 ### Requirement: A session lives a day past its last write
 
-A session SHALL be active only when it is the most recent session directory
-by path, is not closed, and its newest file was modified within the last 24
-hours. After a restart the server SHALL adopt the most recent qualifying
-session as active — liveness keys on session ids and file modification
-times, never on create time, which the host does not expose reliably. A
-comment added to an older closed session SHALL NOT make it active.
+A session SHALL be active only when it is the most recent session directory by path, is not closed, and its newest file was modified within the configured liveness window — one day in the shipped configuration. After a restart the server SHALL adopt the most recent qualifying session as active — liveness keys on session ids and file modification times, never on create time, which the host does not expose reliably. A comment added to an older closed session SHALL NOT make it active.
 
 #### Scenario: A fresh session accepts mutations
 
@@ -123,7 +118,6 @@ comment added to an older closed session SHALL NOT make it active.
 
 - **WHEN** `add_session_comment` writes into an older closed session
 - **THEN** the comment is stored and the session does not become active
-
 ### Requirement: Successful mutations are recorded with their full payload
 
 When a mutation tool completes successfully, the server SHALL append one

@@ -25,7 +25,7 @@ from mcp.server.mcpserver import Context
 
 from mcp_gentoo import portage_files
 from mcp_gentoo.portage_files import FileEntry, PackageFilesResult
-from mcp_gentoo.query_args import DEFAULT_LIMIT, require_page
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 
 if TYPE_CHECKING:
@@ -108,7 +108,7 @@ async def handle_list_package_files(
     runtime_paths: list[str] | None = None,
     service_users: list[str] | None = None,
     offset: int = 0,
-    limit: int = DEFAULT_LIMIT,
+    limit: int | None = None,
     *,
     ctx: Context,
 ) -> dict[str, Any]:
@@ -156,7 +156,8 @@ async def handle_list_package_files(
     files across packages.
 
     Results are ordered deterministically — by CPV, then path — and
-    paginate with ``offset`` and ``limit`` (default 64); ``total`` counts
+    paginate with ``offset`` and ``limit`` (the server-configured
+    default — 64 in the shipped configuration); ``total`` counts
     every entry across every listed version, and ``total_size`` sums the
     sizes of the existing files (directories and missing entries excluded)
     over the full list, not the page. When an atom matches several installed
@@ -178,7 +179,8 @@ async def handle_list_package_files(
             automatic resolution (units, dependencies, naming convention)
             is skipped.
         offset: How many entries to skip (at least 0).
-        limit: The page size (at least 1, default 64, no hard maximum).
+        limit: The page size (at least 1; the server-configured default —
+            64 in the shipped configuration — when omitted; no hard maximum).
 
     Returns:
         A JSON-compatible dict with ``status`` (``found``,
@@ -190,6 +192,8 @@ async def handle_list_package_files(
         entries, ``runtime_directories``, ``total``, ``total_size``,
         ``offset``, and ``limit``.
     """
+    if limit is None:
+        limit = resolve_default_limit()
     refusal = require_page(offset, limit)
     if refusal is not None:
         return _page_refusal(package, offset, limit, refusal)

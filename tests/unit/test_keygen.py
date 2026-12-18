@@ -19,23 +19,21 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import COMPLETE_CONFIG_BODY
 
 import mcp_gentoo_keygen.__main__ as keygen
 from mcp_gentoo.config import DEV_PLACEHOLDER_TOKEN, load_config
 
 REAL_TOKEN = "a-real-credential-nobody-should-see"
 
-CONFIG_BODY = """\
-# mcp-gentoo configuration — test fixture.
-[server]
-host = "127.0.0.1"
-port = 1337
-token = "{token}"
-
-# A comment that must survive the edit.
-[logging]
-level = "info"
-"""
+CONFIG_BODY = (
+    "# mcp-gentoo configuration — test fixture.\n"
+    + COMPLETE_CONFIG_BODY.replace('token = "unit-test-token"', 'token = "{token}"', 1)
+    + "\n# A comment that must survive the edit.\n"
+)
+"""A complete configuration (the strict loader requires every section —
+ADR 0033) with a ``{token}`` placeholder and a comment the edit must
+leave untouched."""
 
 
 class FakeStdin:

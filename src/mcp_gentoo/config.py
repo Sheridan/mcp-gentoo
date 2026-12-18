@@ -6,29 +6,59 @@ One TOML file, two known locations (design decision 11 in
 - production: ``/etc/portage/mcp-gentoo.toml``, created by the administrator;
 - development: ``deployment/config.example.toml``, committed, read as-is.
 
-The supported sections are ``[server]`` — ``host``, ``port`` and ``token``, all
-required — and the optional ``[repositories]`` — ``location``, the base directory
-new repositories are placed under, defaulting to the Portage standard
-``/var/db/repos`` — plus the optional ``[protected_paths]`` — ``patterns``, an
-array of case-sensitive regular expressions added to the always-active built-in
-protection minimum — plus the optional ``[read_limits]`` — ``range_scan_max_bytes``,
-the byte cap of ``read_file``'s range-mode scan, defaulting to 64 MiB — plus the
-optional ``[fetch]`` (``add-url-fetch``) — the bounds of the ``fetch_url`` tool:
-``max_bytes``, ``timeout_seconds``, ``max_redirects``, ``cache_ttl_seconds``,
-and ``cache_max_bytes``, every one a positive integer count with a documented
-default — plus the optional ``[extraction]`` (``add-source-extraction``) — the
-bounds of the ``extract_package_source`` tool: ``root``, the absolute scratch
-root extractions land under, plus ``max_total_bytes``, ``max_files``, and
-``download_timeout_seconds`` — plus the optional ``[logging]`` — ``level``, one
-of the five canonical names (``fatal``, ``error``, ``warning``, ``info``,
-``debug``), defaulting to ``info`` — plus the optional ``[paths]``
-(``add-session-history``) — ``data``, the absolute root the daemon keeps its
-persistent state under (the session-history journal lives at ``<data>/history``),
-defaulting to ``/var/lib/mcp-gentoo`` and overridable through the
-``MCP_GENTOO_DATA_DIR`` environment variable. Nothing else is supported:
-transport security is deliberately not configurable (design decision 3 in the
-``mcp-server-base`` change), and unknown sections and keys are rejected so a
-typo cannot silently disable a setting.
+The configuration file is the single source of the server's settings
+(ADR 0033): every section and key is required, a missing or unsupported
+section or key fails startup naming it, and no code default is ever
+substituted for an absent setting. The supported sections:
+
+- ``[server]`` — ``host``, ``port``, ``token``, all required;
+- ``[repositories]`` — ``location``, the base directory new repositories
+  are placed under;
+- ``[protected_paths]`` — ``patterns``, case-sensitive regular expressions
+  added to the always-active built-in protection minimum, plus
+  ``descendant_report_limit``, how many protected descendants a refusal
+  names before it truncates;
+- ``[read_limits]`` — the file tools' bounds: ``range_scan_max_bytes``,
+  ``full_read_max_bytes``, ``line_max_bytes``, ``mountinfo_max_bytes``,
+  ``diff_max_lines``, ``head_tail_lines``, ``read_timeout_seconds``;
+- ``[query]`` — ``default_limit``, the default page size every paginating
+  tool carries without a ``limit`` argument;
+- ``[search]`` — the background search caps: ``max_stored_matches``,
+  ``max_stored_errors``, ``max_match_lines_per_file``, ``max_tracked_jobs``;
+- ``[fetch]`` — the ``fetch_url`` bounds: ``max_bytes``, ``timeout_seconds``,
+  ``max_redirects``, ``cache_ttl_seconds``, ``cache_max_bytes``;
+- ``[extraction]`` — the ``extract_package_source`` bounds: ``root``, the
+  absolute scratch root extractions land under, plus ``max_total_bytes``,
+  ``max_files``, ``download_timeout_seconds``;
+- ``[logging]`` — ``level``, one of the five canonical names;
+- ``[paths]`` — ``data``, the absolute root the daemon keeps its persistent
+  state under (the session-history journal lives at ``<data>/history``);
+- ``[news]`` — ``language``, the item language ``read_news`` serves when
+  the caller names none;
+- ``[sessions]`` — ``liveness_window_seconds``, how long a session lives
+  past the modification of its newest file;
+- ``[timeouts]`` — the cross-domain timeouts, in seconds (section-level
+  unit): ``host_info_command``, ``toolchain_activation``, ``profile_switch``,
+  ``systemctl``, ``doc_convert``, ``netlink``, ``vcs_probe``, ``catalog``.
+
+Byte-count values accept a plain integer (bytes) or a string carrying the
+case-sensitive suffix ``k``/``M``/``G``/``T`` (1024-based); time values
+accept a plain integer (seconds) or ``s``/``m``/``h``/``d``/``w``/``y``
+(w = 7 days, y = 365 days); counters accept plain integers only. A plain
+integer is always the key's canonical unit, and the loader normalizes
+everything to plain integers at load time — the runtime never sees a
+string. A wrong-family, unknown, or wrongly-cased suffix fails startup
+naming the key.
+
+The documented exceptions that stay outside the file (ADR 0033): the
+bootstrap log level (it runs before the file is read), the configuration
+file's own path, the development placeholder credential, the security
+skeleton (the built-in protection minimum, the pattern length cap, the
+journal's file modes), and the ``MCP_GENTOO_*`` environment seams with
+their fallbacks. Nothing else is supported: transport security is
+deliberately not configurable (design decision 3 in the ``mcp-server-base``
+change), and unknown sections and keys are rejected so a typo cannot
+silently disable a setting.
 
 Startup fails loudly when the file or its credential is missing or empty.
 There is no default credential and no environment-variable channel.
@@ -60,117 +90,30 @@ value and replaces it without confirmation; a unit test reconciles the
 constant against ``deployment/config.example.toml`` so the two cannot drift.
 """
 
-_SUPPORTED_SECTION = "server"
-_SUPPORTED_SERVER_KEYS = frozenset({"host", "port", "token"})
-_REPOS_SECTION = "repositories"
-_SUPPORTED_REPOS_KEYS = frozenset({"location"})
-_PROTECTED_PATHS_SECTION = "protected_paths"
-_SUPPORTED_PROTECTED_PATHS_KEYS = frozenset({"patterns"})
-_READ_LIMITS_SECTION = "read_limits"
-_SUPPORTED_READ_LIMITS_KEYS = frozenset({"range_scan_max_bytes"})
-_FETCH_SECTION = "fetch"
-_SUPPORTED_FETCH_KEYS = frozenset(
-    {
-        "max_bytes",
-        "timeout_seconds",
-        "max_redirects",
-        "cache_ttl_seconds",
-        "cache_max_bytes",
-    }
-)
-_EXTRACTION_SECTION = "extraction"
-_SUPPORTED_EXTRACTION_KEYS = frozenset(
-    {"root", "max_total_bytes", "max_files", "download_timeout_seconds"}
-)
-_LOGGING_SECTION = "logging"
-_SUPPORTED_LOGGING_KEYS = frozenset({"level"})
-_PATHS_SECTION = "paths"
-_SUPPORTED_PATHS_KEYS = frozenset({"data"})
-_SUPPORTED_SECTIONS = (
-    _SUPPORTED_SECTION,
-    _REPOS_SECTION,
-    _PROTECTED_PATHS_SECTION,
-    _READ_LIMITS_SECTION,
-    _FETCH_SECTION,
-    _EXTRACTION_SECTION,
-    _LOGGING_SECTION,
-    _PATHS_SECTION,
-)
-_MIN_PORT = 1
-_MAX_PORT = 65535
-
 DEFAULT_LOG_LEVEL = "info"
-"""The log level when ``[logging]`` is absent or carries no ``level`` key.
+"""The startup bootstrap log level — the one documented logging exception.
 
-Also the startup bootstrap level: ``setup_logging`` runs at this level before
-the configuration is read, so a configuration error is still reported, then
-runs again at the configured level.
+``setup_logging`` runs at this level before the configuration is read, so
+a configuration error is still reported, then runs again at the configured
+``[logging]`` level, which is required (ADR 0033).
 """
 
 DEFAULT_REPOS_BASE = "/var/db/repos"
 """The Portage-standard base directory new repositories are placed under.
 
-The ``[repositories]`` location override is optional; when absent this is the
-base, and a new repository named ``x`` lands at ``<base>/x``.
+The environment-seam fallback (ADR 0033): ``mcp_gentoo.repos_conf`` reads
+the ``MCP_GENTOO_REPOS_BASE`` variable the entry point bridges from the
+required ``[repositories].location``, and falls back to this standard when
+the variable is unset. The loader itself substitutes nothing.
 """
-
-DEFAULT_RANGE_SCAN_MAX_BYTES = 64 * 1024 * 1024
-"""The range-mode scan cap when ``[read_limits]`` is absent or partial.
-
-The cap bounds how far ``read_file``'s range mode scans forward to locate
-``start_line``; a range start beyond it refuses ``file_too_large``. Counting
-newlines is C-speed, so the default is generous next to the full-read limit
-(design decision 14 of ``add-filesystem-tools``).
-"""
-
-DEFAULT_FETCH_MAX_BYTES = 4 * 1024 * 1024
-"""The ``fetch_url`` transfer cap when ``[fetch]`` is absent or partial.
-
-Counted on decoded bytes as they are read, before any conversion: a response
-past the cap aborts with ``too_large`` rather than growing memory or context
-(design decision 6 of ``add-url-fetch``).
-"""
-
-DEFAULT_FETCH_TIMEOUT_SECONDS = 15
-"""The per-operation socket timeout of ``fetch_url`` when ``[fetch]`` is absent."""
-
-DEFAULT_FETCH_MAX_REDIRECTS = 10
-"""The redirect hop cap of ``fetch_url`` when ``[fetch]`` is absent.
-
-Every hop re-checks the scheme allowlist; a chain past the cap refuses
-``too_many_redirects`` (design decision 1 of ``add-url-fetch``).
-"""
-
-DEFAULT_FETCH_CACHE_TTL_SECONDS = 300
-"""The freshness bound of the ``fetch_url`` in-memory cache when ``[fetch]``
-is absent. An entry older than this is refetched, never served stale."""
-
-DEFAULT_FETCH_CACHE_MAX_BYTES = 32 * 1024 * 1024
-"""The total-size bound of the ``fetch_url`` in-memory cache when ``[fetch]``
-is absent; over it the least recently used entries are evicted."""
-
-DEFAULT_EXTRACTION_ROOT = "/tmp/mcp-gentoo"
-"""The scratch root ``extract_package_source`` unpacks under when ``[extraction]``
-is absent. ``/tmp`` is cleared on reboot, so the cleanup policy is free —
-the tool reports the obligation instead of tracking state (design decision 4
-of ``add-source-extraction``)."""
-
-DEFAULT_EXTRACTION_MAX_TOTAL_BYTES = 512 * 1024 * 1024
-"""The per-call extracted-bytes cap default: 512 MiB."""
-
-DEFAULT_EXTRACTION_MAX_FILES = 20000
-"""The per-call extracted-file-count cap default."""
-
-DEFAULT_EXTRACTION_DOWNLOAD_TIMEOUT_SECONDS = 300
-"""The per-version ``emerge --fetchonly`` timeout default: 300 s."""
 
 DEFAULT_DATA_DIR = "/var/lib/mcp-gentoo"
-"""The data directory the daemon keeps its persistent state under.
+"""The data-directory seam's fallback (ADR 0033).
 
-The session-history journal lives at ``<data>/history``
-(add-session-history); the directory is created at startup when absent.
-``MCP_GENTOO_DATA_DIR`` overrides the configured value — the test-isolation
-seam that mirrors ``MCP_GENTOO_SYNC_PID_FILE``.
+The required ``[paths].data`` is the served value; ``MCP_GENTOO_DATA_DIR``
+overrides it (the test-isolation seam), and this standard location is what
+:meth:`mcp_gentoo.session_journal.resolve_data_dir` reports when neither
+is present — a direct-use fallback, never a loader default.
 """
 
 BUILTIN_PROTECTED_PATHS: tuple[str, ...] = (
@@ -203,6 +146,128 @@ _BUILTIN_PROTECTED_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
 )
 """The compiled :data:`BUILTIN_PROTECTED_PATHS`, the union's built-in half."""
 
+_SERVER_SECTION = "server"
+_REPOSITORIES_SECTION = "repositories"
+_PROTECTED_PATHS_SECTION = "protected_paths"
+_READ_LIMITS_SECTION = "read_limits"
+_QUERY_SECTION = "query"
+_SEARCH_SECTION = "search"
+_FETCH_SECTION = "fetch"
+_EXTRACTION_SECTION = "extraction"
+_LOGGING_SECTION = "logging"
+_PATHS_SECTION = "paths"
+_NEWS_SECTION = "news"
+_SESSIONS_SECTION = "sessions"
+_TIMEOUTS_SECTION = "timeouts"
+
+_SUPPORTED_SECTIONS: tuple[str, ...] = (
+    _SERVER_SECTION,
+    _REPOSITORIES_SECTION,
+    _PROTECTED_PATHS_SECTION,
+    _READ_LIMITS_SECTION,
+    _QUERY_SECTION,
+    _SEARCH_SECTION,
+    _FETCH_SECTION,
+    _EXTRACTION_SECTION,
+    _LOGGING_SECTION,
+    _PATHS_SECTION,
+    _NEWS_SECTION,
+    _SESSIONS_SECTION,
+    _TIMEOUTS_SECTION,
+)
+"""Every supported section, in validation order. All thirteen are required."""
+
+_SUPPORTED_SECTION_KEYS: dict[str, frozenset[str]] = {
+    _SERVER_SECTION: frozenset({"host", "port", "token"}),
+    _REPOSITORIES_SECTION: frozenset({"location"}),
+    _PROTECTED_PATHS_SECTION: frozenset({"patterns", "descendant_report_limit"}),
+    _READ_LIMITS_SECTION: frozenset(
+        {
+            "range_scan_max_bytes",
+            "full_read_max_bytes",
+            "line_max_bytes",
+            "mountinfo_max_bytes",
+            "diff_max_lines",
+            "head_tail_lines",
+            "read_timeout_seconds",
+        }
+    ),
+    _QUERY_SECTION: frozenset({"default_limit"}),
+    _SEARCH_SECTION: frozenset(
+        {
+            "max_stored_matches",
+            "max_stored_errors",
+            "max_match_lines_per_file",
+            "max_tracked_jobs",
+        }
+    ),
+    _FETCH_SECTION: frozenset(
+        {
+            "max_bytes",
+            "timeout_seconds",
+            "max_redirects",
+            "cache_ttl_seconds",
+            "cache_max_bytes",
+        }
+    ),
+    _EXTRACTION_SECTION: frozenset(
+        {"root", "max_total_bytes", "max_files", "download_timeout_seconds"}
+    ),
+    _LOGGING_SECTION: frozenset({"level"}),
+    _PATHS_SECTION: frozenset({"data"}),
+    _NEWS_SECTION: frozenset({"language"}),
+    _SESSIONS_SECTION: frozenset({"liveness_window_seconds"}),
+    _TIMEOUTS_SECTION: frozenset(
+        {
+            "host_info_command",
+            "toolchain_activation",
+            "profile_switch",
+            "systemctl",
+            "doc_convert",
+            "netlink",
+            "vcs_probe",
+            "catalog",
+        }
+    ),
+}
+"""The supported section → key map. Required in both directions: the
+reconciliation test pins the committed example against it, so the example
+and the loader cannot drift."""
+
+_BYTE_SUFFIX_MULTIPLIERS: dict[str, int] = {
+    "k": 1024,
+    "M": 1024**2,
+    "G": 1024**3,
+    "T": 1024**4,
+}
+"""The case-sensitive byte-suffix table — 1024-based, the systemd and
+``du -h`` precedent of SI letters with binary semantics."""
+
+_TIME_SUFFIX_MULTIPLIERS: dict[str, int] = {
+    "s": 1,
+    "m": 60,
+    "h": 3600,
+    "d": 86400,
+    "w": 7 * 86400,
+    "y": 365 * 86400,
+}
+"""The time-suffix table — plain integers are seconds; w = 7 days and
+y = 365 days are the documented approximations (config windows, not
+calendar arithmetic)."""
+
+_UNIT_FAMILIES: dict[str, dict[str, int]] = {
+    "bytes": _BYTE_SUFFIX_MULTIPLIERS,
+    "time": _TIME_SUFFIX_MULTIPLIERS,
+}
+"""The suffix families: a key's type decides which table its string value
+must draw from; a wrong-family suffix fails startup naming the key."""
+
+_SUFFIXED_COUNT_RE = re.compile(r"(\d+)([A-Za-z]*)")
+"""A count's string form: an integer body plus an optional suffix."""
+
+_MIN_PORT = 1
+_MAX_PORT = 65535
+
 
 class ConfigError(Exception):
     """The configuration file is missing, malformed, or unsafe to serve from."""
@@ -212,20 +277,17 @@ class ConfigError(Exception):
 class FetchConfig:
     """The bounds of the ``fetch_url`` tool — the validated ``[fetch]`` table.
 
-    Every field is a positive integer count with the documented default; the
-    entry point bridges the whole object into :mod:`mcp_gentoo.url_fetch` at
-    startup, the way ``range_scan_max_bytes`` is bridged into the file tools.
+    Every field is a required positive integer count: the loader requires
+    all five keys (ADR 0033 — no code default is substituted), and the
+    entry point bridges the whole object into :mod:`mcp_gentoo.url_fetch`
+    at startup.
     """
 
-    max_bytes: int = DEFAULT_FETCH_MAX_BYTES
-    timeout_seconds: int = DEFAULT_FETCH_TIMEOUT_SECONDS
-    max_redirects: int = DEFAULT_FETCH_MAX_REDIRECTS
-    cache_ttl_seconds: int = DEFAULT_FETCH_CACHE_TTL_SECONDS
-    cache_max_bytes: int = DEFAULT_FETCH_CACHE_MAX_BYTES
-
-
-DEFAULT_FETCH_CONFIG = FetchConfig()
-"""The configuration a server runs with when ``[fetch]`` is absent or partial."""
+    max_bytes: int
+    timeout_seconds: int
+    max_redirects: int
+    cache_ttl_seconds: int
+    cache_max_bytes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,57 +295,108 @@ class ExtractionConfig:
     """The bounds of the ``extract_package_source`` tool — the validated
     ``[extraction]`` table.
 
-    ``root`` is the absolute scratch root extractions land under; the
-    three numeric bounds are positive integer counts. The entry point
-    bridges the object into the tool at startup, the way ``FetchConfig``
-    is bridged into the fetch tool.
+    ``root`` is the required absolute scratch root extractions land under;
+    the three numeric bounds are required positive integer counts (ADR
+    0033 — no code default is substituted). The entry point bridges the
+    object into the tool at startup.
     """
 
-    root: str = DEFAULT_EXTRACTION_ROOT
-    max_total_bytes: int = DEFAULT_EXTRACTION_MAX_TOTAL_BYTES
-    max_files: int = DEFAULT_EXTRACTION_MAX_FILES
-    download_timeout_seconds: int = DEFAULT_EXTRACTION_DOWNLOAD_TIMEOUT_SECONDS
+    root: str
+    max_total_bytes: int
+    max_files: int
+    download_timeout_seconds: int
 
 
-DEFAULT_EXTRACTION_CONFIG = ExtractionConfig()
-"""The configuration a server runs with when ``[extraction]`` is absent or partial."""
+@dataclass(frozen=True, slots=True)
+class ReadLimits:
+    """The file tools' bounds — the validated ``[read_limits]`` table.
+
+    Byte counts and the read timeout accept unit suffixes (see the module
+    docstring); the line counts are plain integers. The entry point
+    bridges the values into :mod:`mcp_gentoo.fs_io`,
+    :mod:`mcp_gentoo.file_tools`, and :mod:`mcp_gentoo.text_modes` at
+    startup.
+    """
+
+    range_scan_max_bytes: int
+    full_read_max_bytes: int
+    line_max_bytes: int
+    mountinfo_max_bytes: int
+    diff_max_lines: int
+    head_tail_lines: int
+    read_timeout_seconds: int
+
+
+@dataclass(frozen=True, slots=True)
+class SearchConfig:
+    """The background search caps — the validated ``[search]`` table.
+
+    Plain integer counts, bridged into :mod:`mcp_gentoo.file_search` at
+    startup.
+    """
+
+    max_stored_matches: int
+    max_stored_errors: int
+    max_match_lines_per_file: int
+    max_tracked_jobs: int
+
+
+@dataclass(frozen=True, slots=True)
+class Timeouts:
+    """The cross-domain timeouts — the validated ``[timeouts]`` table.
+
+    Seconds, the section-level unit: plain integers or time-suffixed
+    strings, all positive. Each value is bridged into the module that
+    spends it at startup.
+    """
+
+    host_info_command: int
+    toolchain_activation: int
+    profile_switch: int
+    systemctl: int
+    doc_convert: int
+    netlink: int
+    vcs_probe: int
+    catalog: int
 
 
 @dataclass(frozen=True, slots=True)
 class ServerConfig:
     """The fully validated contents of a configuration file.
 
-    The token is excluded from the generated ``repr`` so that no log record or
-    error message that prints a config object can leak the credential.
-    ``repos_base`` is the base directory new repositories are placed under; the
-    entry point bridges it to the environment so the repository tools read it
-    the same way they read their other settings. ``protected_patterns`` is the
-    compiled protected-path set: the built-in minimum unioned with the
-    ``[protected_paths]`` entries, in that order. ``range_scan_max_bytes`` is
-    the byte cap of ``read_file``'s range-mode scan — the ``[read_limits]``
-    value or :data:`DEFAULT_RANGE_SCAN_MAX_BYTES`; the entry point bridges it
-    into the file tools at startup. ``fetch`` carries the ``fetch_url``
-    bounds — the ``[fetch]`` table or :data:`DEFAULT_FETCH_CONFIG`, and
-    ``extraction`` carries the ``extract_package_source`` bounds — the
-    ``[extraction]`` table or :data:`DEFAULT_EXTRACTION_CONFIG`. ``log_level``
-    is the ``[logging]`` level name (one of the five canonical names, lower-
-    cased), defaulting to :data:`DEFAULT_LOG_LEVEL`. ``data_dir`` is the
-    ``[paths]`` root the daemon keeps its persistent state under — the
-    ``[paths]`` value or :data:`DEFAULT_DATA_DIR`; the entry point resolves it
-    (with the ``MCP_GENTOO_DATA_DIR`` override) and bridges it into the
-    session journal at startup.
+    Every field is the file's value — no code default is substituted
+    (ADR 0033). The token is excluded from the generated ``repr`` so that
+    no log record or error message that prints a config object can leak
+    the credential. ``repos_base`` is the base directory new repositories
+    are placed under; the entry point bridges it to the environment so the
+    repository tools read it the same way they read their other settings.
+    ``protected_patterns`` is the compiled protected-path set: the built-in
+    minimum unioned with the ``[protected_paths]`` entries, in that order.
+    ``descendant_report_limit`` bounds how many protected descendants a
+    refusal names. ``read_limits``, ``default_limit``, ``search``,
+    ``fetch``, ``extraction``, ``timeouts``, ``news_language``, and
+    ``liveness_window_seconds`` carry their sections' validated values for
+    the entry point to bridge into the tool modules. ``log_level`` is the
+    ``[logging]`` level name (lower-cased); ``data_dir`` is the ``[paths]``
+    root the daemon keeps its persistent state under.
     """
 
     host: str
     port: int
     token: str = field(repr=False)
-    repos_base: str = DEFAULT_REPOS_BASE
-    protected_patterns: tuple[re.Pattern[str], ...] = _BUILTIN_PROTECTED_PATTERNS
-    range_scan_max_bytes: int = DEFAULT_RANGE_SCAN_MAX_BYTES
-    fetch: FetchConfig = DEFAULT_FETCH_CONFIG
-    extraction: ExtractionConfig = DEFAULT_EXTRACTION_CONFIG
-    log_level: str = DEFAULT_LOG_LEVEL
-    data_dir: str = DEFAULT_DATA_DIR
+    repos_base: str
+    protected_patterns: tuple[re.Pattern[str], ...]
+    descendant_report_limit: int
+    read_limits: ReadLimits
+    default_limit: int
+    search: SearchConfig
+    fetch: FetchConfig
+    extraction: ExtractionConfig
+    log_level: str
+    data_dir: str
+    news_language: str
+    liveness_window_seconds: int
+    timeouts: Timeouts
 
 
 def load_config(path: Path) -> ServerConfig:
@@ -294,14 +407,15 @@ def load_config(path: Path) -> ServerConfig:
             function substitutes nothing.
 
     Returns:
-        The validated :class:`ServerConfig`.
+        The validated :class:`ServerConfig` — every value the file carries.
 
     Raises:
         ConfigError: If the file is missing or unreadable, is not valid TOML,
-            carries keys outside the supported set, or holds a value the
-            server must not start with — including an empty credential, a
-            non-loopback bind address, an out-of-range port, or a protected-path
-            pattern that cannot compile.
+            is missing or carries an unsupported section or key, or holds a
+            value the server must not start with — including an empty
+            credential, a non-loopback bind address, an out-of-range port,
+            a malformed unit suffix, or a protected-path pattern that cannot
+            compile.
     """
     try:
         raw = path.read_bytes()
@@ -317,61 +431,168 @@ def load_config(path: Path) -> ServerConfig:
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"configuration file {path} is not valid TOML: {exc}") from exc
 
-    section = _extract_section(path, data)
-    host = _validate_host(path, section)
-    port = _validate_port(path, section)
-    token = _validate_token(path, section)
-    repos_base = _validate_repos_base(path, data.get(_REPOS_SECTION))
-    protected_patterns = _validate_protected_patterns(path, data.get(_PROTECTED_PATHS_SECTION))
-    range_scan_max_bytes = _validate_read_limits(path, data.get(_READ_LIMITS_SECTION))
-    fetch = _validate_fetch(path, data.get(_FETCH_SECTION))
-    extraction = _validate_extraction(path, data.get(_EXTRACTION_SECTION))
-    log_level = _validate_logging(path, data.get(_LOGGING_SECTION))
-    data_dir = _validate_paths(path, data.get(_PATHS_SECTION))
+    data = _check_top_level(path, data)
+    server = _require_table(path, data, _SERVER_SECTION)
+    host = _validate_host(path, server)
+    port = _validate_port(path, server)
+    token = _validate_token(path, server)
+    repositories = _require_table(path, data, _REPOSITORIES_SECTION)
+    repos_base = _validate_repos_base(path, repositories)
+    protected = _require_table(path, data, _PROTECTED_PATHS_SECTION)
+    protected_patterns = _validate_protected_patterns(path, protected)
+    descendant_report_limit = _validate_count(
+        path,
+        _PROTECTED_PATHS_SECTION,
+        "descendant_report_limit",
+        protected["descendant_report_limit"],
+    )
+    read_limits = _validate_read_limits(path, data)
+    query = _require_table(path, data, _QUERY_SECTION)
+    default_limit = _validate_count(path, _QUERY_SECTION, "default_limit", query["default_limit"])
+    search = _validate_search(path, data)
+    fetch = _validate_fetch(path, data)
+    extraction = _validate_extraction(path, data)
+    log_level = _validate_logging(path, data)
+    data_dir = _validate_paths(path, data)
+    news = _require_table(path, data, _NEWS_SECTION)
+    news_language = _validate_language(path, news)
+    sessions = _require_table(path, data, _SESSIONS_SECTION)
+    liveness_window_seconds = _validate_unit(
+        path,
+        _SESSIONS_SECTION,
+        "liveness_window_seconds",
+        sessions["liveness_window_seconds"],
+        "time",
+    )
+    timeouts = _validate_timeouts(path, data)
     return ServerConfig(
         host=host,
         port=port,
         token=token,
         repos_base=repos_base,
         protected_patterns=protected_patterns,
-        range_scan_max_bytes=range_scan_max_bytes,
+        descendant_report_limit=descendant_report_limit,
+        read_limits=read_limits,
+        default_limit=default_limit,
+        search=search,
         fetch=fetch,
         extraction=extraction,
         log_level=log_level,
         data_dir=data_dir,
+        news_language=news_language,
+        liveness_window_seconds=liveness_window_seconds,
+        timeouts=timeouts,
     )
 
 
-def _extract_section(path: Path, data: Any) -> dict[str, Any]:
-    """Return the ``[server]`` table, rejecting anything the loader does not know."""
+def _check_top_level(path: Path, data: Any) -> dict[str, Any]:
+    """Reject a bare value and any section the loader does not support."""
     if not isinstance(data, dict):
         raise ConfigError(f"configuration file {path} must contain tables, got a bare value")
     unknown_sections = sorted(name for name in data if name not in _SUPPORTED_SECTIONS)
     if unknown_sections:
+        supported = ", ".join(f"[{name}]" for name in _SUPPORTED_SECTIONS)
         raise ConfigError(
             f"configuration file {path} has unknown section(s): {', '.join(unknown_sections)}; "
-            f"the supported sections are [{_SUPPORTED_SECTION}], [{_REPOS_SECTION}], "
-            f"[{_PROTECTED_PATHS_SECTION}], [{_READ_LIMITS_SECTION}], [{_FETCH_SECTION}], "
-            f"[{_EXTRACTION_SECTION}], [{_LOGGING_SECTION}] and [{_PATHS_SECTION}]"
+            f"the supported sections are {supported}"
         )
-    section = data.get(_SUPPORTED_SECTION)
+    return data
+
+
+def _require_table(path: Path, data: dict[str, Any], name: str) -> dict[str, Any]:
+    """Return the ``[name]`` table, or refuse naming what is wrong with it.
+
+    The section is required, must be a table, may carry none of the keys
+    outside the supported set, and must carry every supported key — a
+    missing section or key fails startup naming it (ADR 0033).
+    """
+    section = data.get(name)
     if section is None:
-        raise ConfigError(f"configuration file {path} has no [{_SUPPORTED_SECTION}] section")
+        raise ConfigError(f"configuration file {path} is missing [{name}] section")
     if not isinstance(section, dict):
-        raise ConfigError(f"configuration file {path}: [{_SUPPORTED_SECTION}] must be a table")
+        raise ConfigError(f"configuration file {path}: [{name}] must be a table")
+    supported = _SUPPORTED_SECTION_KEYS[name]
+    unknown_keys = sorted(key for key in section if key not in supported)
+    if unknown_keys:
+        raise ConfigError(
+            f"configuration file {path} has unknown [{name}] key(s): {', '.join(unknown_keys)}; "
+            f"the supported keys are {', '.join(sorted(supported))}"
+        )
+    missing_keys = sorted(supported - section.keys())
+    if missing_keys:
+        raise ConfigError(
+            f"configuration file {path} is missing [{name}] key(s): {', '.join(missing_keys)}"
+        )
     return section
 
 
-def _require_key(path: Path, section: dict[str, Any], key: str) -> Any:
-    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_SERVER_KEYS)
-    if unknown_keys:
+def _validate_unit(path: Path, section: str, key: str, value: Any, family: str) -> int:
+    """Normalize a byte-count or time value to a plain integer count.
+
+    A plain integer is the key's canonical unit — bytes for byte counts,
+    seconds for times. A string must carry one suffix from *family*'s
+    table, case-sensitive. A wrong-family suffix, an unknown suffix, a
+    wrong case, or a non-integer body fails startup naming the key; the
+    result is at least 1.
+    """
+    where = f"configuration file {path}: [{section}].{key}"
+    if isinstance(value, str):
+        match = _SUFFIXED_COUNT_RE.fullmatch(value)
+        if match is None:
+            raise ConfigError(
+                f"{where}: {value!r} is not a valid count — write a plain integer "
+                "(the canonical unit: bytes or seconds) or a string carrying one "
+                "unit suffix (bytes: k/M/G/T, time: s/m/h/d/w/y)"
+            )
+        body, suffix = match.groups()
+        if not suffix:
+            raise ConfigError(
+                f"{where}: {value!r} is a quoted number — plain counts are written "
+                "without quotes, or carry a unit suffix"
+            )
+        value = int(body) * _suffix_multiplier(where, suffix, family)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"{where}: must be an integer count or a string carrying one unit suffix")
+    if value < 1:
+        raise ConfigError(f"{where}: {value} is out of range — at least 1")
+    return value
+
+
+def _suffix_multiplier(where: str, suffix: str, family: str) -> int:
+    """The multiplier for *suffix* in *family*, or the refusal that names the problem."""
+    own = _UNIT_FAMILIES[family]
+    if suffix in own:
+        return own[suffix]
+    other_name = "time" if family == "bytes" else "bytes"
+    other = _UNIT_FAMILIES[other_name]
+    if suffix in other:
         raise ConfigError(
-            f"configuration file {path} has unknown [{_SUPPORTED_SECTION}] key(s): {', '.join(unknown_keys)}; "
-            f"the supported keys are {', '.join(sorted(_SUPPORTED_SERVER_KEYS))}"
+            f"{where}: '{suffix}' is a {other_name} suffix; {family} counts take {', '.join(own)}"
         )
-    if key not in section:
-        raise ConfigError(f"configuration file {path} is missing {_SUPPORTED_SECTION}.{key}")
-    return section[key]
+    lowered = {letter.lower(): letter for letter in own}
+    if suffix.lower() in lowered:
+        raise ConfigError(
+            f"{where}: unit suffixes are case-sensitive — use '{lowered[suffix.lower()]}' "
+            f"for {family} counts, not '{suffix}'"
+        )
+    raise ConfigError(
+        f"{where}: unknown unit suffix '{suffix}' — {family} counts take "
+        f"{', '.join(own)}, not '{suffix}'"
+    )
+
+
+def _validate_count(path: Path, section: str, key: str, value: Any) -> int:
+    """Normalize a counter value: a plain integer, at least 1.
+
+    Counters accept plain integers only — a string, even a numeric one,
+    fails startup naming the key.
+    """
+    where = f"configuration file {path}: [{section}].{key}"
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"{where}: must be a plain integer count")
+    if value < 1:
+        raise ConfigError(f"{where}: {value} is out of range — at least 1")
+    return value
 
 
 def _validate_host(path: Path, section: dict[str, Any]) -> str:
@@ -381,15 +602,15 @@ def _validate_host(path: Path, section: dict[str, Any]) -> str:
     expose the API to the network, which the authorization spec forbids
     (design decision 3 in the ``mcp-server-base`` change).
     """
-    host = _require_key(path, section, "host")
+    host = section["host"]
     if not isinstance(host, str):
-        raise ConfigError(f"configuration file {path}: {_SUPPORTED_SECTION}.host must be a string")
+        raise ConfigError(f"configuration file {path}: [{_SERVER_SECTION}].host must be a string")
     if "%" in host:
         # ipaddress parses scope ids, so "::1%lo" passes is_loopback; the
         # service binds plain loopback addresses, and a scope id makes the
         # bind interface-specific for no benefit here.
         raise ConfigError(
-            f"configuration file {path}: {_SUPPORTED_SECTION}.host {host!r} must not carry "
+            f"configuration file {path}: [{_SERVER_SECTION}].host {host!r} must not carry "
             "an IPv6 scope id; the service binds plain loopback addresses only"
         )
     if host == "localhost":
@@ -398,38 +619,36 @@ def _validate_host(path: Path, section: dict[str, Any]) -> str:
         address = ipaddress.ip_address(host)
     except ValueError:
         raise ConfigError(
-            f"configuration file {path}: {_SUPPORTED_SECTION}.host must address the local machine "
+            f"configuration file {path}: [{_SERVER_SECTION}].host must address the local machine "
             f"(a loopback address); got {host!r}"
         ) from None
     if not address.is_loopback:
         raise ConfigError(
-            f"configuration file {path}: {_SUPPORTED_SECTION}.host {host!r} is not a loopback address; "
+            f"configuration file {path}: [{_SERVER_SECTION}].host {host!r} is not a loopback address; "
             "the service listens on loopback only — wildcard addresses such as 0.0.0.0 are rejected"
         )
     return host
 
 
 def _validate_port(path: Path, section: dict[str, Any]) -> int:
-    port = _require_key(path, section, "port")
+    port = section["port"]
     if isinstance(port, bool) or not isinstance(port, int):
-        raise ConfigError(
-            f"configuration file {path}: {_SUPPORTED_SECTION}.port must be an integer"
-        )
+        raise ConfigError(f"configuration file {path}: [{_SERVER_SECTION}].port must be an integer")
     if not _MIN_PORT <= port <= _MAX_PORT:
         raise ConfigError(
-            f"configuration file {path}: {_SUPPORTED_SECTION}.port {port} is out of range "
+            f"configuration file {path}: [{_SERVER_SECTION}].port {port} is out of range "
             f"({_MIN_PORT}-{_MAX_PORT})"
         )
     return port
 
 
 def _validate_token(path: Path, section: dict[str, Any]) -> str:
-    token = _require_key(path, section, "token")
+    token = section["token"]
     if not isinstance(token, str):
-        raise ConfigError(f"configuration file {path}: {_SUPPORTED_SECTION}.token must be a string")
+        raise ConfigError(f"configuration file {path}: [{_SERVER_SECTION}].token must be a string")
     if not token.strip():
         raise ConfigError(
-            f"configuration file {path}: {_SUPPORTED_SECTION}.token is empty; the server refuses to "
+            f"configuration file {path}: [{_SERVER_SECTION}].token is empty; the server refuses to "
             "start without a configured credential — no default is substituted"
         )
     if token != token.strip():
@@ -437,7 +656,7 @@ def _validate_token(path: Path, section: dict[str, Any]) -> str:
         # credential could never be presented; fail loudly instead of
         # serving an API every request is silently rejected from.
         raise ConfigError(
-            f"configuration file {path}: {_SUPPORTED_SECTION}.token has leading or trailing "
+            f"configuration file {path}: [{_SERVER_SECTION}].token has leading or trailing "
             "whitespace; HTTP cannot carry a credential with surrounding whitespace"
         )
     # The value is used exactly as written; it is never stripped or normalised,
@@ -445,58 +664,34 @@ def _validate_token(path: Path, section: dict[str, Any]) -> str:
     return token
 
 
-def _validate_repos_base(path: Path, section: Any) -> str:
-    """Validate the optional ``[repositories]`` table and return the base directory.
+def _validate_repos_base(path: Path, section: dict[str, Any]) -> str:
+    """Validate the required ``[repositories].location``.
 
-    An absent section yields :data:`DEFAULT_REPOS_BASE`. A present section may
-    carry only ``location`` — a non-empty string — and an unknown key or a bad
-    type is a startup failure, so a typo cannot silently redirect where new
-    repositories land.
+    A non-empty string — a typo cannot silently redirect where new
+    repositories land, and no default is substituted (ADR 0033).
     """
-    if section is None:
-        return DEFAULT_REPOS_BASE
-    if not isinstance(section, dict):
-        raise ConfigError(f"configuration file {path}: [{_REPOS_SECTION}] must be a table")
-    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_REPOS_KEYS)
-    if unknown_keys:
-        raise ConfigError(
-            f"configuration file {path} has unknown [{_REPOS_SECTION}] key(s): "
-            f"{', '.join(unknown_keys)}; the supported keys are {sorted(_SUPPORTED_REPOS_KEYS)}"
-        )
-    location = section.get("location", DEFAULT_REPOS_BASE)
+    location = section["location"]
     if not isinstance(location, str) or not location.strip():
         raise ConfigError(
-            f"configuration file {path}: [{_REPOS_SECTION}].location must be a non-empty string"
+            f"configuration file {path}: [{_REPOSITORIES_SECTION}].location must be a non-empty string"
         )
     return location
 
 
-def _validate_protected_patterns(path: Path, section: Any) -> tuple[re.Pattern[str], ...]:
-    """Validate the optional ``[protected_paths]`` table and return the compiled set.
+def _validate_protected_patterns(
+    path: Path, section: dict[str, Any]
+) -> tuple[re.Pattern[str], ...]:
+    """Validate the required ``[protected_paths].patterns`` and compile them.
 
-    An absent section yields the built-in minimum, compiled once as
-    :data:`_BUILTIN_PROTECTED_PATTERNS`. A present section may carry only
-    ``patterns`` — an array of non-empty strings within
-    :data:`PATTERN_MAX_LENGTH`, each a case-sensitive regular expression.
-    Every entry is compiled here so a pattern that cannot compile fails
-    startup naming the entry, in the loader's strict style: a typo in a
-    protection pattern must never silently disable the protection it was
-    written for. The result is the built-in minimum unioned with the
-    configured entries; configuration adds protections, it never removes them.
+    Every entry is a case-sensitive regular expression within
+    :data:`PATTERN_MAX_LENGTH`, compiled here so a pattern that cannot
+    compile fails startup naming the entry, in the loader's strict style:
+    a typo in a protection pattern must never silently disable the
+    protection it was written for. The result is the built-in minimum
+    unioned with the configured entries; configuration adds protections,
+    it never removes them.
     """
-    if section is None:
-        return _BUILTIN_PROTECTED_PATTERNS
-    if not isinstance(section, dict):
-        raise ConfigError(
-            f"configuration file {path}: [{_PROTECTED_PATHS_SECTION}] must be a table"
-        )
-    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_PROTECTED_PATHS_KEYS)
-    if unknown_keys:
-        raise ConfigError(
-            f"configuration file {path} has unknown [{_PROTECTED_PATHS_SECTION}] key(s): "
-            f"{', '.join(unknown_keys)}; the supported keys are {sorted(_SUPPORTED_PROTECTED_PATHS_KEYS)}"
-        )
-    patterns: Any = section.get("patterns", [])
+    patterns: Any = section["patterns"]
     if not isinstance(patterns, list) or any(not isinstance(item, str) for item in patterns):
         raise ConfigError(
             f"configuration file {path}: [{_PROTECTED_PATHS_SECTION}].patterns "
@@ -524,105 +719,83 @@ def _validate_protected_patterns(path: Path, section: Any) -> tuple[re.Pattern[s
     return _BUILTIN_PROTECTED_PATTERNS + tuple(compiled)
 
 
-def _validate_read_limits(path: Path, section: Any) -> int:
-    """Validate the optional ``[read_limits]`` table and return the scan cap.
+def _validate_read_limits(path: Path, data: dict[str, Any]) -> ReadLimits:
+    """Validate the required ``[read_limits]`` table.
 
-    An absent section yields :data:`DEFAULT_RANGE_SCAN_MAX_BYTES`. A present
-    section may carry only ``range_scan_max_bytes`` — an integer count of
-    bytes, at least 1 — and an unknown key, a wrong type, or a non-positive
-    value is a startup failure, in the loader's strict style: a mistyped cap
-    must never silently change how far a range scan reaches.
+    The four byte caps and the read timeout accept unit suffixes; the two
+    line counts are plain integers. Every key is required.
     """
-    if section is None:
-        return DEFAULT_RANGE_SCAN_MAX_BYTES
-    if not isinstance(section, dict):
-        raise ConfigError(f"configuration file {path}: [{_READ_LIMITS_SECTION}] must be a table")
-    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_READ_LIMITS_KEYS)
-    if unknown_keys:
-        raise ConfigError(
-            f"configuration file {path} has unknown [{_READ_LIMITS_SECTION}] key(s): "
-            f"{', '.join(unknown_keys)}; the supported keys are "
-            f"{sorted(_SUPPORTED_READ_LIMITS_KEYS)}"
-        )
-    value: Any = section.get("range_scan_max_bytes", DEFAULT_RANGE_SCAN_MAX_BYTES)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ConfigError(
-            f"configuration file {path}: [{_READ_LIMITS_SECTION}].range_scan_max_bytes "
-            "must be an integer count of bytes"
-        )
-    if value < 1:
-        raise ConfigError(
-            f"configuration file {path}: [{_READ_LIMITS_SECTION}].range_scan_max_bytes "
-            f"{value} is out of range — at least 1 byte"
-        )
-    return value
+    section = _require_table(path, data, _READ_LIMITS_SECTION)
+
+    def unit(key: str, family: str) -> int:
+        return _validate_unit(path, _READ_LIMITS_SECTION, key, section[key], family)
+
+    def count(key: str) -> int:
+        return _validate_count(path, _READ_LIMITS_SECTION, key, section[key])
+
+    return ReadLimits(
+        range_scan_max_bytes=unit("range_scan_max_bytes", "bytes"),
+        full_read_max_bytes=unit("full_read_max_bytes", "bytes"),
+        line_max_bytes=unit("line_max_bytes", "bytes"),
+        mountinfo_max_bytes=unit("mountinfo_max_bytes", "bytes"),
+        diff_max_lines=count("diff_max_lines"),
+        head_tail_lines=count("head_tail_lines"),
+        read_timeout_seconds=unit("read_timeout_seconds", "time"),
+    )
 
 
-def _validate_fetch(path: Path, section: Any) -> FetchConfig:
-    """Validate the optional ``[fetch]`` table and return the tool bounds.
+def _validate_search(path: Path, data: dict[str, Any]) -> SearchConfig:
+    """Validate the required ``[search]`` table — four plain integer caps."""
+    section = _require_table(path, data, _SEARCH_SECTION)
+    return SearchConfig(
+        max_stored_matches=_validate_count(
+            path, _SEARCH_SECTION, "max_stored_matches", section["max_stored_matches"]
+        ),
+        max_stored_errors=_validate_count(
+            path, _SEARCH_SECTION, "max_stored_errors", section["max_stored_errors"]
+        ),
+        max_match_lines_per_file=_validate_count(
+            path, _SEARCH_SECTION, "max_match_lines_per_file", section["max_match_lines_per_file"]
+        ),
+        max_tracked_jobs=_validate_count(
+            path, _SEARCH_SECTION, "max_tracked_jobs", section["max_tracked_jobs"]
+        ),
+    )
 
-    An absent section yields :data:`DEFAULT_FETCH_CONFIG`. A present section
-    may carry only the five documented keys — each an integer count of bytes,
-    seconds, or hops, at least 1 — and an unknown key, a wrong type, or a
-    non-positive value is a startup failure, in the loader's strict style: a
-    mistyped bound must never silently change how far a fetch reaches or how
-    much the cache holds.
+
+def _validate_fetch(path: Path, data: dict[str, Any]) -> FetchConfig:
+    """Validate the required ``[fetch]`` table.
+
+    The two byte caps accept unit suffixes; the timeout and TTL are time
+    values; the redirect cap is a count. Every key is required.
     """
-    if section is None:
-        return DEFAULT_FETCH_CONFIG
-    if not isinstance(section, dict):
-        raise ConfigError(f"configuration file {path}: [{_FETCH_SECTION}] must be a table")
-    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_FETCH_KEYS)
-    if unknown_keys:
-        raise ConfigError(
-            f"configuration file {path} has unknown [{_FETCH_SECTION}] key(s): "
-            f"{', '.join(unknown_keys)}; the supported keys are "
-            f"{sorted(_SUPPORTED_FETCH_KEYS)}"
-        )
-    defaults = DEFAULT_FETCH_CONFIG
-    values = {
-        "max_bytes": section.get("max_bytes", defaults.max_bytes),
-        "timeout_seconds": section.get("timeout_seconds", defaults.timeout_seconds),
-        "max_redirects": section.get("max_redirects", defaults.max_redirects),
-        "cache_ttl_seconds": section.get("cache_ttl_seconds", defaults.cache_ttl_seconds),
-        "cache_max_bytes": section.get("cache_max_bytes", defaults.cache_max_bytes),
-    }
-    for key, value in values.items():
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise ConfigError(
-                f"configuration file {path}: [{_FETCH_SECTION}].{key} must be an integer count"
-            )
-        if value < 1:
-            raise ConfigError(
-                f"configuration file {path}: [{_FETCH_SECTION}].{key} {value} is out of range "
-                "— at least 1"
-            )
-    return FetchConfig(**values)
+    section = _require_table(path, data, _FETCH_SECTION)
+    return FetchConfig(
+        max_bytes=_validate_unit(path, _FETCH_SECTION, "max_bytes", section["max_bytes"], "bytes"),
+        timeout_seconds=_validate_unit(
+            path, _FETCH_SECTION, "timeout_seconds", section["timeout_seconds"], "time"
+        ),
+        max_redirects=_validate_count(
+            path, _FETCH_SECTION, "max_redirects", section["max_redirects"]
+        ),
+        cache_ttl_seconds=_validate_unit(
+            path, _FETCH_SECTION, "cache_ttl_seconds", section["cache_ttl_seconds"], "time"
+        ),
+        cache_max_bytes=_validate_unit(
+            path, _FETCH_SECTION, "cache_max_bytes", section["cache_max_bytes"], "bytes"
+        ),
+    )
 
 
-def _validate_extraction(path: Path, section: Any) -> ExtractionConfig:
-    """Validate the optional ``[extraction]`` table and return the tool bounds.
+def _validate_extraction(path: Path, data: dict[str, Any]) -> ExtractionConfig:
+    """Validate the required ``[extraction]`` table.
 
-    An absent section yields :data:`DEFAULT_EXTRACTION_CONFIG`. A present
-    section may carry only the four documented keys — ``root``, an
-    absolute non-empty path, and three positive integer counts — and an
-    unknown key, a wrong type, or an out-of-range value is a startup
-    failure, in the loader's strict style: a mistyped bound must never
-    silently change where extractions land or how far they reach.
+    ``root`` is an absolute non-empty path; the byte cap accepts unit
+    suffixes; the file count is a plain integer; the download timeout is
+    a time value. Every key is required.
     """
-    if section is None:
-        return DEFAULT_EXTRACTION_CONFIG
-    if not isinstance(section, dict):
-        raise ConfigError(f"configuration file {path}: [{_EXTRACTION_SECTION}] must be a table")
-    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_EXTRACTION_KEYS)
-    if unknown_keys:
-        raise ConfigError(
-            f"configuration file {path} has unknown [{_EXTRACTION_SECTION}] key(s): "
-            f"{', '.join(unknown_keys)}; the supported keys are "
-            f"{sorted(_SUPPORTED_EXTRACTION_KEYS)}"
-        )
-    defaults = DEFAULT_EXTRACTION_CONFIG
-    root = section.get("root", defaults.root)
+    section = _require_table(path, data, _EXTRACTION_SECTION)
+    root = section["root"]
     if not isinstance(root, str) or not root.strip():
         raise ConfigError(
             f"configuration file {path}: [{_EXTRACTION_SECTION}].root must be a non-empty string"
@@ -633,48 +806,32 @@ def _validate_extraction(path: Path, section: Any) -> ExtractionConfig:
             "absolute path — extractions are confined to one root, and a relative one "
             "depends on the daemon's working directory"
         )
-    values = {
-        "max_total_bytes": section.get("max_total_bytes", defaults.max_total_bytes),
-        "max_files": section.get("max_files", defaults.max_files),
-        "download_timeout_seconds": section.get(
-            "download_timeout_seconds", defaults.download_timeout_seconds
+    return ExtractionConfig(
+        root=root,
+        max_total_bytes=_validate_unit(
+            path, _EXTRACTION_SECTION, "max_total_bytes", section["max_total_bytes"], "bytes"
         ),
-    }
-    for key, value in values.items():
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise ConfigError(
-                f"configuration file {path}: [{_EXTRACTION_SECTION}].{key} must be an integer count"
-            )
-        if value < 1:
-            raise ConfigError(
-                f"configuration file {path}: [{_EXTRACTION_SECTION}].{key} {value} is out of "
-                "range — at least 1"
-            )
-    return ExtractionConfig(root=root, **values)
+        max_files=_validate_count(path, _EXTRACTION_SECTION, "max_files", section["max_files"]),
+        download_timeout_seconds=_validate_unit(
+            path,
+            _EXTRACTION_SECTION,
+            "download_timeout_seconds",
+            section["download_timeout_seconds"],
+            "time",
+        ),
+    )
 
 
-def _validate_logging(path: Path, section: Any) -> str:
-    """Validate the optional ``[logging]`` table and return the level name.
+def _validate_logging(path: Path, data: dict[str, Any]) -> str:
+    """Validate the required ``[logging]`` table and return the level name.
 
-    An absent section yields :data:`DEFAULT_LOG_LEVEL`. A present section may
-    carry only ``level`` — one of the five canonical names
-    (:data:`mcp_gentoo.logging_setup.LOG_LEVEL_NAMES`), case-insensitive — and
-    an unknown key, a wrong type, or a name outside the five is a startup
-    failure, in the loader's strict style: a mistyped level must never silently
-    leave the service at the wrong verbosity. The name is returned lower-cased.
+    ``level`` is one of the five canonical names
+    (:data:`mcp_gentoo.logging_setup.LOG_LEVEL_NAMES`), case-insensitive;
+    the name is returned lower-cased. A mistyped level must never silently
+    leave the service at the wrong verbosity.
     """
-    if section is None:
-        return DEFAULT_LOG_LEVEL
-    if not isinstance(section, dict):
-        raise ConfigError(f"configuration file {path}: [{_LOGGING_SECTION}] must be a table")
-    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_LOGGING_KEYS)
-    if unknown_keys:
-        raise ConfigError(
-            f"configuration file {path} has unknown [{_LOGGING_SECTION}] key(s): "
-            f"{', '.join(unknown_keys)}; the supported keys are "
-            f"{sorted(_SUPPORTED_LOGGING_KEYS)}"
-        )
-    value: Any = section.get("level", DEFAULT_LOG_LEVEL)
+    section = _require_table(path, data, _LOGGING_SECTION)
+    value: Any = section["level"]
     if not isinstance(value, str) or value.upper() not in LOG_LEVEL_NAMES:
         expected = ", ".join(sorted(name.lower() for name in LOG_LEVEL_NAMES))
         raise ConfigError(
@@ -684,28 +841,16 @@ def _validate_logging(path: Path, section: Any) -> str:
     return value.lower()
 
 
-def _validate_paths(path: Path, section: Any) -> str:
-    """Validate the optional ``[paths]`` table and return the data directory.
+def _validate_paths(path: Path, data: dict[str, Any]) -> str:
+    """Validate the required ``[paths].data`` and return the data directory.
 
-    An absent section yields :data:`DEFAULT_DATA_DIR`. A present section may
-    carry only ``data`` — a non-empty absolute path — and an unknown key, a
-    wrong type, or a relative value is a startup failure, in the loader's
-    strict style: a mistyped path must never silently move the daemon's
-    persistent state. The ``MCP_GENTOO_DATA_DIR`` environment variable is the
-    override seam resolved at startup, not here — the file stays the single
-    source of truth for the deployed value.
+    A non-empty absolute path — a mistyped path must never silently move
+    the daemon's persistent state. The ``MCP_GENTOO_DATA_DIR`` environment
+    variable is the override seam resolved at startup, not here — the file
+    stays the single source of truth for the deployed value.
     """
-    if section is None:
-        return DEFAULT_DATA_DIR
-    if not isinstance(section, dict):
-        raise ConfigError(f"configuration file {path}: [{_PATHS_SECTION}] must be a table")
-    unknown_keys = sorted(name for name in section if name not in _SUPPORTED_PATHS_KEYS)
-    if unknown_keys:
-        raise ConfigError(
-            f"configuration file {path} has unknown [{_PATHS_SECTION}] key(s): "
-            f"{', '.join(unknown_keys)}; the supported keys are {sorted(_SUPPORTED_PATHS_KEYS)}"
-        )
-    value: Any = section.get("data", DEFAULT_DATA_DIR)
+    section = _require_table(path, data, _PATHS_SECTION)
+    value: Any = section["data"]
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(
             f"configuration file {path}: [{_PATHS_SECTION}].data must be a non-empty string"
@@ -717,3 +862,53 @@ def _validate_paths(path: Path, section: Any) -> str:
             "depends on the daemon's working directory"
         )
     return value
+
+
+def _validate_language(path: Path, section: dict[str, Any]) -> str:
+    """Validate the required ``[news].language``.
+
+    The same domain the news tool enforces at call time (the news spec):
+    a single path component — non-empty, no ``/``, not beginning with
+    ``.``. A configured language outside the domain would refuse every
+    default ``read_news`` call, so the loader catches it at startup.
+    """
+    language: Any = section["language"]
+    where = f"configuration file {path}: [{_NEWS_SECTION}].language"
+    if not isinstance(language, str) or not language:
+        raise ConfigError(f"{where} must be a non-empty string")
+    if "/" in language:
+        raise ConfigError(f"{where} {language!r} must not contain a path separator ('/')")
+    if language.startswith("."):
+        raise ConfigError(f"{where} {language!r} must not begin with '.'")
+    return language
+
+
+def _validate_timeouts(path: Path, data: dict[str, Any]) -> Timeouts:
+    """Validate the required ``[timeouts]`` table — eight time values.
+
+    Seconds, the section-level unit: plain integers or time-suffixed
+    strings, all positive.
+    """
+    section = _require_table(path, data, _TIMEOUTS_SECTION)
+    return Timeouts(
+        host_info_command=_validate_unit(
+            path, _TIMEOUTS_SECTION, "host_info_command", section["host_info_command"], "time"
+        ),
+        toolchain_activation=_validate_unit(
+            path, _TIMEOUTS_SECTION, "toolchain_activation", section["toolchain_activation"], "time"
+        ),
+        profile_switch=_validate_unit(
+            path, _TIMEOUTS_SECTION, "profile_switch", section["profile_switch"], "time"
+        ),
+        systemctl=_validate_unit(
+            path, _TIMEOUTS_SECTION, "systemctl", section["systemctl"], "time"
+        ),
+        doc_convert=_validate_unit(
+            path, _TIMEOUTS_SECTION, "doc_convert", section["doc_convert"], "time"
+        ),
+        netlink=_validate_unit(path, _TIMEOUTS_SECTION, "netlink", section["netlink"], "time"),
+        vcs_probe=_validate_unit(
+            path, _TIMEOUTS_SECTION, "vcs_probe", section["vcs_probe"], "time"
+        ),
+        catalog=_validate_unit(path, _TIMEOUTS_SECTION, "catalog", section["catalog"], "time"),
+    )

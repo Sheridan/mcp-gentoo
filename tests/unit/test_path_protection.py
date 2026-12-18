@@ -163,11 +163,12 @@ def test_descendant_walk_prunes_protected_subdirectories(tmp_path: Path) -> None
 def test_descendant_walk_caps_and_reports_truncation(tmp_path: Path) -> None:
     tree = tmp_path / "tree"
     tree.mkdir()
-    for index in range(path_protection.DESCENDANT_REPORT_LIMIT + 10):
+    limit = path_protection.resolve_descendant_report_limit()
+    for index in range(limit + 10):
         (tree / f"f{index}").write_text("x", encoding="utf-8")
     protect(escaped(str(tree)) + r"/.*")
     scan = path_protection.protected_descendants(str(tree))
-    assert len(scan.violations) == path_protection.DESCENDANT_REPORT_LIMIT
+    assert len(scan.violations) == limit
     assert scan.truncated
 
 

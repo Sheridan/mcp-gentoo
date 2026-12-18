@@ -99,7 +99,7 @@ A tool whose result list is unbounded paginates it:
 | Parameter | Meaning |
 |---|---|
 | `offset` | How many entries to skip. At least 0; a negative value refuses `invalid_page`, never a silent repair. |
-| `limit` | The page size. At least 1 — a value below 1 refuses `invalid_page`; default **64**; no hard maximum — the response size is the caller's choice. |
+| `limit` | The page size. At least 1 — a value below 1 refuses `invalid_page`; a call without `limit` carries the server-configured default page size (**64** in the shipped configuration); no hard maximum — the response size is the caller's choice. |
 | `total` | In every response: how many entries match in total. |
 
 Results are sorted deterministically, so pages are stable for an

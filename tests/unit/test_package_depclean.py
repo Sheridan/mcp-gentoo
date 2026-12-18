@@ -529,10 +529,11 @@ def test_status_detects_an_orphan(
 
 
 def test_registration_exposes_the_three_tools_with_annotations() -> None:
-    from mcp_gentoo.config import ServerConfig
+    from conftest import unit_server_config
+
     from mcp_gentoo.server import build_server
 
-    server = build_server(ServerConfig(host="::1", port=1337, token="unit-test-token"))
+    server = build_server(unit_server_config(host="::1"))
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
     assert set(package_depclean.TOOL_NAMES) <= set(tools)
     assert tools[package_depclean.CHECK_TOOL].annotations.read_only_hint is True

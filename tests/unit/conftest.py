@@ -7,17 +7,129 @@ mutation tools run the way production runs them — inside a session — and
 every mutation they perform lands in the temporary journal. Modules whose
 tests call gated handlers opt in with
 ``pytestmark = pytest.mark.usefixtures("journal_session")``.
+
+The :func:`unit_server_config` helper builds a complete
+:class:`~mcp_gentoo.config.ServerConfig` without a configuration file:
+the loader is strict and substitutes no code defaults (ADR 0033), so a
+test that needs a config object — the server wiring tests — builds one
+here with inert values instead of writing a TOML.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
-from mcp_gentoo import session_journal
+from mcp_gentoo import (
+    file_search,
+    file_tools,
+    fs_io,
+    host_info,
+    host_info_network,
+    package_documentation,
+    package_source_extraction,
+    path_protection,
+    portage_files,
+    portage_news,
+    profiles,
+    query_args,
+    repo_catalog,
+    repo_vcs,
+    session_journal,
+    text_modes,
+    toolchains,
+    url_fetch,
+)
+from mcp_gentoo.config import (
+    BUILTIN_PROTECTED_PATHS,
+    ExtractionConfig,
+    FetchConfig,
+    ReadLimits,
+    SearchConfig,
+    ServerConfig,
+    Timeouts,
+    load_config,
+)
+
+COMPLETE_CONFIG_BODY = """\
+[server]
+host = "127.0.0.1"
+port = 1337
+token = "unit-test-token"
+
+[repositories]
+location = "/var/db/repos"
+
+[protected_paths]
+patterns = []
+descendant_report_limit = 20
+
+[read_limits]
+range_scan_max_bytes = "64M"
+full_read_max_bytes = "8M"
+line_max_bytes = 4096
+mountinfo_max_bytes = "4M"
+diff_max_lines = 2000
+head_tail_lines = 20
+read_timeout_seconds = 5
+
+[query]
+default_limit = 64
+
+[search]
+max_stored_matches = 10000
+max_stored_errors = 100
+max_match_lines_per_file = 50
+max_tracked_jobs = 256
+
+[fetch]
+max_bytes = "4M"
+timeout_seconds = 15
+max_redirects = 10
+cache_ttl_seconds = 300
+cache_max_bytes = "32M"
+
+[extraction]
+root = "/tmp/mcp-gentoo"
+max_total_bytes = "512M"
+max_files = 20000
+download_timeout_seconds = 300
+
+[logging]
+level = "info"
+
+[paths]
+data = "/var/lib/mcp-gentoo"
+
+[news]
+language = "en"
+
+[sessions]
+liveness_window_seconds = 86400
+
+[timeouts]
+host_info_command = 10
+toolchain_activation = 60
+profile_switch = 60
+systemctl = 10
+doc_convert = 30
+netlink = 5
+vcs_probe = 20
+catalog = 15
+"""
+"""A complete valid configuration mirroring the shipped example's values.
+
+The loader is strict — every section and key is required (ADR 0033) — so
+every test that feeds ``main()`` or ``load_config`` a file starts from
+this body. Two deliberate deviations from the example: the data directory
+is inert (the unit session fixture redirects it under ``tmp_path_factory``)
+and the credential is the unit-test token, never the development
+placeholder. ``test_config.py`` mutates it to exercise every refusal.
+"""
 
 
 @pytest.fixture
@@ -41,6 +153,129 @@ def journal_session(
     monkeypatch.setenv(session_journal.DATA_DIR_ENV_VAR, str(data))
     session_journal.configure(str(data))
     yield session_journal.start_session()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def bridged_configuration(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Load a complete fixture configuration and run every ``configure_*`` bridge.
+
+    The configuration file is the single source of served values (ADR
+    0033): the code defaults that used to keep the tool modules sane
+    before the bridge are gone, so the unit suite's stand-in for the
+    entry point's startup bridging is this session fixture. It writes a
+    complete fixture TOML mirroring the shipped example's values — with
+    an inert data directory under ``tmp_path_factory``, so no test writes
+    under ``/var/lib`` and the suite stays independent of Gentoo and
+    Portage — loads it through :func:`load_config`, and bridges every
+    module the entry point bridges. Tests needing different values
+    monkeypatch the specific bridge global (the existing pattern).
+    """
+    data = tmp_path_factory.mktemp("unit-config")
+    body = COMPLETE_CONFIG_BODY.replace('data = "/var/lib/mcp-gentoo"', f'data = "{data / "data"}"')
+    config_path = data / "config.toml"
+    config_path.write_text(body, encoding="utf-8")
+    config = load_config(config_path)
+    session_journal.configure(config.data_dir)
+    session_journal.configure_liveness_window(config.liveness_window_seconds)
+    path_protection.configure(
+        config.protected_patterns,
+        own_config_path=str(config_path),
+        data_dir=str(session_journal.resolve_data_dir()),
+    )
+    path_protection.configure_descendant_report_limit(config.descendant_report_limit)
+    file_tools.configure_read_limits(
+        range_scan_max_bytes=config.read_limits.range_scan_max_bytes,
+        mountinfo_max_bytes=config.read_limits.mountinfo_max_bytes,
+        diff_max_lines=config.read_limits.diff_max_lines,
+    )
+    fs_io.configure_read_limits(
+        full_read_max_bytes=config.read_limits.full_read_max_bytes,
+        line_max_bytes=config.read_limits.line_max_bytes,
+        read_timeout_seconds=config.read_limits.read_timeout_seconds,
+    )
+    file_search.configure_search_caps(
+        max_stored_matches=config.search.max_stored_matches,
+        max_stored_errors=config.search.max_stored_errors,
+        max_match_lines_per_file=config.search.max_match_lines_per_file,
+        max_tracked_jobs=config.search.max_tracked_jobs,
+    )
+    host_info.configure_command_timeout(config.timeouts.host_info_command)
+    toolchains.configure_activation_timeout(config.timeouts.toolchain_activation)
+    profiles.configure_switch_timeout(config.timeouts.profile_switch)
+    portage_files.configure_systemctl_timeout(config.timeouts.systemctl)
+    package_documentation.configure_convert_timeout(config.timeouts.doc_convert)
+    host_info_network.configure_netlink_timeout(config.timeouts.netlink)
+    repo_vcs.configure_probe_timeout(config.timeouts.vcs_probe)
+    repo_catalog.configure_catalog_timeout(config.timeouts.catalog)
+    portage_news.configure_news_language(config.news_language)
+    query_args.configure_default_limit(config.default_limit)
+    text_modes.configure_head_tail_lines(config.read_limits.head_tail_lines)
+    url_fetch.configure_fetch(config.fetch)
+    package_source_extraction.configure_extraction(config.extraction)
+
+
+def unit_server_config(
+    *, host: str = "127.0.0.1", port: int = 1337, token: str = "unit-test-token"
+) -> ServerConfig:
+    """A complete :class:`ServerConfig` carrying inert unit-test values.
+
+    The configuration file is the single source of served values (ADR
+    0033), so ``ServerConfig`` has no code defaults and the loader is the
+    only ordinary way to build one; tests that need a config object for
+    server wiring use this helper instead of writing a TOML. The values
+    mirror the shipped example; only host, port, and token vary.
+    """
+    return ServerConfig(
+        host=host,
+        port=port,
+        token=token,
+        repos_base="/var/db/repos",
+        protected_patterns=tuple(re.compile(pattern) for pattern in BUILTIN_PROTECTED_PATHS),
+        descendant_report_limit=20,
+        read_limits=ReadLimits(
+            range_scan_max_bytes=64 * 1024 * 1024,
+            full_read_max_bytes=8 * 1024 * 1024,
+            line_max_bytes=4096,
+            mountinfo_max_bytes=4 * 1024 * 1024,
+            diff_max_lines=2000,
+            head_tail_lines=20,
+            read_timeout_seconds=5,
+        ),
+        default_limit=64,
+        search=SearchConfig(
+            max_stored_matches=10_000,
+            max_stored_errors=100,
+            max_match_lines_per_file=50,
+            max_tracked_jobs=256,
+        ),
+        fetch=FetchConfig(
+            max_bytes=4 * 1024 * 1024,
+            timeout_seconds=15,
+            max_redirects=10,
+            cache_ttl_seconds=300,
+            cache_max_bytes=32 * 1024 * 1024,
+        ),
+        extraction=ExtractionConfig(
+            root="/tmp/mcp-gentoo",
+            max_total_bytes=512 * 1024 * 1024,
+            max_files=20_000,
+            download_timeout_seconds=300,
+        ),
+        log_level="info",
+        data_dir="/var/lib/mcp-gentoo",
+        news_language="en",
+        liveness_window_seconds=24 * 3600,
+        timeouts=Timeouts(
+            host_info_command=10,
+            toolchain_activation=60,
+            profile_switch=60,
+            systemctl=10,
+            doc_convert=30,
+            netlink=5,
+            vcs_probe=20,
+            catalog=15,
+        ),
+    )
 
 
 def read_journal_entries() -> dict[str, Any]:

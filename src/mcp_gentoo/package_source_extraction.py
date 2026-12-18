@@ -36,7 +36,7 @@ from mcp_gentoo import (
     source_extraction,
     sync_state,
 )
-from mcp_gentoo.config import DEFAULT_EXTRACTION_CONFIG, ExtractionConfig
+from mcp_gentoo.config import ExtractionConfig
 from mcp_gentoo.portage_read import InspectionStatus
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 
@@ -59,24 +59,41 @@ the scratch root but never overwrites or deletes existing data, re-running
 it reports the existing extraction, and the download step reaches out to
 mirrors."""
 
-EXTRACTION: ExtractionConfig = DEFAULT_EXTRACTION_CONFIG
-"""The effective bounds.
+EXTRACTION: ExtractionConfig | None = None
+"""The effective bounds — unset until the bridge runs.
 
-The loader's ``[extraction]`` table replaces the config default at
-startup (:func:`configure_extraction`); callers that never load a
-configuration — the unit suite and direct use alike — keep the defaults.
+The single source of the extraction bounds is the ``[extraction]`` table
+(ADR 0033): the bridge global starts unset, the entry point installs the
+loader's validated values at startup (:func:`configure_extraction`), and
+:func:`resolve_extraction` fails loudly when unconfigured — a server
+fault, never a caller refusal.
 """
 
 
 def configure_extraction(config: ExtractionConfig) -> None:
     """Apply the loader's extraction bounds; called once at startup.
 
-    The config default serves every caller that never loads a
-    configuration, so this only ever replaces the default with the
-    operator's validated values (the ``configure_read_limits`` pattern).
+    The loader has already validated every bound (the absolute root, the
+    byte cap through the unit-suffix parser, the positive counts), so
+    this only installs them (the ``configure_fetch`` pattern).
     """
     global EXTRACTION
     EXTRACTION = config
+
+
+def resolve_extraction() -> ExtractionConfig:
+    """The configured extraction bounds.
+
+    Raises:
+        RuntimeError: When unconfigured — a programming error surfacing as
+            a server fault, never as a caller refusal.
+    """
+    if EXTRACTION is None:
+        raise RuntimeError(
+            "the extraction bounds are not configured — the entry point must "
+            "bridge [extraction] before serving"
+        )
+    return EXTRACTION
 
 
 def _shape_distfile(result: source_extraction.DistfileResult) -> dict[str, Any]:
@@ -109,7 +126,7 @@ def _refusal(status: str, reason: str, package: str, version: str | None) -> dic
         "reason": reason,
         "package": package,
         "version": version,
-        "scratch_root": EXTRACTION.root,
+        "scratch_root": resolve_extraction().root,
         "distdir": None,
         "versions": [],
         "total_extracted_bytes": 0,
@@ -161,15 +178,16 @@ def _extract_sync(
     distdir = portage_read.get_distdir()
     known_repos = frozenset(entry.name for entry in portage_repositories.list_repositories())
     versions = [(info.cpv, info.src_uri) for info in inspection.package.versions]
+    extraction = resolve_extraction()
     limits = source_extraction.ExtractionLimits(
-        max_total_bytes=EXTRACTION.max_total_bytes,
-        max_files=EXTRACTION.max_files,
-        download_timeout_seconds=EXTRACTION.download_timeout_seconds,
+        max_total_bytes=extraction.max_total_bytes,
+        max_files=extraction.max_files,
+        download_timeout_seconds=extraction.download_timeout_seconds,
     )
     outcome = source_extraction.extract_versions(
         versions,
         distdir=distdir,
-        scratch_root=EXTRACTION.root,
+        scratch_root=extraction.root,
         limits=limits,
         known_repos=known_repos,
         progress=progress,

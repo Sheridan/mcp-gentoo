@@ -1,6 +1,6 @@
 ---
 name: GitHub Issue Workflow
-description: 'Orchestrate the GitHub issue workflow end to end — fetch, triage, explore, operator gate, implement, verify, link, close. Use when the user asks to work on, analyze, or study a GitHub issue by number — "GitHub issue #N", "issue #N", "ишью #N", "разбери issue #N", "изучи issue #N". One trigger handles exactly one issue.'
+description: 'Orchestrate the GitHub issue workflow end to end — fetch, triage, explore, operator gate, implement, verify, link, close. Use when the user asks to work on, analyze, or study a GitHub issue by number — "GitHub issue #N", "issue #N", "ишью #N", "разбери issue #N", "изучи issue #N". One trigger handles exactly one issue. Boundary: GitHub issues (#N) only — what GitHub made of commits/PRs (check runs, CodeQL alerts, Dependabot PRs, reviews) belongs to the github-feedback skill.'
 ---
 
 # GitHub Issue Workflow

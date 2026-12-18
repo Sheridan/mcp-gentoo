@@ -193,6 +193,7 @@ def _record_deferred(
 # --- the planner ------------------------------------------------------------------------
 
 
+@session_journal.session_gated
 def handle_depclean_check(with_bdeps: bool = False) -> dict[str, Any]:
     """Plan the dependency cleaning: start the asynchronous
     ``emerge --depclean --pretend`` run and answer ``started`` immediately.
@@ -223,9 +224,7 @@ def handle_depclean_check(with_bdeps: bool = False) -> dict[str, Any]:
         ``install_in_progress``), ``reason``, and — when started — ``kind``,
         ``pretend``, and ``with_bdeps``.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     guard = sync_state.guard_response()
     if guard is not None:
         return guard
@@ -253,6 +252,7 @@ def handle_depclean_check(with_bdeps: bool = False) -> dict[str, Any]:
 # --- the executor -------------------------------------------------------------------------
 
 
+@session_journal.session_gated
 def handle_depclean() -> dict[str, Any]:
     """Remove the checked set by starting an asynchronous ``emerge --unmerge``
     run and answering ``started`` immediately.
@@ -287,9 +287,7 @@ def handle_depclean() -> dict[str, Any]:
         when started — ``kind`` and ``targets``; on ``noop`` the check's
         summary block.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     guard = sync_state.guard_response()
     if guard is not None:
         return guard

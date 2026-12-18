@@ -212,6 +212,7 @@ def _shape_env_write(
     }
 
 
+@session_journal.session_gated
 def handle_add_package_env(packages: list[str], envs: list[str]) -> dict[str, Any]:
     """Assign env files to package atoms so Portage applies them when building.
 
@@ -256,9 +257,7 @@ def handle_add_package_env(packages: list[str], envs: list[str]) -> dict[str, An
         ``category_wildcard_unsupported`` — ``detail``), plus call-level
         ``created_env_files`` and ``deleted_env_files`` (empty on add).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: EnvWriteResult = portage_env.add_package_env(packages, envs)
     payload = _shape_env_write(result, _shape_applied_add)
     logger.debug(
@@ -279,6 +278,7 @@ def handle_add_package_env(packages: list[str], envs: list[str]) -> dict[str, An
     return payload
 
 
+@session_journal.session_gated
 def handle_remove_package_env(packages: list[str], envs: list[str] | None = None) -> dict[str, Any]:
     """Detach env from package atoms so Portage no longer applies them.
 
@@ -318,9 +318,7 @@ def handle_remove_package_env(packages: list[str], envs: list[str] | None = None
         ``deleted_env_files`` (the orphaned env files this call deleted) and
         ``created_env_files`` (empty on remove).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: EnvWriteResult = portage_env.remove_package_env(packages, envs)
     payload = _shape_env_write(result, _shape_applied_remove)
     logger.debug(

@@ -1339,6 +1339,7 @@ def _create_sync(path: str, kind: str, uid: int, gid: int, mode: int | None) -> 
     return {"notes": notes, "mode": f"{final_mode:04o}"}
 
 
+@session_journal.session_gated
 async def handle_create_path(
     path: str,
     kind: str = "file",
@@ -1388,9 +1389,7 @@ async def handle_create_path(
         and ``reason`` (``null`` on success).
     """
     shape: dict[str, Any] = {"path": None, "kind": kind, "mode": None, "notes": []}
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     try:
         target = validate_path(path)
     except FsInputError as exc:
@@ -1504,6 +1503,7 @@ def _literal_path_hint(path: str) -> str:
     )
 
 
+@session_journal.session_gated
 async def handle_delete_path(path: str, recursive: bool = False) -> dict[str, Any]:
     """Delete a path and return the list of everything removed.
 
@@ -1544,9 +1544,7 @@ async def handle_delete_path(path: str, recursive: bool = False) -> dict[str, An
         removed, in walk order), and ``reason`` (``null`` on success).
     """
     shape: dict[str, Any] = {"path": None, "resolved": None, "deleted": []}
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     try:
         target = validate_path(path)
     except FsInputError as exc:
@@ -1695,6 +1693,7 @@ def _copy_sync(source: str, destination: str, overwrite: bool) -> dict[str, Any]
     return {"notes": _ownership_notes(failures)}
 
 
+@session_journal.session_gated
 async def handle_rename_path(
     source: str,
     destination: str,
@@ -1737,9 +1736,7 @@ async def handle_rename_path(
         "atomic": None,
         "notes": [],
     }
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     try:
         validated_source = validate_path(source)
         validated_destination = validate_path(destination)
@@ -1797,6 +1794,7 @@ async def handle_rename_path(
     )
 
 
+@session_journal.session_gated
 async def handle_copy_path(
     source: str,
     destination: str,
@@ -1833,9 +1831,7 @@ async def handle_copy_path(
         (``null`` on success).
     """
     shape: dict[str, Any] = {"source": None, "destination": None, "notes": []}
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     try:
         validated_source = validate_path(source)
         validated_destination = validate_path(destination)
@@ -1984,6 +1980,7 @@ def _edit_sync(
     }
 
 
+@session_journal.session_gated
 async def handle_edit_file(
     path: str,
     content: str | None = None,
@@ -2036,9 +2033,7 @@ async def handle_edit_file(
         "diff_lines_total": 0,
         "written": False,
     }
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     try:
         target = validate_path(path)
     except FsInputError as exc:
@@ -2170,6 +2165,7 @@ def _chmod_sync(path: str, mode: int, recursive: bool) -> dict[str, Any]:
     return {"notes": notes}
 
 
+@session_journal.session_gated
 async def handle_chown_path(
     path: str,
     owner: str | int | None = None,
@@ -2204,9 +2200,7 @@ async def handle_chown_path(
         (``null`` on success).
     """
     shape: dict[str, Any] = {"path": None, "recursive": recursive, "notes": []}
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     try:
         target = validate_path(path)
     except FsInputError as exc:
@@ -2257,6 +2251,7 @@ async def handle_chown_path(
     )
 
 
+@session_journal.session_gated
 async def handle_chmod_path(
     path: str,
     mode: int,
@@ -2289,9 +2284,7 @@ async def handle_chmod_path(
         (``null`` on success).
     """
     shape: dict[str, Any] = {"path": None, "mode": None, "recursive": recursive, "notes": []}
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     try:
         target = validate_path(path)
     except FsInputError as exc:

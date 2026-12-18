@@ -1154,6 +1154,7 @@ def _switch(profile: str, repository: str | None) -> dict[str, Any]:
     )
 
 
+@session_journal.session_gated
 def handle_set_profile(profile: str, repository: str | None = None) -> dict[str, Any]:
     """Switch the host's selected Portage profile to a declared target.
 
@@ -1195,9 +1196,7 @@ def handle_set_profile(profile: str, repository: str | None = None) -> dict[str,
         as re-read at the end of the call), ``warnings``, and
         ``suggested_package`` — every field present on every outcome.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     guard = sync_state.guard_response()
     if guard is not None:
         return guard

@@ -908,6 +908,7 @@ scratch root but never touches host state, re-running it regenerates the
 draft in place, and the scratch root is outside the protected paths."""
 
 
+@session_journal.session_gated
 def handle_get_config_update_draft(path: str, pending: str | None = None) -> dict[str, Any]:
     """Draft a marker merge of a live config file against its pending update.
 
@@ -940,9 +941,7 @@ def handle_get_config_update_draft(path: str, pending: str | None = None) -> dic
         conflict-block count), ``cleanup_hint``, ``guidance``, and
         ``reason`` (``null`` when ``ok``; otherwise the explanation).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     shape: dict[str, Any] = {
         "path": path,
         "pending": None,
@@ -1101,6 +1100,7 @@ def _install(
     return None, None
 
 
+@session_journal.session_gated
 def handle_update_package_configuration(
     path: str, action: str, draft_path: str | None = None, notes: str | None = None
 ) -> dict[str, Any]:
@@ -1164,10 +1164,7 @@ def handle_update_package_configuration(
         "live_updated": False,
         "reason": None,
     }
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
-    session_id: str = session
+    session = session_journal.active_session()
     if action not in ACTIONS:
         return {
             **shape,
@@ -1211,7 +1208,7 @@ def handle_update_package_configuration(
                 "update_package_configuration",
                 {"path": path, "action": action, "draft_path": draft_path, "notes": notes},
                 response,
-                session=session_id,
+                session=session,
             )
         logger.debug("update_package_configuration: %s — %s", path, status)
         return response

@@ -156,6 +156,7 @@ def _write(
     return payload
 
 
+@session_journal.session_gated
 def handle_flag_on(flags: list[str], packages: list[str] | None = None) -> dict[str, Any]:
     """Enable USE flags for packages — or for the whole host — so Portage builds them with the flag on.
 
@@ -238,12 +239,11 @@ def handle_flag_on(flags: list[str], packages: list[str] | None = None) -> dict[
         ``use_lines`` (the resulting ``USE`` assignment lines, for the
         audit).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     return _write("flag_on", FlagOperation.ON, flags, packages, session=session)
 
 
+@session_journal.session_gated
 def handle_flag_off(flags: list[str], packages: list[str] | None = None) -> dict[str, Any]:
     """Disable USE flags for packages — or for the whole host — so Portage builds them with the flag off.
 
@@ -328,12 +328,11 @@ def handle_flag_off(flags: list[str], packages: list[str] | None = None) -> dict
         ``use_lines`` (the resulting ``USE`` assignment lines, for the
         audit).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     return _write("flag_off", FlagOperation.OFF, flags, packages, session=session)
 
 
+@session_journal.session_gated
 def handle_flag_rm(flags: list[str], packages: list[str] | None = None) -> dict[str, Any]:
     """Remove USE flags — in either form — from the host's USE configuration.
 
@@ -419,9 +418,7 @@ def handle_flag_rm(flags: list[str], packages: list[str] | None = None) -> dict[
         ``use_lines`` (the resulting ``USE`` assignment lines, for the
         audit).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     return _write("flag_rm", FlagOperation.RM, flags, packages, session=session)
 
 

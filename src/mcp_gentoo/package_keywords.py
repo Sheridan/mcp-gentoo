@@ -80,6 +80,7 @@ def _shape_write(result: WriteResult) -> dict[str, Any]:
     }
 
 
+@session_journal.session_gated
 def handle_add_keywords(packages: list[str], keywords: list[str]) -> dict[str, Any]:
     """Accept keyword tokens for packages so Portage builds them with those keywords.
 
@@ -120,9 +121,7 @@ def handle_add_keywords(packages: list[str], keywords: list[str]) -> dict[str, A
         ``category_wildcard_unsupported``, or ``covered_by_wildcard`` —
         ``detail``, and ``covering`` provenance).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: WriteResult = portage_keywords.add_keywords(packages, keywords)
     payload = _shape_write(result)
     logger.debug(
@@ -143,6 +142,7 @@ def handle_add_keywords(packages: list[str], keywords: list[str]) -> dict[str, A
     return payload
 
 
+@session_journal.session_gated
 def handle_remove_keywords(packages: list[str], keywords: list[str]) -> dict[str, Any]:
     """Withdraw keyword tokens from packages so Portage builds them with what is left.
 
@@ -187,9 +187,7 @@ def handle_remove_keywords(packages: list[str], keywords: list[str]) -> dict[str
         ``category_wildcard_unsupported``, ``covered_by_wildcard``, or
         ``not_found`` — ``detail``, and ``covering`` provenance).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: WriteResult = portage_keywords.remove_keywords(packages, keywords)
     payload = _shape_write(result)
     logger.debug(

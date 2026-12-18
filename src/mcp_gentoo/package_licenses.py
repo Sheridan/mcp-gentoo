@@ -90,19 +90,19 @@ def _write_license(
     group: bool,
     accepting: bool,
 ) -> dict[str, Any]:
-    """The shared write pipeline: session gate, sync guard, adapter, shape, journal.
+    """The shared write pipeline: sync guard, adapter, shape, journal.
 
-    Every write tool runs the same steps — the session gate first (a mutation
-    outside a session is refused before any filesystem or Portage access),
-    then the sync guard (the adapter validates the name against the
-    repositories' tree inventory, so a call during a synchronization refuses
-    ``sync_in_progress`` before that read — the session → sync gate order of
-    ``package_uninstall``), then the adapter, then the shaping, then the
-    journal record on success.
+    Every write tool runs the same steps — the sync guard (the adapter
+    validates the name against the repositories' tree inventory, so a call
+    during a synchronization refuses ``sync_in_progress`` before that read —
+    the session → sync gate order of ``package_uninstall``), then the
+    adapter, then the shaping, then the journal record on success. The
+    session gate is not one of the steps here: each write handler carries
+    ``@session_gated``, the decorator owns the gate and runs it before this
+    pipeline, publishing the id
+    :func:`mcp_gentoo.session_journal.active_session` reads.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     guard = sync_state.guard_response()
     if guard is not None:
         return guard
@@ -140,6 +140,7 @@ def _write_license(
 # --- The write tools ------------------------------------------------------------------
 
 
+@session_journal.session_gated
 def handle_accept_license(license: str, atom: str = _ATOM_DEFAULT) -> dict[str, Any]:
     """Accept a license so Portage installs packages under it on this host.
 
@@ -181,6 +182,7 @@ def handle_accept_license(license: str, atom: str = _ATOM_DEFAULT) -> dict[str, 
     return _write_license("accept_license", license, atom, group=False, accepting=True)
 
 
+@session_journal.session_gated
 def handle_decline_license(license: str, atom: str = _ATOM_DEFAULT) -> dict[str, Any]:
     """Decline a license so Portage refuses packages under it on this host.
 
@@ -212,6 +214,7 @@ def handle_decline_license(license: str, atom: str = _ATOM_DEFAULT) -> dict[str,
     return _write_license("decline_license", license, atom, group=False, accepting=False)
 
 
+@session_journal.session_gated
 def handle_accept_license_group(group: str, atom: str = _ATOM_DEFAULT) -> dict[str, Any]:
     """Accept a license group so Portage installs every license in it on this host.
 
@@ -242,6 +245,7 @@ def handle_accept_license_group(group: str, atom: str = _ATOM_DEFAULT) -> dict[s
     return _write_license("accept_license_group", group, atom, group=True, accepting=True)
 
 
+@session_journal.session_gated
 def handle_decline_license_group(group: str, atom: str = _ATOM_DEFAULT) -> dict[str, Any]:
     """Decline a license group so Portage refuses every license in it on this host.
 

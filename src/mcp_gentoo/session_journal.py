@@ -42,6 +42,8 @@ test-isolation seam that mirrors ``MCP_GENTOO_SYNC_PID_FILE``.
 
 from __future__ import annotations
 
+import functools
+import inspect
 import json
 import logging
 import os
@@ -49,11 +51,12 @@ import re
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Coroutine, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from mcp_gentoo.config import DEFAULT_DATA_DIR, ConfigError
 
@@ -444,6 +447,94 @@ def current_session() -> str | None:
 def refusal() -> dict[str, Any]:
     """The refusal payload every gated mutation returns with no active session."""
     return {"status": NO_ACTIVE_SESSION, "reason": NO_ACTIVE_SESSION_REASON}
+
+
+_active_session: ContextVar[str] = ContextVar("mcp_gentoo_active_session")
+"""The session id the :func:`session_gated` wrapper validated for this call.
+
+The wrapper sets it before the handler runs and resets the token in
+``finally``, so :func:`active_session` reads exactly the id the gate admitted
+the call under — never a stale one from a previous call, on any thread the
+wrapper ran on."""
+
+
+def active_session() -> str:
+    """The session id the active :func:`session_gated` wrapper validated.
+
+    A gated handler reads this for its journal record — typed ``str``, never
+    ``None``: the wrapper has already refused the call with :func:`refusal`
+    when no session is active, so the handler body only ever runs under a
+    validated id.
+
+    Raises:
+        RuntimeError: When called outside a gated handler — a programming
+            error (a handler missing ``@session_gated``), never a runtime
+            condition.
+    """
+    try:
+        return _active_session.get()
+    except LookupError:
+        raise RuntimeError(
+            "active_session() was called outside a @session_gated handler — "
+            "the decorator is the only publisher of the active session id"
+        ) from None
+
+
+@overload
+def session_gated[**HandlerP, HandlerR](
+    fn: Callable[HandlerP, Coroutine[Any, Any, HandlerR]],
+) -> Callable[HandlerP, Coroutine[Any, Any, HandlerR]]: ...
+
+
+@overload
+def session_gated[**HandlerP, HandlerR](
+    fn: Callable[HandlerP, HandlerR],
+) -> Callable[HandlerP, HandlerR]: ...
+
+
+def session_gated(fn: Any) -> Any:
+    """Gate a tool handler on the session journal.
+
+    The wrapper runs the session gate before the handler body: with no
+    active session it refuses with :func:`refusal` and never calls the
+    handler; otherwise it publishes the validated id through
+    :func:`active_session` for the duration of the call and delegates. Sync
+    and async handlers are both supported — the wrapper matches the
+    handler's kind (the SDK classifies async-ness once at registration), and
+    both wrappers carry :func:`functools.wraps`, so the resolved signature,
+    docstring, and annotations stay the handler's own and the tool schema is
+    untouched.
+
+    Apply it above any other decorator on a handler: the session gate is the
+    first gate of every mutation tool (query-conventions).
+    """
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def async_gated(*args: Any, **kwargs: Any) -> Any:
+            session = current_session()
+            if session is None:
+                return refusal()
+            token = _active_session.set(session)
+            try:
+                return await fn(*args, **kwargs)
+            finally:
+                _active_session.reset(token)
+
+        return async_gated
+
+    @functools.wraps(fn)
+    def sync_gated(*args: Any, **kwargs: Any) -> Any:
+        session = current_session()
+        if session is None:
+            return refusal()
+        token = _active_session.set(session)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _active_session.reset(token)
+
+    return sync_gated
 
 
 def session_already_active_reason(active: str) -> str:

@@ -149,6 +149,7 @@ def handle_get_set(name: str, offset: int = 0, limit: int | None = None) -> dict
     return payload
 
 
+@session_journal.session_gated
 def handle_create_set(name: str) -> dict[str, Any]:
     """Create an empty user package set.
 
@@ -167,9 +168,7 @@ def handle_create_set(name: str) -> dict[str, Any]:
         ``invalid_set_name``, or ``set_exists``) and ``reason`` (``null``
         when ``ok``; otherwise the rule the name broke or the collision).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: SetMutationResult = portage_sets.create_set(name)
     payload = _shape_mutation(result, per_atom=False)
     logger.debug("create_set %s: %s", name, payload["status"])
@@ -179,6 +178,7 @@ def handle_create_set(name: str) -> dict[str, Any]:
     return payload
 
 
+@session_journal.session_gated
 def handle_delete_set(name: str) -> dict[str, Any]:
     """Delete a user package set.
 
@@ -194,9 +194,7 @@ def handle_delete_set(name: str) -> dict[str, Any]:
         ``system_set``, or ``set_not_found``) and ``reason`` (``null`` when
         ``ok``; otherwise why the set was not deleted).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: SetMutationResult = portage_sets.delete_set(name)
     payload = _shape_mutation(result, per_atom=False)
     logger.debug("delete_set %s: %s", name, payload["status"])
@@ -206,6 +204,7 @@ def handle_delete_set(name: str) -> dict[str, Any]:
     return payload
 
 
+@session_journal.session_gated
 def handle_add_to_set(name: str, atoms: list[str]) -> dict[str, Any]:
     """Add a list of package atoms to a user package set.
 
@@ -224,9 +223,7 @@ def handle_add_to_set(name: str, atoms: list[str]) -> dict[str, Any]:
         ``ok``), ``applied`` (the atoms added), and ``rejected`` (``{"atom",
         "reason"}`` entries — ``invalid_atom`` or ``already_in_set``).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: SetMutationResult = portage_sets.add_to_set(name, atoms)
     payload = _shape_mutation(result, per_atom=True)
     logger.debug(
@@ -246,6 +243,7 @@ def handle_add_to_set(name: str, atoms: list[str]) -> dict[str, Any]:
     return payload
 
 
+@session_journal.session_gated
 def handle_remove_from_set(name: str, atoms: list[str]) -> dict[str, Any]:
     """Remove a list of package atoms from a user package set.
 
@@ -265,9 +263,7 @@ def handle_remove_from_set(name: str, atoms: list[str]) -> dict[str, Any]:
         ``ok``), ``applied`` (the atoms removed), and ``rejected`` (``{"atom",
         "reason"}`` entries — ``invalid_atom`` or ``not_in_set``).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: SetMutationResult = portage_sets.remove_from_set(name, atoms)
     payload = _shape_mutation(result, per_atom=True)
     logger.debug(

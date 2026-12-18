@@ -237,6 +237,7 @@ def handle_read_news(repository: str, item: str, language: str | None = None) ->
     return payload
 
 
+@session_journal.session_gated
 def handle_mark_news_read(repository: str, items: list[str]) -> dict[str, Any]:
     """Mark news items as read.
 
@@ -260,9 +261,7 @@ def handle_mark_news_read(repository: str, items: list[str]) -> dict[str, Any]:
         order), and ``rejected`` (``{"item", "rejection", "reason"}``
         entries — ``invalid_item_name`` or ``item_not_found``).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     guard = sync_state.guard_response()
     if guard is not None:
         return guard
@@ -285,6 +284,7 @@ def handle_mark_news_read(repository: str, items: list[str]) -> dict[str, Any]:
     return payload
 
 
+@session_journal.session_gated
 def handle_mark_news_unread(repository: str, items: list[str]) -> dict[str, Any]:
     """Mark news items as unread again.
 
@@ -305,9 +305,7 @@ def handle_mark_news_unread(repository: str, items: list[str]) -> dict[str, Any]
         order), and ``rejected`` (``{"item", "rejection", "reason"}``
         entries — ``invalid_item_name`` or ``item_not_found``).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     guard = sync_state.guard_response()
     if guard is not None:
         return guard

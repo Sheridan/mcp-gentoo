@@ -6,14 +6,14 @@ session is active, and the mutations that succeed inside a session record
 their full payload — parameters and result as returned.
 
 The sweep calls all 29 gated tools. The refusal direction is safe without
-fakes only because the gate is the first statement of every handler — so
-every facade the tools call sits behind a tripwire here: a gate-ordering
-regression fails the sweep loudly instead of writing configuration. The
-recording direction runs on the tools that need no host state (the
-filesystem under ``tmp_path``) plus ``sync_repository`` behind a fake
-``start_sync``; the configuration writers' recording coverage lives in
-their own adapted suites, which run under the shared ``journal_session``
-fixture.
+fakes only because the gate is the first act of every handler — the
+``session_gated`` wrapper runs it before the handler body — so every facade
+the tools call sits behind a tripwire here: a gate-ordering regression
+fails the sweep loudly instead of writing configuration. The recording
+direction runs on the tools that need no host state (the filesystem under
+``tmp_path``) plus ``sync_repository`` behind a fake ``start_sync``; the
+configuration writers' recording coverage lives in their own adapted
+suites, which run under the shared ``journal_session`` fixture.
 """
 
 from __future__ import annotations
@@ -153,10 +153,11 @@ def _cases(tmp_path: Path) -> dict[str, Callable[[], dict[str, Any]]]:
 def tripwires(monkeypatch: pytest.MonkeyPatch) -> None:
     """Trip every facade the gated tools call: reaching one is a gate failure.
 
-    The refusal sweep depends on the gate being the first statement of every
-    handler. If that ordering ever breaks, these raise instead of writing
-    host configuration — the sweep fails loudly on a unit machine that may
-    run as root (the QEMU VM does).
+    The refusal sweep depends on the gate being the first act of every call —
+    the ``session_gated`` wrapper runs it before the handler body. If that
+    ordering ever breaks, these raise instead of writing host configuration —
+    the sweep fails loudly on a unit machine that may run as root (the QEMU
+    VM does).
     """
 
     def trip(name: str) -> Callable[..., Any]:

@@ -207,6 +207,7 @@ def _extract_sync(
     }
 
 
+@session_journal.session_gated
 async def handle_extract_package_source(
     package: str,
     version: str | None = None,
@@ -274,9 +275,7 @@ async def handle_extract_package_source(
         occupies it all the same). Every
         key is present for every status.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     guard = sync_state.guard_response()
     if guard is not None:
         return guard

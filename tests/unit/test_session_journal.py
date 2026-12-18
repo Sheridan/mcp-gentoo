@@ -1,17 +1,20 @@
 """Unit tests for ``mcp_gentoo.session_journal``.
 
-The contract under test (add-session-history tasks 1.2, 2.1–2.5, and the
-journal half of 4.1): the data-directory resolution with the env override,
-journal-root creation, the session-directory naming and its chronological
-sortability, the record writer with unique monotonic ids, in-place
-finalization exactly once, the comment files, the liveness rule and restart
-adoption, and the audit-gap path of :func:`record_success`. Everything runs
-under ``tmp_path`` through ``MCP_GENTOO_DATA_DIR`` — no test writes under
-``/var/lib``, and nothing here imports Portage.
+The contract under test (add-session-history tasks 1.2, 2.1–2.5, the
+journal half of 4.1, and the session-gate decorator of
+extract-session-guard-preamble tasks 1.1–1.2): the data-directory resolution
+with the env override, journal-root creation, the session-directory naming
+and its chronological sortability, the record writer with unique monotonic
+ids, in-place finalization exactly once, the comment files, the liveness
+rule and restart adoption, the audit-gap path of :func:`record_success`, and
+the ``session_gated`` wrapper with its ``active_session()`` accessor.
+Everything runs under ``tmp_path`` through ``MCP_GENTOO_DATA_DIR`` — no test
+writes under ``/var/lib``, and nothing here imports Portage.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import os
@@ -21,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 
 from mcp_gentoo import session_journal
@@ -484,3 +488,107 @@ def test_record_success_reports_the_audit_gap_on_write_failure(
     assert "disk on fire" in payload["audit_error"]
     assert payload["status"] == "ok"
     assert "disk on fire" in caplog.text
+
+
+# --- The session-gate decorator (extract-session-guard-preamble 1.1–1.2) ---------------
+
+
+def test_gated_sync_handler_refuses_before_the_body_runs() -> None:
+    """No session: the exact ``refusal()`` payload, and the body never runs."""
+    body_ran = False
+
+    @session_journal.session_gated
+    def handler() -> dict[str, Any]:
+        nonlocal body_ran
+        body_ran = True
+        return {"status": "ok"}
+
+    assert handler() == session_journal.refusal()
+    assert body_ran is False
+
+
+def test_gated_sync_handler_publishes_the_active_session() -> None:
+    session = session_journal.start_session()
+    observed: list[str] = []
+
+    @session_journal.session_gated
+    def handler() -> dict[str, Any]:
+        observed.append(session_journal.active_session())
+        return {"status": "ok"}
+
+    assert handler() == {"status": "ok"}
+    assert observed == [session]
+
+
+def test_gated_async_handler_refuses_before_the_body_runs() -> None:
+    body_ran = False
+
+    @session_journal.session_gated
+    async def handler() -> dict[str, Any]:
+        nonlocal body_ran
+        body_ran = True
+        return {"status": "ok"}
+
+    assert anyio.run(handler) == session_journal.refusal()
+    assert body_ran is False
+
+
+def test_gated_async_handler_publishes_the_active_session() -> None:
+    session = session_journal.start_session()
+    observed: list[str] = []
+
+    @session_journal.session_gated
+    async def handler() -> dict[str, Any]:
+        observed.append(session_journal.active_session())
+        return {"status": "ok"}
+
+    assert anyio.run(handler) == {"status": "ok"}
+    assert observed == [session]
+
+
+def test_sequential_gated_calls_each_observe_their_own_session() -> None:
+    """The token reset keeps one call's session from leaking into the next."""
+    observed: list[str] = []
+
+    @session_journal.session_gated
+    def handler() -> dict[str, Any]:
+        observed.append(session_journal.active_session())
+        return {"status": "ok"}
+
+    first = session_journal.start_session()
+    handler()
+    session_journal.close_session(first)
+    second = session_journal.start_session()
+    handler()
+    assert observed == [first, second]
+
+
+def test_active_session_outside_a_gate_raises() -> None:
+    with pytest.raises(RuntimeError, match="session_gated"):
+        session_journal.active_session()
+
+
+def test_decorator_preserves_signature_docstring_and_async_kind() -> None:
+    """The SDK resolves schemas through ``inspect.signature`` (which follows
+    ``__wrapped__``) and classifies async-ness at registration — both must
+    come back exactly as the undecorated handler declared them."""
+
+    def original(path: str, limit: int = 10) -> dict[str, Any]:
+        """The original docstring."""
+        return {"path": path}
+
+    decorated = session_journal.session_gated(original)
+    assert inspect.signature(decorated) == inspect.signature(original)
+    assert decorated.__name__ == original.__name__
+    assert decorated.__doc__ == original.__doc__
+    assert not inspect.iscoroutinefunction(decorated)
+
+    async def async_original(path: str) -> dict[str, Any]:
+        """The async original docstring."""
+        return {"path": path}
+
+    decorated_async = session_journal.session_gated(async_original)
+    assert inspect.signature(decorated_async) == inspect.signature(async_original)
+    assert decorated_async.__name__ == async_original.__name__
+    assert decorated_async.__doc__ == async_original.__doc__
+    assert inspect.iscoroutinefunction(decorated_async)

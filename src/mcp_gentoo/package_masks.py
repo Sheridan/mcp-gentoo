@@ -111,6 +111,7 @@ def _shape_write(
     }
 
 
+@session_journal.session_gated
 def handle_mask_package(packages: list[str], reason: str) -> dict[str, Any]:
     """Mask packages so Portage refuses to build them on this host.
 
@@ -169,9 +170,7 @@ def handle_mask_package(packages: list[str], reason: str) -> dict[str, Any]:
         or ``covered_by_wildcard`` — ``detail``, and ``covering``
         provenance).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: WriteResult = portage_masks.mask_package(packages, reason)
     payload = _shape_write(result, _shape_applied_mask)
     logger.debug(
@@ -191,6 +190,7 @@ def handle_mask_package(packages: list[str], reason: str) -> dict[str, Any]:
     return payload
 
 
+@session_journal.session_gated
 def handle_unmask_package(packages: list[str]) -> dict[str, Any]:
     """Unmask packages so Portage builds them again on this host.
 
@@ -240,9 +240,7 @@ def handle_unmask_package(packages: list[str]) -> dict[str, Any]:
         or ``covered_by_wildcard`` — ``detail``, and ``covering``
         provenance).
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     result: WriteResult = portage_masks.unmask_package(packages)
     payload = _shape_write(result, _shape_applied_unmask)
     logger.debug(

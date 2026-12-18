@@ -116,6 +116,9 @@ def handle_start_session() -> dict[str, Any]:
         success), ``session`` (the id on success), and ``instructions`` (the
         annotation duty on success).
     """
+    # Not the @session_gated pattern: the guard is inverted — this tool
+    # refuses when a session *is* active, while the decorator refuses when
+    # none is. A decorated start would refuse the very calls it exists for.
     active = session_journal.current_session()
     if active is not None:
         return {
@@ -132,6 +135,7 @@ def handle_start_session() -> dict[str, Any]:
     }
 
 
+@session_journal.session_gated
 def handle_close_session() -> dict[str, Any]:
     """Close the active session and report how much it recorded.
 
@@ -150,9 +154,7 @@ def handle_close_session() -> dict[str, Any]:
         A JSON-compatible dict with ``status``, ``reason`` (``null`` on
         success), ``session``, ``records``, and ``comments``.
     """
-    active = session_journal.current_session()
-    if active is None:
-        return session_journal.refusal()
+    active = session_journal.active_session()
     records, comments = session_journal.close_session(active)
     return {
         "status": OK,

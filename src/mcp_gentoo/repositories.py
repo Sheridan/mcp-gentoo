@@ -471,6 +471,7 @@ def _write_config(name: str, sync_type: str | None, sync_uri: str | None) -> dic
     }
 
 
+@session_journal.session_gated
 def handle_add_repository(name: str) -> dict[str, Any]:
     """Add a repository from the available catalog by name.
 
@@ -492,9 +493,7 @@ def handle_add_repository(name: str) -> dict[str, Any]:
         note that the repository is configured but not yet synchronized. An ``ok``
         result also carries ``location``, ``sync_type``, and ``sync_uri``.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     refusal = _already_configured(name)
     if refusal is not None:
         return refusal
@@ -559,6 +558,7 @@ def _resolve_sync_type(url: str, explicit: str | None) -> tuple[str | None, str 
     return None, f"cannot infer the sync type from a {scheme!r} URI; specify the sync type"
 
 
+@session_journal.session_gated
 def handle_add_repository_from_url(
     name: str, url: str, sync_type: str | None = None
 ) -> dict[str, Any]:
@@ -585,9 +585,7 @@ def handle_add_repository_from_url(
         note that the repository is configured but not yet synchronized. An ``ok``
         result also carries ``location``, ``sync_type``, and ``sync_uri``.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     refusal = _already_configured(name)
     if refusal is not None:
         return refusal
@@ -646,6 +644,7 @@ def _remove_tree(location: str | None) -> bool:
     return True
 
 
+@session_journal.session_gated
 def handle_remove_repository(name: str) -> dict[str, Any]:
     """Remove a repository: its configuration section and its tree.
 
@@ -666,9 +665,7 @@ def handle_remove_repository(name: str) -> dict[str, Any]:
         ``main_repository``, ``is_master``, or ``syncing``), the requested
         ``repository``, ``reason``, and on ``ok`` a ``tree_removed`` flag.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     entries = portage_repositories.list_repositories()
     entry = next((candidate for candidate in entries if candidate.name == name), None)
     if entry is None:
@@ -720,6 +717,7 @@ def handle_remove_repository(name: str) -> dict[str, Any]:
 # --- the sync tools ------------------------------------------------------------
 
 
+@session_journal.session_gated
 def handle_sync_repository(repositories: list[str] | None = None) -> dict[str, Any]:
     """Start a repository synchronization in the background and return at once.
 
@@ -740,9 +738,7 @@ def handle_sync_repository(repositories: list[str] | None = None) -> dict[str, A
         ``reason``, and — when started — the requested ``repositories``, or — when
         already running — the ``syncing`` repositories and ``elapsed`` so far.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     repos = tuple(repositories or ())
     existing = repo_sync.start_sync(repos)
     if existing is not None:

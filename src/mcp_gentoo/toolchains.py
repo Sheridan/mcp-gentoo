@@ -754,6 +754,7 @@ def handle_list_toolchains() -> dict[str, Any]:
     return {"toolchains": toolchains}
 
 
+@session_journal.session_gated
 def handle_set_toolchain_version(toolchain: str, version: str) -> dict[str, Any]:
     """Activate one installed version of a toolchain.
 
@@ -779,9 +780,7 @@ def handle_set_toolchain_version(toolchain: str, version: str) -> dict[str, Any]
         ``unavailable`` (with ``suggested_package``), ``activation_failed``, or
         ``unsupported`` — and ``reason`` explains it; nothing was changed.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     payload = set_toolchain_version(toolchain, version)
     session_journal.record_mutation(
         "set_toolchain_version",

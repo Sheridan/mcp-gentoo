@@ -164,6 +164,9 @@ def _prelaunch(pretend: bool) -> dict[str, Any] | None:
     jobs gate (real runs only — pretend merges nothing). The slot claim is
     deliberately last, so no refusal leaves the slot taken.
     """
+    # The session gate stays inline: @session_gated is the standard form, but
+    # it would gate pretend runs too — a pretend run changes nothing and needs
+    # no session (design decision 6 of ``extract-session-guard-preamble``).
     if not pretend and session_journal.current_session() is None:
         return session_journal.refusal()
     guard = sync_state.guard_response()
@@ -621,6 +624,7 @@ def handle_install_status() -> dict[str, Any]:
     return payload
 
 
+@session_journal.session_gated
 def handle_cancel_install() -> dict[str, Any]:
     """Stop the active install, update, or pretend run.
 
@@ -640,9 +644,7 @@ def handle_cancel_install() -> dict[str, Any]:
         ``no_active_session``, or ``no_active_run``), the terminated
         ``pid`` when one was known, and a ``reason``.
     """
-    session = session_journal.current_session()
-    if session is None:
-        return session_journal.refusal()
+    session = session_journal.active_session()
     cancelled, pid = install_runner.cancel_active()
     if not cancelled:
         return {

@@ -318,6 +318,10 @@ def handle_uninstall_packages_check(
             }
     else:
         set_name = ""
+    # The session gate follows the argument validation above on purpose:
+    # @session_gated is the standard form, but hoisting it above the
+    # validation would flip which refusal wins when both apply (design
+    # decision 6 of ``extract-session-guard-preamble``).
     if session_journal.current_session() is None:
         return session_journal.refusal()
     guard = sync_state.guard_response()
@@ -571,6 +575,10 @@ def handle_uninstall_packages(
                     "suffixes, and USE-dependency suffixes (query conventions)"
                 ),
             }
+    # The session gate follows the atom validation above on purpose:
+    # @session_gated is the standard form, but hoisting it above the
+    # validation would flip which refusal wins when both apply (design
+    # decision 6 of ``extract-session-guard-preamble``).
     session = session_journal.current_session()
     if session is None:
         return session_journal.refusal()

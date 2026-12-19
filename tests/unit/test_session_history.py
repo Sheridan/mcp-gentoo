@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from mcp_gentoo import session_history, session_journal
+from mcp_gentoo import fs_io, session_history, session_journal
 
 
 @pytest.fixture(autouse=True)
@@ -202,8 +202,10 @@ def test_get_session_comment_full_mode() -> None:
     assert result["mode"] == "full"
     assert result["content"].endswith("line one\nline two\nline three\n")
     assert result["lines"] is None
-    # header line + blank line + three text lines
-    assert result["lines_returned"] == 5
+    # The read_file contract: full mode reports no line count, and nothing
+    # was truncated.
+    assert result["lines_returned"] is None
+    assert result["line_truncated"] is False
     assert result["more_exists"] is False
 
 
@@ -243,8 +245,29 @@ def test_get_session_comment_range_past_the_end() -> None:
     assert result["status"] == "ok"
     assert result["lines"] == []
     assert result["lines_returned"] == 0
+    # The read_file contract: the past-the-end range echoes its start line.
+    assert result["first_line"] == 9
+    assert result["last_line"] is None
     # header + blank + two text lines
     assert "4 lines" in result["reason"]
+
+
+def test_get_session_comment_truncates_over_long_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The alignment delta: over-long comment lines come back capped with
+    the flag — exactly as ``read_file`` and the shared slicing core report
+    them (the fs_io cap-bridge monkeypatch pattern)."""
+    monkeypatch.setattr(fs_io, "LINE_MAX_BYTES", 10)
+    session = _start()
+    comment = _comment_with_text(session, "abcdefghijk\nshort")
+    result = session_history.handle_get_session_comment(session, comment, mode="head", lines=10)
+    assert result["status"] == "ok"
+    assert result["line_truncated"] is True
+    # header line, blank line, the capped long line, and the short line
+    assert "abcdefghijk" not in result["lines"]
+    assert "abcdefghij" in result["lines"]
+    assert "short" in result["lines"]
 
 
 def test_get_session_comment_rejects_bad_parameters() -> None:

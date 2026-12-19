@@ -126,3 +126,84 @@ def test_unconfigured_head_tail_default_is_a_server_fault(
     monkeypatch.setattr(text_modes, "HEAD_TAIL_LINES", None)
     with pytest.raises(RuntimeError, match="head_tail_lines"):
         anyio.run(lambda: file_tools.handle_read_file(str(target), mode="head"))
+
+
+# --- the shared envelope helpers (extract-shared-read-window-shape) -------------------
+
+
+def test_mode_shape_seeds_the_five_base_keys() -> None:
+    """``full``, ``head``, and ``tail`` seed exactly the five base keys —
+    the range keys belong to range mode only."""
+    expected = {
+        "content": None,
+        "lines": None,
+        "lines_returned": 0,
+        "more_exists": False,
+        "line_truncated": False,
+    }
+    for mode in ("full", "head", "tail"):
+        assert text_modes.mode_shape(mode) == expected
+
+
+def test_mode_shape_adds_the_range_keys_only_in_range_mode() -> None:
+    shape = text_modes.mode_shape("range")
+    assert shape == {
+        "content": None,
+        "lines": None,
+        "lines_returned": 0,
+        "more_exists": False,
+        "line_truncated": False,
+        "first_line": None,
+        "last_line": None,
+        "more_before": False,
+    }
+
+
+def test_mode_shape_returns_a_fresh_dict_per_call() -> None:
+    """The handlers merge and mutate their own copies — the seed never
+    aliases between calls."""
+    first = text_modes.mode_shape("head")
+    second = text_modes.mode_shape("head")
+    assert first == second
+    assert first is not second
+
+
+def test_resolve_read_window_resolves_an_omitted_lines_from_the_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(text_modes, "HEAD_TAIL_LINES", 7)
+    lines, refusal = text_modes.resolve_read_window("head", None, None)
+    assert lines == 7
+    assert refusal is None
+
+
+def test_resolve_read_window_passes_a_given_count_through_and_returns_in_domain() -> None:
+    lines, refusal = text_modes.resolve_read_window("range", 5, 3)
+    assert lines == 5
+    assert refusal is None
+
+
+def test_resolve_read_window_refuses_out_of_domain_arguments() -> None:
+    """The domain check runs through the bundle: every violation returns
+    the ``invalid_chunk`` rejection with the reason naming the offending
+    argument; the resolved count comes back either way."""
+    bad_mode = text_modes.resolve_read_window("middle", 5, None)
+    assert bad_mode[0] == 5
+    assert bad_mode[1] is not None
+    assert bad_mode[1][0] == "invalid_chunk"
+    assert "mode must be one of full, head, tail, range" in bad_mode[1][1]
+
+    bad_lines = text_modes.resolve_read_window("head", 0, None)
+    assert bad_lines[1] is not None
+    assert bad_lines[1][0] == "invalid_chunk"
+    assert "lines must be at least 1, got 0" in bad_lines[1][1]
+
+    missing_start = text_modes.resolve_read_window("range", 5, None)
+    assert missing_start[1] is not None
+    assert missing_start[1][0] == "invalid_chunk"
+    assert "start_line" in missing_start[1][1]
+
+    stray_start = text_modes.resolve_read_window("head", 5, 2)
+    assert stray_start[1] is not None
+    assert stray_start[1][0] == "invalid_chunk"
+    assert "range mode only" in stray_start[1][1]

@@ -1364,8 +1364,9 @@ def build_config_update_snapshot() -> ConfigUpdateSnapshot:
     emerge's own end-of-run notice scans — never a parse of emerge's output:
     it catches conflicts older than the run, and the notice would be
     ambiguous anyway (trap 58). A failure never propagates: the snapshot
-    degrades to ``unavailable`` with the reason, the ``_count_news``
-    contract.
+    degrades to ``unavailable`` with the reason — the shared
+    ``news_snapshot.unread_snapshot`` contract, the never-raise post-success
+    counter the runners' ``_count_news`` seams delegate to.
     """
     try:
         host = portage_config_updates.config_protect_snapshot()

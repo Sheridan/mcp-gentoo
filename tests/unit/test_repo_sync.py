@@ -2,11 +2,12 @@
 
 ``_spawn`` is replaced with a fake process, so no test needs ``emerge`` or a
 network; ``_count_news`` is replaced with a stub so no test reads the host's
-news through Portage — the wrapper's own mapping is covered against a
-replaced ``portage_news.count_news``. The PID file is redirected to
-``tmp_path`` and the tracker reset between tests. The background-thread path
-is driven with events so the assertions are deterministic rather than
-timing-dependent. Real ``emerge`` behaviour lives in ``tests/integration``.
+news through Portage — the counter's own mapping is covered in
+``test_news_snapshot.py`` against a replaced ``portage_news.count_news``. The
+PID file is redirected to ``tmp_path`` and the tracker reset between tests. The
+background-thread path is driven with events so the assertions are
+deterministic rather than timing-dependent. Real ``emerge`` behaviour lives in
+``tests/integration``.
 """
 
 from __future__ import annotations
@@ -19,8 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from mcp_gentoo import portage_news, repo_sync, sync_state
-from mcp_gentoo.portage_news import NewsCountEntry, NewsCountsResult, NewsCountStatus
+from mcp_gentoo import repo_sync, sync_state
 from mcp_gentoo.sync_state import (
     NewsSnapshot,
     NewsSnapshotRow,
@@ -319,73 +319,3 @@ def test_run_sync_spawn_error_records_no_news_snapshot(
     repo_sync._run_sync(("guru",))
     assert sync_state.status().phase is SyncPhase.FAILED
     assert sync_state.status().news is None
-
-
-# --- the _count_news wrapper mapping (facade replaced; no Portage) ---------------
-
-
-def test_count_news_maps_unread_counts_and_omits_quiet_repos(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def fake_count(repository: str | None) -> NewsCountsResult:
-        assert repository is None  # the whole host, not one repository
-        return NewsCountsResult(
-            status=NewsCountStatus.OK,
-            counts=(
-                NewsCountEntry(repository="gentoo", unread=3, read=1),
-                NewsCountEntry(repository="guru", unread=0, read=5),
-            ),
-            total_unread=3,
-            total_read=6,
-        )
-
-    monkeypatch.setattr(portage_news, "count_news", fake_count)
-    snapshot = repo_sync._count_news()
-    assert snapshot.status is NewsSnapshotStatus.UNREAD_NEWS
-    assert snapshot.unread_total == 3
-    assert snapshot.rows == (NewsSnapshotRow(repository="gentoo", unread=3),)
-
-
-def test_count_news_maps_zero_unread_to_no_unread_news(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        portage_news,
-        "count_news",
-        lambda repository: NewsCountsResult(
-            status=NewsCountStatus.OK,
-            counts=(NewsCountEntry(repository="gentoo", unread=0, read=4),),
-            total_unread=0,
-            total_read=4,
-        ),
-    )
-    snapshot = repo_sync._count_news()
-    assert snapshot.status is NewsSnapshotStatus.NO_UNREAD_NEWS
-    assert snapshot.unread_total == 0
-    assert snapshot.rows == ()
-
-
-def test_count_news_maps_a_facade_failure_to_unavailable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        portage_news,
-        "count_news",
-        lambda repository: NewsCountsResult(
-            status=NewsCountStatus.REPOSITORY_NOT_FOUND, reason="no such repository"
-        ),
-    )
-    snapshot = repo_sync._count_news()
-    assert snapshot.status is NewsSnapshotStatus.UNAVAILABLE
-    assert snapshot.reason == "no such repository"
-
-
-def test_count_news_maps_an_exception_to_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
-    def boom(repository: str | None) -> NewsCountsResult:
-        raise RuntimeError("portage exploded")
-
-    monkeypatch.setattr(portage_news, "count_news", boom)
-    snapshot = repo_sync._count_news()
-    assert snapshot.status is NewsSnapshotStatus.UNAVAILABLE
-    assert snapshot.reason is not None
-    assert "portage exploded" in snapshot.reason

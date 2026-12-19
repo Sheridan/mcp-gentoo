@@ -44,8 +44,7 @@ from mcp_types import ToolAnnotations
 from mcp_gentoo import __version__, timestamps
 from mcp_gentoo.config import FetchConfig
 from mcp_gentoo.html_convert import convert_html
-from mcp_gentoo.query_args import require_read_window
-from mcp_gentoo.text_modes import resolve_head_tail_lines, slice_text
+from mcp_gentoo.text_modes import mode_shape, resolve_read_window, slice_text
 
 if TYPE_CHECKING:
     from mcp.server import MCPServer
@@ -745,15 +744,11 @@ def _may_require_js(html_text: str, converted: str) -> bool:
 
 def _base_shape(url: str, mode: str) -> dict[str, Any]:
     """Every key every response carries — present for every status."""
-    shape: dict[str, Any] = {
+    return {
         "url": url,
         "final_url": None,
         "mode": mode,
-        "content": None,
-        "lines": None,
-        "lines_returned": 0,
-        "more_exists": False,
-        "line_truncated": False,
+        **mode_shape(mode),
         "content_type": None,
         "size_bytes": None,
         "converter": None,
@@ -762,11 +757,6 @@ def _base_shape(url: str, mode: str) -> dict[str, Any]:
         "may_require_js": False,
         "reason": None,
     }
-    if mode == "range":
-        shape["first_line"] = None
-        shape["last_line"] = None
-        shape["more_before"] = False
-    return shape
 
 
 # --- the handler ----------------------------------------------------------------------
@@ -832,9 +822,7 @@ async def handle_fetch_url(
         status.
     """
     shape: dict[str, Any] = _base_shape(url if isinstance(url, str) else "", mode)
-    if lines is None:
-        lines = resolve_head_tail_lines()
-    chunk_refusal = require_read_window(mode, lines, start_line)
+    lines, chunk_refusal = resolve_read_window(mode, lines, start_line)
     if chunk_refusal is not None:
         return {"status": chunk_refusal[0], "reason": chunk_refusal[1]}
 

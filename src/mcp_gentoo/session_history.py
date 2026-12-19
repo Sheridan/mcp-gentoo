@@ -29,7 +29,7 @@ from mcp.server import MCPServer
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import session_journal
-from mcp_gentoo.query_args import require_page, require_read_window, resolve_default_limit
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.session_journal import (
     INVALID_COMMENT,
     NOT_FOUND,
@@ -37,7 +37,7 @@ from mcp_gentoo.session_journal import (
     SessionNotFound,
     session_already_active_reason,
 )
-from mcp_gentoo.text_modes import resolve_head_tail_lines
+from mcp_gentoo.text_modes import mode_shape, resolve_read_window, slice_text
 from mcp_gentoo.tool_registry import register_tools
 
 OK = "ok"
@@ -333,7 +333,8 @@ def handle_get_session_comment(
     server-configured default — 20 in the shipped configuration — when
     ``lines`` is omitted); range reads the ``lines`` lines starting at the
     1-based ``start_line``, with their positions and whether content exists
-    before and after them.
+    before and after them. Over-long lines come back truncated with an
+    explicit ``line_truncated`` flag.
 
     Statuses: ``ok``; ``not_found`` (no session carries the id, or the
     session carries no such comment); ``invalid_chunk`` (the read-window
@@ -354,25 +355,16 @@ def handle_get_session_comment(
         success; a note when a range starts past the comment's end),
         ``session``, ``comment``, ``mode``, ``content`` (full mode, else
         ``null``), ``lines`` (head/tail/range, else ``null``),
-        ``lines_returned``, ``more_exists``, and — in range mode —
-        ``first_line``, ``last_line``, and ``more_before``.
+        ``lines_returned``, ``more_exists``, ``line_truncated`` — and, in
+        range mode, ``first_line``, ``last_line``, and ``more_before``.
     """
     shape: dict[str, Any] = {
         "session": session,
         "comment": comment,
         "mode": mode,
-        "content": None,
-        "lines": None,
-        "lines_returned": 0,
-        "more_exists": False,
+        **mode_shape(mode),
     }
-    if mode == "range":
-        shape["first_line"] = None
-        shape["last_line"] = None
-        shape["more_before"] = False
-    if lines is None:
-        lines = resolve_head_tail_lines()
-    refusal = require_read_window(mode, lines, start_line)
+    lines, refusal = resolve_read_window(mode, lines, start_line)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     try:
@@ -385,49 +377,9 @@ def handle_get_session_comment(
             "reason": f"session {session!r} carries no comment {comment!r}",
             **shape,
         }
-    all_lines = text.splitlines()
-    total = len(all_lines)
-    reason: str | None = None
-    if mode == "full":
-        body: dict[str, Any] = {
-            "content": text,
-            "lines": None,
-            "lines_returned": total,
-            "more_exists": False,
-        }
-    elif mode == "head":
-        chunk = all_lines[:lines]
-        body = {
-            "content": None,
-            "lines": chunk,
-            "lines_returned": len(chunk),
-            "more_exists": total > len(chunk),
-        }
-    elif mode == "tail":
-        chunk = all_lines[-lines:]
-        body = {
-            "content": None,
-            "lines": chunk,
-            "lines_returned": len(chunk),
-            "more_exists": total > len(chunk),
-        }
-    else:
-        assert start_line is not None
-        if start_line > total:
-            reason = f"the range start is past the end of the comment, which has {total} lines"
-            chunk = []
-        else:
-            chunk = all_lines[start_line - 1 : start_line - 1 + lines]
-        body = {
-            "content": None,
-            "lines": chunk,
-            "lines_returned": len(chunk),
-            "more_exists": start_line - 1 + lines < total,
-            "first_line": start_line if chunk else None,
-            "last_line": (start_line + len(chunk) - 1) if chunk else None,
-            "more_before": start_line > 1,
-        }
-    return {"status": OK, "reason": reason, **shape, **body}
+    fragment = slice_text(text, mode, lines, start_line)
+    reason = fragment.pop("reason")
+    return {"status": OK, "reason": reason, **shape, **fragment}
 
 
 def handle_add_session_comment(session: str, text: str) -> dict[str, Any]:

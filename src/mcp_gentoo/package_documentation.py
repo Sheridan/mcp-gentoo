@@ -52,10 +52,10 @@ from mcp_gentoo.fs_inputs import FsInputError, validate_path
 from mcp_gentoo.fs_io import BINARY_PROBE_BYTES, resolve_full_read_max_bytes
 from mcp_gentoo.fs_status import reason_for_error, status_for_error
 from mcp_gentoo.html_convert import MISSING_CONVERTER_PACKAGE, convert_html
-from mcp_gentoo.query_args import require_page, require_read_window, resolve_default_limit
+from mcp_gentoo.query_args import require_page, resolve_default_limit
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 from mcp_gentoo.sync_guard import guard_during_sync
-from mcp_gentoo.text_modes import resolve_head_tail_lines, slice_text
+from mcp_gentoo.text_modes import mode_shape, resolve_read_window, slice_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -818,25 +818,28 @@ def _detect_format(text: str, path: str) -> str:
     return "text"
 
 
-def _read_doc_sync(path: str, mode: str, lines: int, start_line: int | None) -> dict[str, Any]:
-    """The blocking core of the reader: decompress, detect, convert, slice."""
-    base: dict[str, Any] = {
+def _reader_shape(path: str, mode: str) -> dict[str, Any]:
+    """The reader's response seed — every key present for every status.
+
+    Parameterised by ``path`` because the handler seeds the raw argument
+    (the ``invalid_path`` refusal carries the shape) while the worker seeds
+    the validated target (design decision 4). The mode fragment — the five
+    base keys plus the range keys — comes from :func:`mode_shape`.
+    """
+    return {
         "path": path,
         "mode": mode,
         "format": None,
         "compressed": None,
         "converter": None,
         "size_bytes": None,
-        "content": None,
-        "lines": None,
-        "lines_returned": 0,
-        "more_exists": False,
-        "line_truncated": False,
+        **mode_shape(mode),
     }
-    if mode == "range":
-        base["first_line"] = None
-        base["last_line"] = None
-        base["more_before"] = False
+
+
+def _read_doc_sync(path: str, mode: str, lines: int, start_line: int | None) -> dict[str, Any]:
+    """The blocking core of the reader: decompress, detect, convert, slice."""
+    base: dict[str, Any] = _reader_shape(path, mode)
 
     def refuse(status: str, reason: str) -> dict[str, Any]:
         return {"status": status, "reason": reason, **base}
@@ -986,26 +989,8 @@ async def handle_read_package_documentation(
         in range mode, ``first_line``, ``last_line``, ``more_before``.
         Every key is present for every status.
     """
-    shape: dict[str, Any] = {
-        "path": path,
-        "mode": mode,
-        "format": None,
-        "compressed": None,
-        "converter": None,
-        "size_bytes": None,
-        "content": None,
-        "lines": None,
-        "lines_returned": 0,
-        "more_exists": False,
-        "line_truncated": False,
-    }
-    if mode == "range":
-        shape["first_line"] = None
-        shape["last_line"] = None
-        shape["more_before"] = False
-    if lines is None:
-        lines = resolve_head_tail_lines()
-    refusal = require_read_window(mode, lines, start_line)
+    shape: dict[str, Any] = _reader_shape(path, mode)
+    lines, refusal = resolve_read_window(mode, lines, start_line)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     try:

@@ -31,11 +31,13 @@
 # code-side overrides and fallbacks — the documented exceptions (ADR 0033).
 
 [server]
-# Bind address. Keep loopback unless you know what you are doing: the
-# localhost-only posture (DNS-rebinding protection) is the secure default.
-# A proxy serving a real hostname requires that hostname to be named in the
-# transport security settings — see docs/deployment.md.
-# Accepted: "localhost" or a loopback IP address; wildcard addresses are refused.
+# Bind address. The service listens on this address; the default and the
+# shipped value are loopback. Accepted: "localhost" or a specific IP
+# address (loopback or a non-loopback interface address); wildcard
+# addresses, IPv6 scope ids, and hostnames are refused. A non-loopback
+# value exposes the API to the network — the server carries no TLS, so
+# protecting the address:port combination (firewall, VPN, TLS proxy) is
+# the administrator's job (ADR 0037, docs/access.md).
 host = "127.0.0.1"
 
 # Listen port. Unit: TCP port. Accepted range: 1-65535.

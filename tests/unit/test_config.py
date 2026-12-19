@@ -273,11 +273,30 @@ def test_empty_credential_raises(tmp_path: Path, token: str) -> None:
         load_config(path)
 
 
-@pytest.mark.parametrize("host", ['"0.0.0.0"', '"::"', '"192.168.1.1"', '"example.com"', '"*"'])
-def test_non_loopback_host_rejected(tmp_path: Path, host: str) -> None:
-    """The service listens on loopback only; wildcards are refused."""
+@pytest.mark.parametrize("host", ['"10.0.0.16"', '"192.168.1.1"', '"172.16.4.1"', '"2001:db8::1"'])
+def test_specific_non_loopback_hosts_accepted(tmp_path: Path, host: str) -> None:
+    """A specific interface address is the administrator's bind choice
+    (ADR 0037): the loader accepts it and returns it unchanged."""
     path = write_config(tmp_path, with_value(COMPLETE, "server", "host", host))
-    with pytest.raises(ConfigError, match="loopback"):
+    config = load_config(path)
+    assert config.host == host.strip('"')
+
+
+@pytest.mark.parametrize("host", ['"0.0.0.0"', '"::"'])
+def test_wildcard_host_rejected(tmp_path: Path, host: str) -> None:
+    """Wildcard addresses are refused: the Host/Origin allowlist is derived
+    from the configured address, and a wildcard has no derivable allowlist."""
+    path = write_config(tmp_path, with_value(COMPLETE, "server", "host", host))
+    with pytest.raises(ConfigError, match="wildcard"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("host", ['"example.com"', '"*"', '"server.local"'])
+def test_hostname_host_rejected(tmp_path: Path, host: str) -> None:
+    """Hostnames beyond ``localhost`` are refused — the key takes an
+    address, not a name to resolve at bind time."""
+    path = write_config(tmp_path, with_value(COMPLETE, "server", "host", host))
+    with pytest.raises(ConfigError, match="specific IP address"):
         load_config(path)
 
 

@@ -9,7 +9,8 @@ The suite covers, against a real ``python -m mcp_gentoo`` process:
 
 - the unauthenticated gate (401 before any MCP processing);
 - transport security (421 foreign ``Host``, 403 foreign ``Origin``);
-- the loopback-only bind, observed on the listening socket itself;
+- the bind address — loopback sockets, the wildcard refusal, and a
+  non-loopback bind, all observed on the listening socket itself;
 - startup refusal without a usable configuration;
 - the bare health route;
 - the stderr-only rule and the no-credential-in-the-log rule.
@@ -172,7 +173,7 @@ def test_local_host_and_origin_are_accepted(start_server: Callable[..., LiveServ
     assert result.server_info.name == "mcp-gentoo"
 
 
-# --- task 3.1: loopback-only bind -------------------------------------------
+# --- task 3.1: the bind address ---------------------------------------------
 
 
 def test_listening_socket_is_loopback_only(start_server: Callable[..., LiveServer]) -> None:
@@ -202,6 +203,64 @@ def test_startup_refuses_a_wildcard_bind_address(start_server: Callable[..., Liv
     assert exit_code == 1
     assert "loopback" in server.stderr_text()
     assert not listening_addresses(server.port)
+
+
+def discover_non_loopback_ipv4() -> str | None:
+    """A non-loopback IPv4 address of the running machine, or ``None``.
+
+    The UDP-connect probe asks the kernel which local address it would use
+    to reach an off-machine destination: no packet is sent (192.0.2.1 is
+    TEST-NET-1) and no external tool runs. A machine with no route off
+    loopback — a bare container — reports ``None`` and the bind test skips.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))
+            address = probe.getsockname()[0]
+        except OSError:
+            return None
+    return None if address.startswith("127.") else address
+
+
+def test_non_loopback_bind_serves_requests_addressed_to_it(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    """The administrator-chosen bind (ADR 0037): the service listens on the
+    configured non-loopback address, serves requests whose ``Host``
+    addresses it, and keeps refusing unrelated ones."""
+    address = discover_non_loopback_ipv4()
+    if address is None:
+        pytest.skip("the machine has no non-loopback IPv4 address")
+    server = start_server(host=address)
+    wait_until_listening(server.port)
+
+    # (a) the listening socket addresses the configured address, not a wildcard.
+    addresses = listening_addresses(server.port)
+    assert address in addresses
+    assert "0.0.0.0" not in addresses
+
+    # (b) a request addressed to the configured address with the valid
+    # credential — ``Host: <addr>:<port>``, as any client to that URL sends
+    # it — reaches normal processing: a real initialize succeeds instead of
+    # being refused with 421/403.
+    async def initialize() -> Any:  # the SDK's InitializeResult
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {server.token}"}) as http:
+            async with streamable_http_client(server.mcp_url, http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    return await session.initialize()
+
+    result = asyncio.run(initialize())
+    assert result.server_info.name == "mcp-gentoo"
+
+    # (c) an unrelated Host is still refused before MCP processing.
+    status, _ = raw_http_request(
+        server.port,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {server.token}"},
+        body=MCP_JSONRPC_BODY,
+        host_header="evil.example.com",
+        connect_host=address,
+    )
+    assert status == 421
 
 
 # --- tasks 1.2, 5.2: startup refuses a missing or empty configuration -------

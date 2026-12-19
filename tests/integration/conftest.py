@@ -198,15 +198,18 @@ def raw_http_request(
     headers: dict[str, str] | None = None,
     body: bytes = b"{}",
     host_header: str | None = None,
+    connect_host: str = "127.0.0.1",
     timeout_s: float = 5.0,
 ) -> tuple[int, bytes]:
     """Send a raw HTTP/1.1 request over a socket; return ``(status, body)``.
 
     Used where the request must carry a ``Host`` or ``Origin`` header an
     HTTP client library would never produce: the transport-security tests
-    need headers that are foreign to the server by construction. Reads
-    until the server closes the connection (the request asks it to) or the
-    timeout expires.
+    need headers that are foreign to the server by construction.
+    ``connect_host`` is the address to dial — the loopback default, or the
+    configured bind address when the server does not listen on loopback.
+    Reads until the server closes the connection (the request asks it to)
+    or the timeout expires.
     """
     host = host_header if host_header is not None else f"127.0.0.1:{port}"
     lines = [f"{method} {path} HTTP/1.1", f"Host: {host}"]
@@ -215,7 +218,7 @@ def raw_http_request(
     request = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body
 
     chunks: list[bytes] = []
-    with socket.create_connection(("127.0.0.1", port), timeout=timeout_s) as sock:
+    with socket.create_connection((connect_host, port), timeout=timeout_s) as sock:
         sock.sendall(request)
         while True:
             try:
@@ -350,8 +353,10 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
 
     Keyword args:
         token: Credential for the generated configuration.
-        host: Bind address; must be loopback or startup fails (that failure
-            is itself a testable outcome — pass ``wait_ready=False``).
+        host: Bind address — a specific address the loader accepts
+            (``localhost`` or a specific IP, loopback or not); an address
+            the loader refuses fails startup, which is itself a testable
+            outcome (pass ``wait_ready=False``).
         port: Bind port; a free ephemeral port by default.
         wait_ready: Block until the health route answers (``False`` for
             configurations that must fail startup).

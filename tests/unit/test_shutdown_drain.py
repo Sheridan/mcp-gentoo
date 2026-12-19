@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 import uvicorn
+from conftest import unit_server_config
 from mcp.server import MCPServer
 
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
@@ -295,7 +296,7 @@ def test_build_http_app_wires_drain_and_health() -> None:
     )
     _register_health_route(server)
     controller = DrainController()
-    app = build_http_app(server, controller)
+    app = build_http_app(server, unit_server_config(), controller)
 
     async def main() -> None:
         send, messages = message_collector()

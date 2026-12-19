@@ -15,17 +15,29 @@ live in the `authorization` capability spec.
   expiry and no revocation short of replacing the credential and restarting
   the service — rotation is documented in
   [Deployment](deployment.md#credential).
-- **Loopback-only bind.** The service listens on a loopback address and the
-  configuration loader rejects anything else, wildcard addresses included. It
-  is not reachable from another machine on the network.
+- **Configured-address bind.** The service listens on the address set as
+  `server.host` — `localhost` or a specific IP address (loopback or a
+  non-loopback interface address); the configuration loader refuses
+  wildcards, scope ids, and hostnames. Loopback is the default and the
+  shipped example value, and a loopback bind is not reachable from another
+  machine; a non-loopback value is the administrator's own choice to
+  expose the API to the network
+  ([ADR 0037](adr/0037-administrator-chosen-bind-address.md)).
 - **DNS-rebinding protection on.** Requests are accepted only when their
-  `Host` addresses the local machine and, when an `Origin` header is present,
-  that header matches the same local address. A request from a browser page
-  that happens to know the port cannot drive the API.
+  `Host` addresses the configured bind address or a loopback address and,
+  when an `Origin` header is present, that header matches the same
+  addresses. A request from a browser page that happens to know the port
+  cannot drive the API.
 - **Rejection before any side effect.** A request without a valid credential
   is answered `401` before any tool logic runs and before any
   package-management operation is attempted. Rejections are logged with their
   cause; the credential itself never appears in the log.
+
+**The service carries no TLS** — every byte, the bearer token included,
+travels in the clear. A loopback bind keeps that exposure local; a
+non-loopback bind on an untrusted network exposes the token to capture, so
+protecting the exposed address:port combination — firewall rules, a VPN,
+or a TLS-terminating proxy — is the administrator's responsibility.
 
 ## Binary access: a valid token is the whole API
 

@@ -3,11 +3,12 @@
 The wiring contract: the SDK raises ``ValueError`` when a token verifier or
 auth settings is supplied without the other, so a server that constructs at
 all is a server with the gate wired in. These tests pin that constraint, the
-pinned transport-security constant, the uvicorn logging configuration that
-keeps every byte on stderr, and the logging-before-construction rule that
-keeps the project's level and format ahead of the SDK's own ``basicConfig``.
+transport-security settings derived from the configuration (ADR 0037), the
+uvicorn logging configuration that keeps every byte on stderr, and the
+logging-before-construction rule that keeps the project's level and format
+ahead of the SDK's own ``basicConfig``.
 
-The live behaviour (401/421/403 answers, loopback socket) is verified in
+The live behaviour (401/421/403 answers, the listening socket) is verified in
 ``tests/integration/test_server_live.py`` — design decision 9: the gate is
 only trusted against a real server.
 """
@@ -62,10 +63,10 @@ from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
 from mcp_gentoo.server import (
     MCP_PATH,
     SERVER_NAME,
-    TRANSPORT_SECURITY,
     _uvicorn_log_config,
     _uvicorn_log_level,
     build_server,
+    build_transport_security,
 )
 
 CONFIG = unit_server_config()
@@ -393,15 +394,48 @@ def test_the_tool_schema_requires_a_package_and_offers_a_version() -> None:
     assert schema.get("required") == ["package"]
 
 
-# --- task 3.2: transport security is pinned in code -------------------------
+# --- transport security is derived from the configuration (ADR 0037) -------
 
 
-def test_transport_security_pinned_to_loopback() -> None:
-    assert TRANSPORT_SECURITY.enable_dns_rebinding_protection is True
-    # The allowlists mirror the SDK's own loopback defaults; no external
-    # host or origin may appear (design decision 3: pinned, not configurable).
-    assert set(TRANSPORT_SECURITY.allowed_hosts) == {"127.0.0.1:*", "localhost:*", "[::1]:*"}
-    assert set(TRANSPORT_SECURITY.allowed_origins) == {
+def test_transport_security_loopback_config_keeps_the_loopback_allowlist() -> None:
+    """The default posture is unchanged: a loopback bind yields exactly the
+    SDK's loopback defaults (design decision 3: derived, not configurable)."""
+    settings = build_transport_security(unit_server_config(host="127.0.0.1"))
+    assert settings.enable_dns_rebinding_protection is True
+    assert set(settings.allowed_hosts) == {"127.0.0.1:*", "localhost:*", "[::1]:*"}
+    assert set(settings.allowed_origins) == {
+        "http://127.0.0.1:*",
+        "http://localhost:*",
+        "http://[::1]:*",
+    }
+
+
+def test_transport_security_non_loopback_config_adds_the_configured_host() -> None:
+    """A non-loopback bind adds the configured address to both allowlists —
+    the loopback entries stay for the SSH-tunnel access pattern, and an
+    unrelated Host still gets 421."""
+    settings = build_transport_security(unit_server_config(host="10.0.0.16"))
+    assert settings.enable_dns_rebinding_protection is True
+    assert set(settings.allowed_hosts) == {
+        "127.0.0.1:*",
+        "localhost:*",
+        "[::1]:*",
+        "10.0.0.16:*",
+    }
+    assert set(settings.allowed_origins) == {
+        "http://127.0.0.1:*",
+        "http://localhost:*",
+        "http://[::1]:*",
+        "http://10.0.0.16:*",
+    }
+
+
+def test_transport_security_ipv6_config_brackets_the_literal() -> None:
+    """An IPv6 bind address appears bracketed in both allowlists — the form
+    a ``Host``/``Origin`` header carries."""
+    settings = build_transport_security(unit_server_config(host="::1"))
+    assert set(settings.allowed_hosts) == {"127.0.0.1:*", "localhost:*", "[::1]:*"}
+    assert set(settings.allowed_origins) == {
         "http://127.0.0.1:*",
         "http://localhost:*",
         "http://[::1]:*",

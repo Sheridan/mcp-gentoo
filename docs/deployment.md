@@ -72,7 +72,7 @@ with its meaning):
 
 | Section | Key | Unit | Accepted range / values |
 |---|---|---|---|
-| `server` | `host` | bind address | `"localhost"` or a loopback IP; wildcards refused |
+| `server` | `host` | bind address | `"localhost"` or a specific IP address; wildcards, scope ids, and hostnames refused |
 | `server` | `port` | TCP port | 1–65535 |
 | `server` | `token` | bearer credential | non-empty, no surrounding whitespace |
 | `repositories` | `location` | absolute path | non-empty |
@@ -293,8 +293,8 @@ from observed usage
 ([ADR 0013](adr/0013-filesystem-sandbox-removal.md)). The interim guards
 are the server's own: the protection model (the built-in minimum plus the
 `[protected_paths]` configuration), the hard-coded rules for `/` and the
-server's own configuration file, loopback-only binding, and the bearer
-token. Every mutation is audited to journald — path, operation, outcome.
+server's own configuration file, the specific-address bind rule, and the
+bearer token. Every mutation is audited to journald — path, operation, outcome.
 
 The unit carries no credential and no `EnvironmentFile=`: the single
 configuration source is `/etc/portage/mcp-gentoo.toml`, which the server
@@ -343,18 +343,17 @@ The directory must exist and be writable by the daemon's user (the unit's
 Whether a reverse proxy (nginx or anything else) sits in front of the service
 is the administrator's decision. The constraint that must not be hidden:
 
-**A proxy serving a real hostname requires that hostname to be named
-explicitly in the server's transport security settings.** The out-of-the-box
-posture is localhost-only (DNS-rebinding protection): it accepts requests
-whose `Host` addresses localhost and refuses others with a `421` whose reason
-appears only in the server log. The default does *not* work for a real
-hostname — do not assume that it does. If you deploy behind a proxy, configure
-transport security for your hostname and preserve the `Host` header in the
-proxy configuration.
+**A proxy serving a real hostname must present a `Host` the server
+accepts.** The server's DNS-rebinding protection accepts requests whose
+`Host` addresses the configured bind address (`server.host`) or a loopback
+address, and refuses others with a `421` whose reason appears only in the
+server log. A proxy that passes `Host: real.example.com` through therefore
+gets a `421` — configure the proxy to rewrite the `Host` header to the bind
+address (or loopback) before forwarding.
 
-The transport security settings are **pinned in code**
-(`src/mcp_gentoo/server.py`), deliberately not configuration keys: naming a
-hostname is a code-level deployment decision, and the project will not turn
-that decision into a config flag that can be flipped without thinking about
-it. Read this section before pointing a proxy at the service — the `421` a
-misconfigured deployment produces has its reason only in the server log.
+The allowlist is **derived from the bind address**
+(`src/mcp_gentoo/server.py`), deliberately not configuration keys: it is
+computed from the configured `server.host` plus the loopback defaults, so
+it cannot contradict the bind. Read this section before pointing a proxy at
+the service — the `421` a misconfigured deployment produces has its reason
+only in the server log.

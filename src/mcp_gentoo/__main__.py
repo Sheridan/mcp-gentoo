@@ -81,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         ``0`` on a clean shutdown or interruption, ``1`` when startup failed
         because the configuration is missing, malformed, or unsafe to serve
-        from (an empty credential, a non-loopback host, an invalid log
+        from (an empty credential, an invalid bind address, an invalid log
         level), or because the host's Portage failed the compatibility gate
         (the report names every discrepancy). A bind failure exits with
         uvicorn's own non-zero code (``3``).

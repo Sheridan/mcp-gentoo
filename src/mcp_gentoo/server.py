@@ -4,10 +4,12 @@ Everything the authorization design pins is pinned here rather than in
 configuration (design decisions 3, 7 and 8 in the ``mcp-server-base``
 change):
 
-- transport security is a module-level constant: DNS-rebinding protection
-  on, loopback-only host and origin allowlists;
-- the bind address is taken from the configuration, which the loader only
-  accepts as a loopback address;
+- transport security is derived from the validated configuration —
+  DNS-rebinding protection on, the Host/Origin allowlists are the loopback
+  defaults plus the configured bind address (ADR 0037);
+- the bind address is taken from the configuration, which the loader
+  accepts only as a specific address — wildcards, scope ids, and hostnames
+  are refused;
 - the ``/health`` route returns a bare success status and nothing else;
 - serving runs exactly one uvicorn worker, in-process, with logging
   re-pointed at stderr (uvicorn's default configuration writes access
@@ -81,17 +83,15 @@ HEALTH_PATH = "/health"
 
 SERVER_NAME = "mcp-gentoo"
 
-#: Transport security, pinned in code — never a configuration key (design
-#: decision 3). The secure posture is the default; an administrator who
-#: binds to an external interface or places the service behind a reverse
-#: proxy is making a deliberate deployment decision and must reason about
-#: the resulting change to request filtering themselves. The allowlists
-#: mirror the SDK's own loopback defaults.
-TRANSPORT_SECURITY = TransportSecuritySettings(
-    enable_dns_rebinding_protection=True,
-    allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
-    allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
+_LOOPBACK_ALLOWED_HOSTS: tuple[str, ...] = ("127.0.0.1:*", "localhost:*", "[::1]:*")
+"""The Host allowlist's base entries — the SDK's own loopback defaults."""
+
+_LOOPBACK_ALLOWED_ORIGINS: tuple[str, ...] = (
+    "http://127.0.0.1:*",
+    "http://localhost:*",
+    "http://[::1]:*",
 )
+"""The Origin allowlist's base entries — the loopback defaults with scheme."""
 
 # The configured level is one of the five canonical names (the config loader
 # validates it). uvicorn spells the top level "critical"; the taxonomy calls it
@@ -113,6 +113,30 @@ def _url_host(host: str) -> str:
     URL; the authority form is ``http://[::1]:1337``.
     """
     return f"[{host}]" if ":" in host else host
+
+
+def build_transport_security(config: ServerConfig) -> TransportSecuritySettings:
+    """Derive the transport-security settings from the validated configuration.
+
+    DNS-rebinding protection is on for every accepted bind: the loader
+    refuses wildcards, scope ids, and hostnames, so the configured address
+    is always a specific literal the allowlist can name (ADR 0037). The
+    allowlists are the loopback defaults plus the configured bind address:
+    a loopback bind keeps them unchanged, and a non-loopback bind
+    additionally accepts requests whose ``Host``/``Origin`` addresses it.
+    The loopback entries stay even for a non-loopback bind because the
+    SSH-tunnel access pattern (client → ``localhost`` tunnel → the
+    configured address) sends ``Host: 127.0.0.1:*``.
+
+    Transport security stays a code-level decision (design decision 3):
+    the allowlist is derived from the bind address, never configured
+    separately — a derived value cannot contradict the bind.
+    """
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[*_LOOPBACK_ALLOWED_HOSTS, f"{_url_host(config.host)}:*"],
+        allowed_origins=[*_LOOPBACK_ALLOWED_ORIGINS, f"http://{_url_host(config.host)}:*"],
+    )
 
 
 def build_server(config: ServerConfig) -> MCPServer[None]:
@@ -238,13 +262,16 @@ def _register_health_route(server: MCPServer[None]) -> None:
     server.custom_route(HEALTH_PATH, methods=["GET"])(_health)
 
 
-def build_http_app(server: MCPServer[None], drain: DrainController) -> ASGIApp:
+def build_http_app(
+    server: MCPServer[None], config: ServerConfig, drain: DrainController
+) -> ASGIApp:
     """Assemble the ASGI application: MCP endpoint, health route, rejection logging, drain.
 
     The SDK consults its ``host`` parameter only when transport security is
-    not configured; the pinned :data:`TRANSPORT_SECURITY` is always passed
-    here, so the bind address comes solely from the uvicorn configuration in
-    :func:`serve`, which takes it from the validated configuration.
+    not configured; the settings derived from the validated configuration
+    (:func:`build_transport_security`) are always passed here, so the bind
+    address comes solely from the uvicorn configuration in :func:`serve`,
+    which takes it from the same validated configuration.
 
     The drain middleware (ADR 0029) sits outermost, above the rejection
     logging and the SDK's auth layer: a draining server answers new ``/mcp``
@@ -253,6 +280,8 @@ def build_http_app(server: MCPServer[None], drain: DrainController) -> ASGIApp:
 
     Args:
         server: The server from :func:`build_server`.
+        config: The validated server configuration; the transport-security
+            allowlists are derived from it.
         drain: The controller for this serving run; :func:`serve` creates it
             and wires it into the uvicorn signal hook.
 
@@ -261,7 +290,7 @@ def build_http_app(server: MCPServer[None], drain: DrainController) -> ASGIApp:
     """
     app: ASGIApp = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
-        transport_security=TRANSPORT_SECURITY,
+        transport_security=build_transport_security(config),
     )
     return ShutdownDrain(AuthRejectionLogger(app), drain, MCP_PATH)
 
@@ -304,11 +333,11 @@ async def serve(server: MCPServer[None], config: ServerConfig) -> None:
     Args:
         server: The server from :func:`build_server`.
         config: The validated server configuration; *config.host* and
-            *config.port* are the bind address — loopback, as the loader
-            guarantees.
+            *config.port* are the bind address — the specific address the
+            loader accepts (loopback by default, ADR 0037).
     """
     drain = DrainController()
-    app = build_http_app(server, drain)
+    app = build_http_app(server, config, drain)
     uvicorn_config = uvicorn.Config(
         app,
         host=config.host,

@@ -44,8 +44,8 @@ from typing import Any
 from mcp_gentoo import (
     config_updates,
     install_state,
+    news_snapshot,
     portage_files,
-    portage_news,
     portage_read,
     session_journal,
 )
@@ -60,8 +60,7 @@ from mcp_gentoo.install_state import (
     RunOutcome,
     RunState,
 )
-from mcp_gentoo.portage_news import NewsCountStatus
-from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotRow, NewsSnapshotStatus
+from mcp_gentoo.sync_state import NewsSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -82,9 +81,6 @@ _TAIL_CAP = 500
 
 _TAIL_LINES = 200
 """The bounded line buffer kept for the unrecognized-failure tail."""
-
-_UNAVAILABLE_REASON = "the unread-news count could not be taken"
-"""The fallback reason when the news facade reports a failure without one."""
 
 _RESOLUTION_CLASSES = frozenset(
     {
@@ -468,43 +464,22 @@ def _spawn(command: list[str], env: dict[str, str]) -> subprocess.Popen[bytes]:
 def _count_news() -> NewsSnapshot:
     """Build the post-success unread-news snapshot; the unit suite replaces this.
 
-    The ``repo_sync._count_news`` mirror (design decision 12): a thin
-    wrapper over :func:`portage_news.count_news` whose failure never takes
-    the runner thread down — the run's own outcome is already recorded.
+    The seam delegates to :func:`news_snapshot.unread_snapshot` — the shared
+    never-raise counter (design decision 12's pattern, issue #6) — whose
+    failure never takes the runner thread down: the run's own outcome is
+    already recorded.
     """
-    try:
-        result = portage_news.count_news(None)
-    except Exception as exc:
-        logger.error("unread-news count failed after an install run: %s", exc)
-        return NewsSnapshot(
-            status=NewsSnapshotStatus.UNAVAILABLE,
-            reason=f"the unread-news count failed: {exc}",
-        )
-    if result.status is not NewsCountStatus.OK:
-        return NewsSnapshot(
-            status=NewsSnapshotStatus.UNAVAILABLE,
-            reason=result.reason or _UNAVAILABLE_REASON,
-        )
-    rows = tuple(
-        NewsSnapshotRow(repository=entry.repository, unread=entry.unread)
-        for entry in result.counts
-        if entry.unread > 0
-    )
-    if result.total_unread > 0:
-        return NewsSnapshot(
-            status=NewsSnapshotStatus.UNREAD_NEWS,
-            unread_total=result.total_unread,
-            rows=rows,
-        )
-    return NewsSnapshot(status=NewsSnapshotStatus.NO_UNREAD_NEWS)
+    return news_snapshot.unread_snapshot(context="after an install run")
 
 
 def _scan_config_updates() -> ConfigUpdateSnapshot:
     """Build the post-success config-updates snapshot; the unit suite replaces this.
 
-    The ``_count_news`` mirror (design decision 12's pattern): a thin wrapper
-    over :func:`mcp_gentoo.config_updates.build_config_update_snapshot` —
-    the state-based scan of design decision 1 — whose failure never takes the
+    Design decision 12's pattern — the same never-raise seam shape as
+    :func:`_count_news`, whose counter is the shared
+    :func:`news_snapshot.unread_snapshot`: a thin wrapper over
+    :func:`mcp_gentoo.config_updates.build_config_update_snapshot` — the
+    state-based scan of design decision 1 — whose failure never takes the
     run down: the builder degrades to ``unavailable`` with the reason itself.
     """
     return config_updates.build_config_update_snapshot()

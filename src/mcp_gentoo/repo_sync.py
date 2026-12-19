@@ -20,9 +20,11 @@ per-repository attribution is deferred (an open question in the design); the
 observable contract — a completed/failed phase and a result per repository — is
 already met. Nothing here imports Portage for the sync itself: synchronization
 is an ``emerge`` subprocess per ADR 0003. The one post-success crossing is the
-unread-news snapshot, taken through the sanctioned :mod:`mcp_gentoo.portage_news`
-facade behind the replaceable :func:`_count_news` seam — the same pattern as
-:func:`_spawn` — so the unit suite runs without Portage, emerge, or a network.
+unread-news snapshot, taken through the shared
+:func:`news_snapshot.unread_snapshot` counter — the never-raise wrapper over
+the sanctioned :mod:`mcp_gentoo.portage_news` facade — behind the replaceable
+:func:`_count_news` seam, the same pattern as :func:`_spawn`, so the unit suite
+runs without Portage, emerge, or a network.
 """
 
 from __future__ import annotations
@@ -31,12 +33,9 @@ import logging
 import subprocess
 import threading
 
-from mcp_gentoo import portage_news, sync_state
-from mcp_gentoo.portage_news import NewsCountStatus
+from mcp_gentoo import news_snapshot, sync_state
 from mcp_gentoo.sync_state import (
     NewsSnapshot,
-    NewsSnapshotRow,
-    NewsSnapshotStatus,
     RepoSyncResult,
     SyncStatus,
 )
@@ -48,9 +47,6 @@ EMERGE = "emerge"
 
 _THREAD_NAME = "mcp-gentoo-sync"
 """The background thread's name, for logs and diagnostics."""
-
-_UNAVAILABLE_REASON = "the unread-news count could not be taken"
-"""The fallback reason when the facade reports a failure without one."""
 
 _FAILURE_TAIL_CAP = 500
 """The character cap on the failure tail the sync's failed reason carries.
@@ -84,40 +80,14 @@ def _spawn(command: list[str]) -> subprocess.Popen[bytes]:
 def _count_news() -> NewsSnapshot:
     """Build the post-success unread-news snapshot; the unit suite replaces this.
 
-    A thin wrapper over :func:`portage_news.count_news` across every configured
-    repository (design decision 4 of ``update-sync-news-status``): ok with
-    ``total_unread > 0`` yields ``unread_news`` with one row per repository
-    that has unread items — mirroring the adapter's omission rule; ok with zero
-    yields ``no_unread_news``. A non-ok facade status, or any exception from
-    the count, yields ``unavailable`` with the reason — logged to stderr (ADR
-    0002), never raised: the sync's own outcome is already recorded, and a
-    failed count must not take the thread down with it.
+    The seam delegates to :func:`news_snapshot.unread_snapshot` — the shared
+    never-raise counter over the sanctioned
+    :func:`mcp_gentoo.portage_news.count_news` facade, across every
+    configured repository (design decision 4 of ``update-sync-news-status``;
+    design decision 12's pattern). A failed count never takes the sync thread
+    down: the sync's own outcome is already recorded.
     """
-    try:
-        result = portage_news.count_news(None)
-    except Exception as exc:
-        logger.error("unread-news count failed after sync: %s", exc)
-        return NewsSnapshot(
-            status=NewsSnapshotStatus.UNAVAILABLE,
-            reason=f"the unread-news count failed: {exc}",
-        )
-    if result.status is not NewsCountStatus.OK:
-        return NewsSnapshot(
-            status=NewsSnapshotStatus.UNAVAILABLE,
-            reason=result.reason or _UNAVAILABLE_REASON,
-        )
-    rows = tuple(
-        NewsSnapshotRow(repository=entry.repository, unread=entry.unread)
-        for entry in result.counts
-        if entry.unread > 0
-    )
-    if result.total_unread > 0:
-        return NewsSnapshot(
-            status=NewsSnapshotStatus.UNREAD_NEWS,
-            unread_total=result.total_unread,
-            rows=rows,
-        )
-    return NewsSnapshot(status=NewsSnapshotStatus.NO_UNREAD_NEWS)
+    return news_snapshot.unread_snapshot(context="after sync")
 
 
 def _derive_results(repositories: tuple[str, ...], returncode: int) -> tuple[RepoSyncResult, ...]:

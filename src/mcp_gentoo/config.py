@@ -413,9 +413,9 @@ def load_config(path: Path) -> ServerConfig:
         ConfigError: If the file is missing or unreadable, is not valid TOML,
             is missing or carries an unsupported section or key, or holds a
             value the server must not start with — including an empty
-            credential, a non-loopback bind address, an out-of-range port,
-            a malformed unit suffix, or a protected-path pattern that cannot
-            compile.
+            credential, a wildcard or non-address bind host, an out-of-range
+            port, a malformed unit suffix, or a protected-path pattern that
+            cannot compile.
     """
     try:
         raw = path.read_bytes()
@@ -596,22 +596,25 @@ def _validate_count(path: Path, section: str, key: str, value: Any) -> int:
 
 
 def _validate_host(path: Path, section: dict[str, Any]) -> str:
-    """Validate ``server.host``: the service listens on loopback addresses only.
+    """Validate ``server.host``: a specific bind address only.
 
-    Wildcard addresses are rejected outright: binding to one would silently
-    expose the API to the network, which the authorization spec forbids
-    (design decision 3 in the ``mcp-server-base`` change).
+    Accepted: ``localhost`` and any specific IP address — IPv4 or IPv6,
+    loopback or a non-loopback interface address (ADR 0037). Wildcard
+    addresses are refused: the Host/Origin allowlist is derived from the
+    configured address, and a wildcard has no derivable allowlist.
+    Hostnames beyond ``localhost`` are refused — the key takes an address,
+    not a name to resolve at bind time.
     """
     host = section["host"]
     if not isinstance(host, str):
         raise ConfigError(f"configuration file {path}: [{_SERVER_SECTION}].host must be a string")
     if "%" in host:
-        # ipaddress parses scope ids, so "::1%lo" passes is_loopback; the
-        # service binds plain loopback addresses, and a scope id makes the
-        # bind interface-specific for no benefit here.
+        # ipaddress parses scope ids, so "::1%lo" is a valid address with a
+        # scope; the service binds plain address literals, and a scope id
+        # makes the bind interface-specific for no benefit here.
         raise ConfigError(
             f"configuration file {path}: [{_SERVER_SECTION}].host {host!r} must not carry "
-            "an IPv6 scope id; the service binds plain loopback addresses only"
+            "an IPv6 scope id; the service binds plain address literals only"
         )
     if host == "localhost":
         return host
@@ -619,13 +622,14 @@ def _validate_host(path: Path, section: dict[str, Any]) -> str:
         address = ipaddress.ip_address(host)
     except ValueError:
         raise ConfigError(
-            f"configuration file {path}: [{_SERVER_SECTION}].host must address the local machine "
-            f"(a loopback address); got {host!r}"
+            f"configuration file {path}: [{_SERVER_SECTION}].host must be 'localhost' or a "
+            f"specific IP address (loopback or an interface address); got {host!r}"
         ) from None
-    if not address.is_loopback:
+    if address.is_unspecified:
         raise ConfigError(
-            f"configuration file {path}: [{_SERVER_SECTION}].host {host!r} is not a loopback address; "
-            "the service listens on loopback only — wildcard addresses such as 0.0.0.0 are rejected"
+            f"configuration file {path}: [{_SERVER_SECTION}].host {host!r} is a wildcard address; "
+            "the service binds a specific address only — configure 'localhost', a loopback "
+            "address, or a specific interface address"
         )
     return host
 

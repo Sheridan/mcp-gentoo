@@ -3,7 +3,8 @@
 MCP server for Gentoo package management.
 
 **Status:** the server is in place — Streamable HTTP transport,
-bearer-token gate, loopback-only deployment, health route, and the systemd
+bearer-token gate, configured-address bind (loopback by default), health
+route, and the systemd
 service artifact — and the package capabilities have landed: inspection,
 search, files, dependencies, USE flags, sets, keywords, masks, licenses,
 profiles, repositories, news, toolchains, source extraction, documentation,

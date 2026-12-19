@@ -21,7 +21,7 @@ themselves are recorded in
 |---|---|
 | A Gentoo host with a current tree | The server imports the system `portage` Python library; a PyPI-installed copy resolves its data paths inside a virtualenv where nothing exists ([ADR 0001](docs/adr/0001-portage-system-site-packages.md)). The ebuild installs into the system Python that carries `portage` — no virtualenv, no path adjustments. |
 | systemd | The package ships `mcp-gentoo.service` (the source unit lives at `deployment/gentoo/app-admin/mcp-gentoo/files/mcp-gentoo.service`); the ebuild installs it to `/usr/lib/systemd/system/`. |
-| root for the service | Portage requires root, and the filesystem tools need root's full reach — the unit runs as root, without a sandbox ([ADR 0013](docs/adr/0013-filesystem-sandbox-removal.md)). The interim guards are the server's own: the protection model, the hard-coded rules, loopback-only binding, the bearer token. |
+| root for the service | Portage requires root, and the filesystem tools need root's full reach — the unit runs as root, without a sandbox ([ADR 0013](docs/adr/0013-filesystem-sandbox-removal.md)). The interim guards are the server's own: the protection model, the hard-coded rules, the specific-address bind rule, the bearer token. |
 
 ## Install the package
 
@@ -102,9 +102,14 @@ The configuration is a single TOML file at **`/etc/portage/mcp-gentoo.toml`**
 — after a first install it exists, mode `0600`, carrying a real credential.
 The keys worth reviewing:
 
-1. `server.host` / `server.port` — keep loopback (`127.0.0.1:1337`) unless
-   you know what you are doing; the localhost-only posture
-   (DNS-rebinding protection) is the secure default.
+1. `server.host` / `server.port` — the default is loopback
+   (`127.0.0.1:1337`). Accepted: `localhost` or a specific IP address
+   (loopback or an interface address); wildcards, scope ids, and hostnames
+   are refused. To serve clients on other machines, set `server.host` to
+   this machine's interface address — the service may bind a non-loopback
+   interface. It carries no TLS, so protect the exposed address:port
+   combination with a firewall, a VPN, or a TLS-terminating proxy
+   ([docs/access.md](docs/access.md)).
 2. `server.token` — already a real credential; never re-commit the example's
    placeholder.
 3. The optional sections — `[repositories]` (where added repositories land),
@@ -156,15 +161,16 @@ credential has no expiry, so replacement is the only revocation.
 ## Behind a reverse proxy
 
 Whether a reverse proxy sits in front of the service is your decision; one
-constraint must not be hidden: **a proxy serving a real hostname requires
-that hostname to be named explicitly in the server's transport-security
-settings.** The out-of-the-box posture is localhost-only
-(DNS-rebinding protection): it accepts `Host: localhost` and refuses others
-with a `421` whose reason appears only in the server log. The settings are
-pinned in code (`src/mcp_gentoo/server.py`), deliberately not configuration
-keys. Read the [reverse-proxy section of
+constraint must not be hidden: **a proxy serving a real hostname must
+present a `Host` the server accepts.** The server's DNS-rebinding protection
+accepts `Host` values addressing the configured bind address or loopback
+and refuses others with a `421` whose reason appears only in the server log
+— a proxy passing the public hostname through gets a `421` unless it
+rewrites `Host` to the bind address. The allowlist is derived from the bind
+address (`src/mcp_gentoo/server.py`), deliberately not configuration keys.
+Read the [reverse-proxy section of
 docs/deployment.md](docs/deployment.md#reverse-proxies) before pointing a
-proxy at the service, and preserve the `Host` header.
+proxy at the service.
 
 ## Egress
 

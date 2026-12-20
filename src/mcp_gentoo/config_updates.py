@@ -48,7 +48,7 @@ from mcp_gentoo.file_tools import type_name
 from mcp_gentoo.fs_status import FsStatus, status_for_error
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_config_updates import OwnedRecord
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.source_extraction import DEFAULT_SCRATCH_ROOT
 from mcp_gentoo.tool_registry import register_tools
 
@@ -484,9 +484,7 @@ def handle_list_config_files_updates(offset: int = 0, limit: int | None = None) 
         be read, ``guidance`` (the resolution rule), and ``reason``
         (``null`` when ``ok``; otherwise the explanation).
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     try:

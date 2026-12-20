@@ -50,7 +50,7 @@ from mcp_gentoo.portage_news import (
     NewsReadResult,
     resolve_news_language,
 )
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.sync_guard import guard_during_sync
 from mcp_gentoo.tool_registry import register_tools
 
@@ -179,9 +179,7 @@ def handle_list_news(
         not empty; otherwise the explanation, including a named repository
         that carries no news).
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     result: NewsListResult = portage_news.list_news(

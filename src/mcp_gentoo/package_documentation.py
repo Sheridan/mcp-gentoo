@@ -52,7 +52,7 @@ from mcp_gentoo.fs_inputs import FsInputError, validate_path
 from mcp_gentoo.fs_io import BINARY_PROBE_BYTES, resolve_full_read_max_bytes
 from mcp_gentoo.fs_status import reason_for_error, status_for_error
 from mcp_gentoo.html_convert import MISSING_CONVERTER_PACKAGE, convert_html
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 from mcp_gentoo.sync_guard import guard_during_sync
 from mcp_gentoo.text_modes import mode_shape, resolve_read_window, slice_text
@@ -683,9 +683,7 @@ async def handle_get_package_documentation(
         size_bytes, status, read_with, detail}`` —, ``total``, ``offset``,
         and ``limit``. Every key is present for every status.
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     controls = ScanControls()

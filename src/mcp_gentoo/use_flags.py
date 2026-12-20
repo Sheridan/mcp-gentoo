@@ -49,7 +49,7 @@ from mcp_gentoo.portage_read import (
     UseFlagStatus,
     VersionCoverage,
 )
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.sync_guard import guard_during_sync
 from mcp_gentoo.tool_registry import register_tools
 
@@ -275,9 +275,7 @@ async def handle_find_packages_using_use_flag(
             "offset": offset,
             "limit": limit,
         }
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     controls = _ScanControls()
@@ -349,9 +347,7 @@ async def handle_list_use_flags(
             return _invalid_pattern_response(
                 pattern, exc, flags=[], total=0, offset=offset, limit=limit
             )
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     controls = _ScanControls()

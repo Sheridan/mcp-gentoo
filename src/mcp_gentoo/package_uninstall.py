@@ -43,7 +43,7 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
@@ -262,9 +262,7 @@ def handle_uninstall_packages_check(
         the paginated ``packages`` page with ``total``, and the
         ``not_installed`` and ``warnings`` lists.
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     mode = _selected_mode(atoms, set, orphans)
@@ -804,9 +802,7 @@ def handle_uninstall_status(offset: int = 0, limit: int | None = None) -> dict[s
         the state-specific fields — ``unmerged`` and the paginated
         ``leftovers`` on completion.
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     observed_at = timestamps.format_local(time.time())

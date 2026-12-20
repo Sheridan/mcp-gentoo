@@ -25,7 +25,7 @@ from mcp.server.mcpserver import Context
 
 from mcp_gentoo import portage_files
 from mcp_gentoo.portage_files import FileEntry, PackageFilesResult
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 
 if TYPE_CHECKING:
@@ -192,9 +192,7 @@ async def handle_list_package_files(
         entries, ``runtime_directories``, ``total``, ``total_size``,
         ``offset``, and ``limit``.
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return _page_refusal(package, offset, limit, refusal)
     controls = ScanControls()

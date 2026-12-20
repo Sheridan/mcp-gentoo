@@ -45,7 +45,7 @@ IUSE="usb smartctl btrfs zfs xfs ext2"
 RDEPEND="
 	sys-apps/pciutils
 	sys-apps/dmidecode
-	>=dev-python/mcp-2.3[${PYTHON_USEDEP}]
+	>=dev-python/mcp-2.4[${PYTHON_USEDEP}]
 	<dev-python/mcp-3[${PYTHON_USEDEP}]
 	dev-python/pydantic[${PYTHON_USEDEP}]
 	dev-python/starlette[${PYTHON_USEDEP}]

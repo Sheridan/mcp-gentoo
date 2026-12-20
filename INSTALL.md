@@ -48,8 +48,8 @@ without any other overlay.
 
    ```
    =app-admin/mcp-gentoo-9999 **
-   =dev-python/mcp-2.3.0 ~amd64
-   =dev-python/mcp-types-2.3.0 ~amd64
+   =dev-python/mcp-2.4.0 ~amd64
+   =dev-python/mcp-types-2.4.0 ~amd64
    =dev-python/sse-starlette-3.7.1 ~amd64
    ```
 

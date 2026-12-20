@@ -66,7 +66,7 @@ from mcp_gentoo.fs_io import (
 )
 from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_error
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
-from mcp_gentoo.query_args import require_page, require_read_window, resolve_default_limit
+from mcp_gentoo.query_args import require_read_window, resolve_page
 from mcp_gentoo.text_modes import resolve_head_tail_lines
 from mcp_gentoo.tool_registry import register_tools
 
@@ -327,8 +327,7 @@ async def handle_list_directory(
         page, each ``{name, type, size, reason}``), ``total``, ``offset``,
         ``limit``, and ``reason`` (``null`` on success).
     """
-    if limit is None:
-        limit = resolve_default_limit()
+    limit, refusal = resolve_page(offset, limit)
     shape: dict[str, Any] = {
         "path": None,
         "entries": [],
@@ -340,7 +339,6 @@ async def handle_list_directory(
         target = validate_path(path)
     except FsInputError as exc:
         return {"status": str(exc.status), "reason": exc.reason, **shape}
-    refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     shape["path"] = target
@@ -1023,10 +1021,8 @@ async def handle_list_mounts(
         ``{mountpoint, source, fstype, read_only}``), ``total``, ``offset``,
         ``limit``, and ``reason`` (``null`` on success).
     """
-    if limit is None:
-        limit = resolve_default_limit()
+    limit, refusal = resolve_page(offset, limit)
     shape: dict[str, Any] = {"mounts": [], "total": 0, "offset": offset, "limit": limit}
-    refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
 

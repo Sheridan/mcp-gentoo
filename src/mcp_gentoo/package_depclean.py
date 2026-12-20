@@ -66,7 +66,7 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.install_runner import RunRequest
 from mcp_gentoo.install_state import InstallRun, RunKind, RunOutcome
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
@@ -511,9 +511,7 @@ def handle_depclean_status(offset: int = 0, limit: int | None = None) -> dict[st
         ``unmerged`` and the paginated ``leftovers`` on a completed
         executor run.
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     observed_at = timestamps.format_local(time.time())

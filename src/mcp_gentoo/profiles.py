@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_gentoo import portage_read, portage_repositories, session_journal, sync_state
 from mcp_gentoo.path_protection import MutationRequest, check_mutation
 from mcp_gentoo.portage_read import CONFIG_ROOT_ENV_VAR, DEFAULT_CONFIG_ROOT
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.sync_guard import guard_during_sync
 from mcp_gentoo.tool_registry import register_tools
 
@@ -474,9 +474,7 @@ def handle_list_profiles(offset: int = 0, limit: int | None = None) -> dict[str,
         ``null`` when no profile link exists), ``total`` (every matching
         entry), ``offset``, ``limit``, and ``reason`` (``null`` when ``ok``).
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     try:

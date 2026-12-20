@@ -35,7 +35,7 @@ from mcp_gentoo.portage_read import (
     SearchUnreadable,
 )
 from mcp_gentoo.portage_sets import SetSearchResult, SetSearchStatus
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.scan_runner import ScanControls, run_scan
 from mcp_gentoo.sync_guard import guard_during_sync
 
@@ -324,7 +324,7 @@ async def _search_set_scope(
             compiled = re.compile(pattern)
         except re.error as exc:
             return _set_invalid_pattern_response(pattern, exc, scope, offset, limit)
-    refusal = require_page(offset, limit)
+    _, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     controls = ScanControls()
@@ -435,8 +435,7 @@ async def handle_search_packages(
         reason}`` entries), and an ``invalid_scope`` response carries
         ``valid_scopes``.
     """
-    if limit is None:
-        limit = resolve_default_limit()
+    limit, refusal = resolve_page(offset, limit)
     if scope.startswith(SET_SCOPE_PREFIX):
         return await _search_set_scope(scope, pattern, offset, limit, ctx)
     if scope not in VALID_SCOPES:
@@ -447,7 +446,6 @@ async def handle_search_packages(
             compiled = re.compile(pattern)
         except re.error as exc:
             return _invalid_pattern_response(pattern, exc, scope, offset, limit)
-    refusal = require_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     if scope == "env":

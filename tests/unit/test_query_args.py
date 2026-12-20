@@ -1,5 +1,6 @@
 """Unit tests for the shared argument domains (unify-argument-misuse-statuses
-task 1.1): ``query_args.require_page`` and ``query_args.require_read_window``.
+task 1.1): ``query_args.require_page``, ``query_args.resolve_page``, and
+``query_args.require_read_window``.
 
 The misuse paths read no tree and touch no host state, so these tests need
 neither Gentoo nor Portage — they pin the two domains at every boundary
@@ -13,7 +14,13 @@ from __future__ import annotations
 import pytest
 
 from mcp_gentoo import query_args
-from mcp_gentoo.query_args import INVALID_CHUNK, INVALID_PAGE, require_page, require_read_window
+from mcp_gentoo.query_args import (
+    INVALID_CHUNK,
+    INVALID_PAGE,
+    require_page,
+    require_read_window,
+    resolve_page,
+)
 
 # --- the pagination domain -------------------------------------------------------
 
@@ -51,6 +58,54 @@ def test_the_offset_is_reported_first_when_both_misuse() -> None:
 @pytest.mark.parametrize(("offset", "limit"), [(0, 1), (0, 512), (7, 3), (1000, 1)])
 def test_in_domain_pages_pass(offset: int, limit: int) -> None:
     assert require_page(offset, limit) is None
+
+
+def test_an_omitted_limit_resolves_from_the_configured_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The guard resolves an omitted ``limit`` from the bridge global
+    (ADR 0033) and reports the effective page size — an in-domain page
+    refuses nothing."""
+    monkeypatch.setattr(query_args, "CONFIGURED_DEFAULT_LIMIT", 512)
+    assert resolve_page(0, None) == (512, None)
+
+
+def test_an_in_domain_limit_passes_through_unchanged() -> None:
+    assert resolve_page(7, 3) == (3, None)
+
+
+@pytest.mark.parametrize("offset", [-1, -512])
+def test_the_guard_refuses_a_negative_offset_with_the_exact_reason(offset: int) -> None:
+    resolved, refusal = resolve_page(offset, 512)
+    assert resolved == 512
+    assert refusal == (INVALID_PAGE, f"offset must be at least 0, got {offset}")
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_the_guard_refuses_a_limit_below_one_with_the_exact_reason(limit: int) -> None:
+    resolved, refusal = resolve_page(0, limit)
+    assert resolved == limit
+    assert refusal == (INVALID_PAGE, f"limit must be at least 1, got {limit}")
+
+
+def test_the_guard_resolves_before_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resolution precedes the domain check: an out-of-domain offset with an
+    omitted limit still resolves the default — the effective page size is
+    reported even on refusal."""
+    monkeypatch.setattr(query_args, "CONFIGURED_DEFAULT_LIMIT", 64)
+    resolved, refusal = resolve_page(-1, None)
+    assert resolved == 64
+    assert refusal == (INVALID_PAGE, "offset must be at least 0, got -1")
+
+
+def test_an_unconfigured_default_is_a_server_fault_through_the_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The guard hides nothing: the unconfigured-default fault propagates
+    unchanged (ADR 0033 — a fault is not a refusal)."""
+    monkeypatch.setattr(query_args, "CONFIGURED_DEFAULT_LIMIT", None)
+    with pytest.raises(RuntimeError, match="not configured"):
+        resolve_page(0, None)
 
 
 # --- the read-window domain ------------------------------------------------------

@@ -29,7 +29,7 @@ from mcp.server import MCPServer
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import session_journal
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.session_journal import (
     INVALID_COMMENT,
     NOT_FOUND,
@@ -192,9 +192,7 @@ def handle_list_sessions(
         ``sessions`` (the page, each ``{session, started_at, state, records,
         comments}``), ``total``, ``offset``, and ``limit``.
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     infos = session_journal.session_infos()

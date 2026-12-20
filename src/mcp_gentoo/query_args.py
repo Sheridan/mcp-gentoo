@@ -7,7 +7,9 @@ not log a crash for caller misuse). Two domains are shared by many tools
 and live here once, not restated per tool (the sync-guard precedent):
 
 - the **pagination** domain — ``offset`` at least 0, ``limit`` at least 1
-  — refused with :data:`INVALID_PAGE`;
+  — refused with :data:`INVALID_PAGE`; :func:`resolve_page` bundles the
+  default-limit resolution and the domain check the paginated handlers
+  run before serving — so a contract fix lands once, not once per handler;
 - the **read window** domain — ``mode`` one of ``full``, ``head``,
   ``tail``, ``range``; ``lines`` at least 1; ``start_line`` required in
   range mode and at least 1, refused with any other mode — refused with
@@ -86,6 +88,22 @@ def require_page(offset: int, limit: int) -> tuple[str, str] | None:
     if limit < 1:
         return (INVALID_PAGE, f"limit must be at least 1, got {limit}")
     return None
+
+
+def resolve_page(offset: int, limit: int | None) -> tuple[int, tuple[str, str] | None]:
+    """The pagination preamble: resolve an omitted ``limit``, then domain-check.
+
+    An omitted ``limit`` resolves from the configured default
+    (:func:`resolve_default_limit`), then the pagination domain check
+    (:func:`require_page`) runs over the resolved pair. Returns
+    ``(limit, refusal | None)`` — the effective page size plus the
+    rejection, following the ``query_args`` return-not-raise convention:
+    the caller shapes the refusal payload itself. A non-``None`` ``limit``
+    passes through resolution unchanged (the check-only internal site).
+    """
+    if limit is None:
+        limit = resolve_default_limit()
+    return limit, require_page(offset, limit)
 
 
 def require_read_window(mode: str, lines: int, start_line: int | None) -> tuple[str, str] | None:

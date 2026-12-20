@@ -41,7 +41,7 @@ from mcp_gentoo import (
     timestamps,
 )
 from mcp_gentoo.portage_repositories import RepositoryEntry
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.repo_catalog import CatalogEntry, CatalogStatus
 from mcp_gentoo.sync_guard import guard_during_sync
 from mcp_gentoo.sync_state import NewsSnapshot, NewsSnapshotStatus
@@ -298,9 +298,7 @@ def handle_list_available_repositories(offset: int = 0, limit: int | None = None
         ``reason`` (the fetch failure's explanation, advising a retry, or
         ``null`` when ok).
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     result = repo_catalog.fetch_catalog()

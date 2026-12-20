@@ -56,7 +56,7 @@ from mcp_gentoo.fs_io import (
     resolve_read_timeout_seconds,
 )
 from mcp_gentoo.fs_status import OK, FsStatus, reason_for_error, status_for_error
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
@@ -708,9 +708,7 @@ def handle_search_status(
             ),
             **shape,
         }
-    if limit is None:
-        limit = resolve_default_limit()
-    refusal = require_page(offset, limit)
+    limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
         return {"status": refusal[0], "reason": refusal[1]}
     return {"status": OK, "observed_at": observed_at, **job.snapshot(offset, limit)}

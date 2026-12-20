@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 from mcp_types import ToolAnnotations
 
 from mcp_gentoo import portage_read, timestamps
-from mcp_gentoo.query_args import require_page, resolve_default_limit
+from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.tool_registry import register_tools
 
 if TYPE_CHECKING:
@@ -457,9 +457,7 @@ def handle_package_install_history(
         each a host-local ISO-8601 string with offset, or ``null`` when
         unbounded.
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    page_refusal = require_page(offset, limit)
+    limit, page_refusal = resolve_page(offset, limit)
     if page_refusal is not None:
         return {"status": page_refusal[0], "reason": page_refusal[1]}
     window, refusal = _resolve_window(since, until, last)
@@ -529,9 +527,7 @@ def handle_package_uninstall_history(
         each a host-local ISO-8601 string with offset, or ``null`` when
         unbounded.
     """
-    if limit is None:
-        limit = resolve_default_limit()
-    page_refusal = require_page(offset, limit)
+    limit, page_refusal = resolve_page(offset, limit)
     if page_refusal is not None:
         return {"status": page_refusal[0], "reason": page_refusal[1]}
     window, refusal = _resolve_window(since, until, last)

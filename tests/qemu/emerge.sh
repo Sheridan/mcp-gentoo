@@ -117,7 +117,7 @@ vm_bash "
 set -e
 mkdir -p /etc/portage/repos.conf /etc/portage/package.accept_keywords
 printf '[mcp-gentoo]\nlocation = %s\nauto-sync = no\n' '$OVERLAY' > /etc/portage/repos.conf/mcp-gentoo.conf
-printf '%s\n' '=app-admin/mcp-gentoo-9999 **' '=dev-python/mcp-2.3.0 ~amd64' '=dev-python/mcp-types-2.3.0 ~amd64' '=dev-python/sse-starlette-3.7.1 ~amd64' > /etc/portage/package.accept_keywords/mcp-gentoo
+printf '%s\n' '=app-admin/mcp-gentoo-9999 **' '=dev-python/mcp-2.4.0 ~amd64' '=dev-python/mcp-types-2.4.0 ~amd64' '=dev-python/sse-starlette-3.7.1 ~amd64' > /etc/portage/package.accept_keywords/mcp-gentoo
 "
 
 # --- 5. emerge ------------------------------------------------------------------

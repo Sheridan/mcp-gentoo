@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
 dynamic = ["version"]
 dependencies = [
-    "mcp>=2.3,<3",
+    "mcp>=2.4,<3",
 ]
 
 [project.scripts]

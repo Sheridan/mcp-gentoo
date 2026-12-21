@@ -4,12 +4,16 @@ Everything the authorization design pins is pinned here rather than in
 configuration (design decisions 3, 7 and 8 in the ``mcp-server-base``
 change):
 
-- transport security is derived from the validated configuration —
-  DNS-rebinding protection on, the Host/Origin allowlists are the loopback
-  defaults plus the configured bind address (ADR 0037);
-- the bind address is taken from the configuration, which the loader
-  accepts only as a specific address — wildcards, scope ids, and hostnames
-  are refused;
+- transport security is derived from the validated configuration and
+  splits by bind kind (ADR 0038): a specific-address bind keeps DNS-
+  rebinding protection on with the Host/Origin allowlists of the loopback
+  defaults plus the configured address (ADR 0037); wildcard and interface
+  binds run without the Host/Origin filter and the bearer-token gate
+  stands alone;
+- the bind address is taken from the configuration as a bind plan —
+  ``localhost``, a specific address, ``all``, ``0.0.0.0``, ``::``, or an
+  interface name; scope ids and hostnames that name no interface are
+  refused;
 - the ``/health`` route returns a bare success status and nothing else;
 - serving runs exactly one uvicorn worker, in-process, with logging
   re-pointed at stderr (uvicorn's default configuration writes access
@@ -27,6 +31,8 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import socket
+from dataclasses import dataclass
 from typing import Any
 
 import uvicorn
@@ -69,6 +75,7 @@ from mcp_gentoo import (
     use_flags,
 )
 from mcp_gentoo.auth import AuthRejectionLogger, StaticTokenVerifier, build_auth_settings
+from mcp_gentoo.bind_plan import BindPlan
 from mcp_gentoo.config import ServerConfig
 from mcp_gentoo.message_log import log_inbound_messages
 from mcp_gentoo.shutdown_drain import DrainController, DrainServer, ShutdownDrain
@@ -118,24 +125,36 @@ def _url_host(host: str) -> str:
 def build_transport_security(config: ServerConfig) -> TransportSecuritySettings:
     """Derive the transport-security settings from the validated configuration.
 
-    DNS-rebinding protection is on for every accepted bind: the loader
-    refuses wildcards, scope ids, and hostnames, so the configured address
-    is always a specific literal the allowlist can name (ADR 0037). The
-    allowlists are the loopback defaults plus the configured bind address:
-    a loopback bind keeps them unchanged, and a non-loopback bind
-    additionally accepts requests whose ``Host``/``Origin`` addresses it.
-    The loopback entries stay even for a non-loopback bind because the
-    SSH-tunnel access pattern (client → ``localhost`` tunnel → the
-    configured address) sends ``Host: 127.0.0.1:*``.
+    The posture splits by bind kind (design decision 4 of the
+    ``wildcard-bind-addresses`` change, ADR 0038):
+
+    - ``single`` — ADR 0037's mechanism, unchanged: DNS-rebinding
+      protection on, the allowlists the loopback defaults plus the
+      configured bind address. A loopback bind keeps the defaults
+      unchanged, and a non-loopback bind additionally accepts requests
+      whose ``Host``/``Origin`` addresses it. The loopback entries stay
+      even for a non-loopback bind because the SSH-tunnel access pattern
+      (client → ``localhost`` tunnel → the configured address) sends
+      ``Host: 127.0.0.1:*``.
+    - ``all``, ``0.0.0.0``, ``::``, and interface binds — no literal names
+      the allowlist, so DNS-rebinding protection is off and the
+      bearer-token gate stands alone as the sole access control. The
+      switch disables exactly the Host/Origin checks: the SDK runs the
+      POST Content-Type check before the gate, and the body-size limit
+      and the token gate are separate layers (verified against the
+      installed SDK).
 
     Transport security stays a code-level decision (design decision 3):
     the allowlist is derived from the bind address, never configured
     separately — a derived value cannot contradict the bind.
     """
+    plan = config.bind_plan
+    if plan.kind != "single":
+        return TransportSecuritySettings(enable_dns_rebinding_protection=False)
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        allowed_hosts=[*_LOOPBACK_ALLOWED_HOSTS, f"{_url_host(config.host)}:*"],
-        allowed_origins=[*_LOOPBACK_ALLOWED_ORIGINS, f"http://{_url_host(config.host)}:*"],
+        allowed_hosts=[*_LOOPBACK_ALLOWED_HOSTS, f"{_url_host(plan.host)}:*"],
+        allowed_origins=[*_LOOPBACK_ALLOWED_ORIGINS, f"http://{_url_host(plan.host)}:*"],
     )
 
 
@@ -233,11 +252,14 @@ def build_server(config: ServerConfig) -> MCPServer[None]:
     session_history.register(server)
     package_history.register(server)
     logger.info(
-        "Built server %s v%s on %s:%d (transport security: DNS-rebinding protection on)",
+        "Built server %s v%s on %s:%d (transport security: %s)",
         SERVER_NAME,
         __version__,
         config.host,
         config.port,
+        "DNS-rebinding protection on"
+        if config.bind_plan.kind == "single"
+        else f"Host/Origin filtering off ({config.bind_plan.kind} bind)",
     )
     return server
 
@@ -318,8 +340,113 @@ def _uvicorn_log_level(log_level: str) -> str:
     return _UVICORN_LOG_LEVELS[log_level.lower()]
 
 
+class BindError(Exception):
+    """The bind plan could not be turned into listening sockets.
+
+    Startup aborts with this error naming the configured value and the
+    reason: a wildcard or interface bind that cannot be bound fails
+    loudly, never falls back to a narrower family silently (design
+    decision 2 of the ``wildcard-bind-addresses`` change).
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class SocketSpec:
+    """One listening socket the bind plan names: family, address, V6ONLY.
+
+    ``v6only`` is meaningful for ``AF_INET6`` only: it pins the socket to
+    IPv6, so a ``::``-family bind never silently merges into the dual-stack
+    posture (Linux defaults ``bindv6only`` to 0).
+    """
+
+    family: int
+    address: str
+    v6only: bool
+
+
+def bind_socket_specs(plan: BindPlan) -> tuple[SocketSpec, ...]:
+    """The listening sockets the bind plan names, as pure specs.
+
+    ``single`` yields none — uvicorn binds that address itself from the
+    host string, the unchanged path with zero behavioral delta. The
+    wildcard kinds are fixed literals (``0.0.0.0`` / ``::``); the
+    interface kind yields one socket per enumerated address, IPv4 and IPv6
+    alike. Binding several sockets on the same port across different
+    addresses needs no ``SO_REUSEPORT`` inside one process (design
+    decision 2).
+    """
+    if plan.kind == "single":
+        return ()
+    if plan.kind == "v4-wildcard":
+        return (SocketSpec(socket.AF_INET, "0.0.0.0", False),)
+    if plan.kind == "v6-wildcard":
+        return (SocketSpec(socket.AF_INET6, "::", True),)
+    if plan.kind == "dual":
+        return (
+            SocketSpec(socket.AF_INET, "0.0.0.0", False),
+            SocketSpec(socket.AF_INET6, "::", True),
+        )
+    return tuple(
+        SocketSpec(
+            socket.AF_INET if ":" not in address else socket.AF_INET6,
+            address,
+            ":" in address,
+        )
+        for address in plan.addresses
+    )
+
+
+def create_bind_sockets(plan: BindPlan, port: int) -> list[socket.socket]:
+    """Create and bind the listening sockets the bind plan names.
+
+    The sockets are bound but not listening — uvicorn's startup calls
+    ``listen`` on each with its own backlog. ``SO_REUSEADDR`` matches what
+    uvicorn sets on the sockets it binds itself. On any failure the
+    already-created sockets are closed and :class:`BindError` names the
+    configured value and the reason — no silent family fallback.
+
+    Args:
+        plan: The validated bind plan from the configuration.
+        port: The TCP port every socket binds.
+
+    Returns:
+        The bound sockets, in plan order, ready for
+        ``Server.serve(sockets=[...])``.
+
+    Raises:
+        BindError: A socket could not be created or bound.
+    """
+    sockets: list[socket.socket] = []
+    for spec in bind_socket_specs(plan):
+        try:
+            sock = socket.socket(spec.family, socket.SOCK_STREAM)
+            sockets.append(sock)
+            if spec.v6only:
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((spec.address, port))
+        except OSError as exc:
+            for created in sockets:
+                created.close()
+            raise BindError(
+                f"cannot bind [server].host = {plan.host!r} at {spec.address}:{port}: {exc}"
+            ) from exc
+    return sockets
+
+
 async def serve(server: MCPServer[None], config: ServerConfig) -> None:
     """Run the server until interrupted, on exactly one worker (design decision 7).
+
+    The bind plan drives socket creation (design decision 2 of the
+    ``wildcard-bind-addresses`` change):
+
+    - ``single`` — unchanged: the host string goes to ``uvicorn.Config``
+      and uvicorn binds it; zero behavioral delta for existing deployments.
+    - wildcard and interface kinds — the process creates the sockets
+      itself (:func:`create_bind_sockets`) and hands them to uvicorn via
+      ``Server.serve(sockets=[...])``, the blessed multi-socket path. A
+      socket-creation failure aborts startup with :class:`BindError` —
+      no silent family fallback.
 
     uvicorn's ``serve()`` captures SIGTERM/SIGINT and shuts down
     gracefully, which is what the systemd service expects. The
@@ -332,12 +459,28 @@ async def serve(server: MCPServer[None], config: ServerConfig) -> None:
 
     Args:
         server: The server from :func:`build_server`.
-        config: The validated server configuration; *config.host* and
-            *config.port* are the bind address — the specific address the
-            loader accepts (loopback by default, ADR 0037).
+        config: The validated server configuration; the bind plan and
+            *config.port* are the listening selection — a specific address
+            (loopback by default, ADR 0037) or a wildcard/interface bind
+            (ADR 0038).
     """
     drain = DrainController()
     app = build_http_app(server, config, drain)
+    plan = config.bind_plan
+    sockets: list[socket.socket] | None = None
+    if plan.kind != "single":
+        sockets = create_bind_sockets(plan, config.port)
+        # uvicorn skips its own "running on" message when it is handed
+        # sockets, so the serve path states what it bound.
+        logger.info(
+            "Listening on %s (bind %r, port %d)",
+            ", ".join(
+                f"[{spec.address}]" if ":" in spec.address else spec.address
+                for spec in bind_socket_specs(plan)
+            ),
+            plan.host,
+            config.port,
+        )
     uvicorn_config = uvicorn.Config(
         app,
         host=config.host,
@@ -346,4 +489,4 @@ async def serve(server: MCPServer[None], config: ServerConfig) -> None:
         log_config=_uvicorn_log_config(),
     )
     uvicorn_server = DrainServer(uvicorn_config, drain=drain, loop=asyncio.get_running_loop())
-    await uvicorn_server.serve()
+    await uvicorn_server.serve(sockets=sockets)

@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import socket
 import sys
 from collections.abc import Iterator
 from typing import Any
@@ -60,13 +61,17 @@ from mcp_gentoo import (
     use_flags,
 )
 from mcp_gentoo.auth import StaticTokenVerifier, build_auth_settings
+from mcp_gentoo.bind_plan import BindPlan, parse_bind_host
 from mcp_gentoo.server import (
     MCP_PATH,
     SERVER_NAME,
+    BindError,
     _uvicorn_log_config,
     _uvicorn_log_level,
+    bind_socket_specs,
     build_server,
     build_transport_security,
+    create_bind_sockets,
 )
 
 CONFIG = unit_server_config()
@@ -440,6 +445,81 @@ def test_transport_security_ipv6_config_brackets_the_literal() -> None:
         "http://localhost:*",
         "http://[::1]:*",
     }
+
+
+@pytest.mark.parametrize("host", ["all", "0.0.0.0", "::", "lo"])
+def test_transport_security_non_specific_binds_run_without_the_filter(host: str) -> None:
+    """The widened vocabulary's non-specific binds (ADR 0038): no literal
+    names the allowlist, so DNS-rebinding protection is off and the
+    bearer-token gate stands alone (design decision 4)."""
+    settings = build_transport_security(unit_server_config(host=host))
+    assert settings.enable_dns_rebinding_protection is False
+
+
+# --- the bind plan maps to sockets (wildcard-bind-addresses 3.2) ----------------
+
+
+def test_socket_specs_single_bind_is_uvicorns_job() -> None:
+    """A single bind yields no manual sockets: uvicorn binds the host
+    string itself — the unchanged path."""
+    assert bind_socket_specs(parse_bind_host("127.0.0.1")) == ()
+    assert bind_socket_specs(parse_bind_host("localhost")) == ()
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("0.0.0.0", ((socket.AF_INET, "0.0.0.0", False),)),
+        ("::", ((socket.AF_INET6, "::", True),)),
+        (
+            "all",
+            (
+                (socket.AF_INET, "0.0.0.0", False),
+                (socket.AF_INET6, "::", True),
+            ),
+        ),
+    ],
+)
+def test_socket_specs_wildcard_kinds(
+    host: str, expected: tuple[tuple[int, str, bool], ...]
+) -> None:
+    """The plan-to-socket mapping is pure: families, flags, socket count —
+    no live socket involved."""
+    specs = bind_socket_specs(parse_bind_host(host))
+    assert [(spec.family, spec.address, spec.v6only) for spec in specs] == list(expected)
+
+
+def test_socket_specs_v6_wildcard_pins_v6only() -> None:
+    """The ``::`` socket carries IPV6_V6ONLY: Linux defaults bindv6only to
+    0, and without the flag ``::`` would silently merge into ``all`` —
+    the spec's "listens on no IPv4 address" would be false."""
+    (spec,) = bind_socket_specs(parse_bind_host("::"))
+    assert spec.v6only is True
+
+
+def test_socket_specs_interface_one_socket_per_address() -> None:
+    """An interface bind yields one socket per enumerated address, the
+    family and the V6ONLY flag following the address."""
+    plan = parse_bind_host("lo")
+    specs = bind_socket_specs(plan)
+    assert len(specs) == len(plan.addresses)
+    for spec, address in zip(specs, plan.addresses, strict=True):
+        assert spec.address == address
+        if ":" in address:
+            assert spec.family == socket.AF_INET6
+            assert spec.v6only is True
+        else:
+            assert spec.family == socket.AF_INET
+            assert spec.v6only is False
+
+
+def test_create_bind_sockets_failure_names_the_value() -> None:
+    """A socket-creation failure aborts loudly with BindError — no silent
+    family fallback. 192.0.2.1 (TEST-NET-1) is not a local address, so the
+    bind fails with a clear, portable reason."""
+    plan = BindPlan(kind="interface", host="test-if", addresses=("192.0.2.1",))
+    with pytest.raises(BindError, match=r"192\.0\.2\.1"):
+        create_bind_sockets(plan, 1337)
 
 
 # --- logging discipline around construction ---------------------------------

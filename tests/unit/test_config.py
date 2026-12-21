@@ -282,19 +282,51 @@ def test_specific_non_loopback_hosts_accepted(tmp_path: Path, host: str) -> None
     assert config.host == host.strip('"')
 
 
-@pytest.mark.parametrize("host", ['"0.0.0.0"', '"::"'])
-def test_wildcard_host_rejected(tmp_path: Path, host: str) -> None:
-    """Wildcard addresses are refused: the Host/Origin allowlist is derived
-    from the configured address, and a wildcard has no derivable allowlist."""
+@pytest.mark.parametrize(
+    ("host", "kind"),
+    [
+        ('"all"', "dual"),
+        ('"0.0.0.0"', "v4-wildcard"),
+        ('"::"', "v6-wildcard"),
+    ],
+)
+def test_wildcard_hosts_accepted(tmp_path: Path, host: str, kind: str) -> None:
+    """The widened vocabulary (ADR 0038): the magic words are accepted and
+    carry their bind-plan kind. The Host/Origin filter runs off for them —
+    the transport-security tests pin that."""
     path = write_config(tmp_path, with_value(COMPLETE, "server", "host", host))
-    with pytest.raises(ConfigError, match="wildcard"):
+    config = load_config(path)
+    assert config.host == host.strip('"')
+    assert config.bind_plan.kind == kind
+    assert config.bind_plan.addresses == ()
+
+
+def test_interface_name_accepted(tmp_path: Path) -> None:
+    """An interface name is accepted when the machine has it — the loader
+    checks existence at load time — and the plan carries the interface's
+    enumerated bindable addresses."""
+    path = write_config(tmp_path, with_value(COMPLETE, "server", "host", '"lo"'))
+    config = load_config(path)
+    assert config.host == "lo"
+    assert config.bind_plan.kind == "interface"
+    assert {"127.0.0.1", "::1"} <= set(config.bind_plan.addresses)
+
+
+@pytest.mark.parametrize("host", ['"nosuchif0"', '"ALL"', '"All"'])
+def test_unknown_interface_refused_naming_the_key(tmp_path: Path, host: str) -> None:
+    """A name that is no magic word (the words match case-sensitively), no
+    address, and no interface of the machine fails startup naming the key —
+    the refusal message carries the whole vocabulary."""
+    path = write_config(tmp_path, with_value(COMPLETE, "server", "host", host))
+    with pytest.raises(ConfigError, match=r"\[server\]\.host"):
         load_config(path)
 
 
 @pytest.mark.parametrize("host", ['"example.com"', '"*"', '"server.local"'])
 def test_hostname_host_rejected(tmp_path: Path, host: str) -> None:
-    """Hostnames beyond ``localhost`` are refused — the key takes an
-    address, not a name to resolve at bind time."""
+    """Hostnames beyond ``localhost`` are refused unless they name one of
+    the machine's interfaces — the key takes an address or an interface
+    name, not a name to resolve at bind time."""
     path = write_config(tmp_path, with_value(COMPLETE, "server", "host", host))
     with pytest.raises(ConfigError, match="specific IP address"):
         load_config(path)
@@ -311,6 +343,24 @@ def test_host_scope_id_rejected(tmp_path: Path) -> None:
     """``::1%lo`` parses as loopback, but the loader refuses scope ids explicitly."""
     path = write_config(tmp_path, with_value(COMPLETE, "server", "host", '"::1%lo"'))
     with pytest.raises(ConfigError, match="scope id"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("host", ["5", "true", "13.37", '["127.0.0.1"]'])
+def test_host_non_string_refused_naming_the_key(tmp_path: Path, host: str) -> None:
+    """The bind-vocabulary requirement pins the non-string refusal: the
+    shape check runs before the vocabulary, failing startup naming the key."""
+    path = write_config(tmp_path, with_value(COMPLETE, "server", "host", host))
+    with pytest.raises(ConfigError, match=r"\[server\]\.host must be a string"):
+        load_config(path)
+
+
+def test_unspecified_address_spelling_refused(tmp_path: Path) -> None:
+    """``::0`` parses as the unspecified address but is not one of the exact
+    magic words — refused naming the key, the wildcard binds stay reachable
+    only through ``all``/``0.0.0.0``/``::`` (ADR 0038)."""
+    path = write_config(tmp_path, with_value(COMPLETE, "server", "host", '"::0"'))
+    with pytest.raises(ConfigError, match=r"\[server\]\.host.*unspecified address"):
         load_config(path)
 
 

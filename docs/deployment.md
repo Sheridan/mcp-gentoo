@@ -72,7 +72,7 @@ with its meaning):
 
 | Section | Key | Unit | Accepted range / values |
 |---|---|---|---|
-| `server` | `host` | bind address | `"localhost"` or a specific IP address; wildcards, scope ids, and hostnames refused |
+| `server` | `host` | bind selection | `localhost`, a specific IP address, `all`, `0.0.0.0`, `::`, or an interface name; scope ids and hostnames that name no interface refused |
 | `server` | `port` | TCP port | 1–65535 |
 | `server` | `token` | bearer credential | non-empty, no surrounding whitespace |
 | `repositories` | `location` | absolute path | non-empty |
@@ -111,6 +111,25 @@ with its meaning):
 | `timeouts` | `netlink` | seconds | 1 and up; time suffixes |
 | `timeouts` | `vcs_probe` | seconds | 1 and up; time suffixes |
 | `timeouts` | `catalog` | seconds | 1 and up; time suffixes |
+
+### Bind address
+
+`server.host` names what the service binds — the full vocabulary lives in
+the table above and in the commented
+`deployment/config.example.toml`. Two things worth stating plainly
+([ADR 0038](adr/0038-wildcard-bind-vocabulary.md)):
+
+- **The Host/Origin posture splits by bind kind.** Specific-address binds
+  keep the derived Host/Origin allowlist — the loopback defaults plus the
+  configured address (see [Reverse proxies](#reverse-proxies)). The
+  `all`, `0.0.0.0`, `::`, and interface binds run **without** Host/Origin
+  filtering: no literal names the allowlist, so the bearer-token gate
+  (`401` before any MCP processing) is their sole access control.
+- **The address set is a startup snapshot.** An interface bind — and any
+  bind to a dynamic address — captures the machine's addresses at
+  startup: an address that expires or rotates (a DHCP lease, a SLAAC
+  privacy address) stops receiving new connections until the service
+  restarts.
 
 ### Credential
 
@@ -293,7 +312,7 @@ from observed usage
 ([ADR 0013](adr/0013-filesystem-sandbox-removal.md)). The interim guards
 are the server's own: the protection model (the built-in minimum plus the
 `[protected_paths]` configuration), the hard-coded rules for `/` and the
-server's own configuration file, the specific-address bind rule, and the
+server's own configuration file, the bind-address validation, and the
 bearer token. Every mutation is audited to journald — path, operation, outcome.
 
 The unit carries no credential and no `EnvironmentFile=`: the single
@@ -344,14 +363,18 @@ Whether a reverse proxy (nginx or anything else) sits in front of the service
 is the administrator's decision. The constraint that must not be hidden:
 
 **A proxy serving a real hostname must present a `Host` the server
-accepts.** The server's DNS-rebinding protection accepts requests whose
-`Host` addresses the configured bind address (`server.host`) or a loopback
-address, and refuses others with a `421` whose reason appears only in the
-server log. A proxy that passes `Host: real.example.com` through therefore
-gets a `421` — configure the proxy to rewrite the `Host` header to the bind
-address (or loopback) before forwarding.
+accepts.** For a specific-address bind, the server's DNS-rebinding
+protection accepts requests whose `Host` addresses the configured bind
+address (`server.host`) or a loopback address, and refuses others with a
+`421` whose reason appears only in the server log. A proxy that passes
+`Host: real.example.com` through therefore gets a `421` — configure the
+proxy to rewrite the `Host` header to the bind address (or loopback)
+before forwarding. The `all`, `0.0.0.0`, `::`, and interface binds perform
+no Host/Origin validation
+([ADR 0038](adr/0038-wildcard-bind-vocabulary.md)) — for those, any `Host`
+is processed and the bearer token is the gate.
 
-The allowlist is **derived from the bind address**
+The allowlist (specific-address binds) is **derived from the bind address**
 (`src/mcp_gentoo/server.py`), deliberately not configuration keys: it is
 computed from the configured `server.host` plus the loopback defaults, so
 it cannot contradict the bind. Read this section before pointing a proxy at

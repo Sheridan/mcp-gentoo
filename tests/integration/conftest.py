@@ -58,12 +58,21 @@ class LiveServer:
     stdout_path: Path
     stderr_path: Path
     data_dir: Path
+    connect_host: str | None = None
+    """The address clients dial when it differs from the configured *host*:
+    a wildcard or interface bind is reached through a concrete address
+    (``127.0.0.1``, ``::1``, or the interface's own address)."""
     session_id: str | None = None
     """The session the factory opened, or ``None`` when started without one."""
 
     @property
+    def dial_host(self) -> str:
+        """The address to connect to: *connect_host* when given, else *host*."""
+        return self.connect_host if self.connect_host is not None else self.host
+
+    @property
     def base_url(self) -> str:
-        host = f"[{self.host}]" if ":" in self.host else self.host
+        host = f"[{self.dial_host}]" if ":" in self.dial_host else self.dial_host
         return f"http://{host}:{self.port}"
 
     @property
@@ -353,10 +362,13 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
 
     Keyword args:
         token: Credential for the generated configuration.
-        host: Bind address — a specific address the loader accepts
-            (``localhost`` or a specific IP, loopback or not); an address
+        host: Bind selection the loader accepts — ``localhost``, a specific
+            IP, ``all``, ``0.0.0.0``, ``::``, or an interface name; a value
             the loader refuses fails startup, which is itself a testable
             outcome (pass ``wait_ready=False``).
+        connect_host: The address clients dial when the configured *host*
+            is not itself dialable (a wildcard or interface bind): the
+            test's URLs go through it.
         port: Bind port; a free ephemeral port by default.
         wait_ready: Block until the health route answers (``False`` for
             configurations that must fail startup).
@@ -379,6 +391,7 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
         *,
         token: str = TEST_TOKEN,
         host: str = "127.0.0.1",
+        connect_host: str | None = None,
         port: int | None = None,
         wait_ready: bool = True,
         config_text: str | None = None,
@@ -425,6 +438,7 @@ def start_server(tmp_path: Path) -> Iterator[Callable[..., LiveServer]]:
             stdout_path=stdout_path,
             stderr_path=stderr_path,
             data_dir=data_dir,
+            connect_host=connect_host,
         )
         started.append(server)
         if wait_ready:

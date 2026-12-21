@@ -86,7 +86,13 @@ select = [
 # - S603: fixed-argv subprocess is the project's core function, behind the
 #   ADR 0012/0016/0019 seams; argv is built internally from typed data,
 #   never from untrusted input, and no shell is involved.
+# - S104: the wildcard bind vocabulary (ADR 0038) — "0.0.0.0" and "::" in
+#   server.py's socket specs and bind_plan.py's magic-word parse are the
+#   operator's explicit choice in server.host, not an accidental
+#   all-interface bind.
 "src/mcp_gentoo/auth.py" = ["S105"]
+"src/mcp_gentoo/bind_plan.py" = ["S104"]
+"src/mcp_gentoo/server.py" = ["S104"]
 "src/mcp_gentoo/config.py" = ["S105"]
 "src/mcp_gentoo/file_tools.py" = ["S101"]
 "src/mcp_gentoo/host_info.py" = ["S603"]

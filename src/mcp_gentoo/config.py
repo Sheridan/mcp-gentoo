@@ -66,13 +66,13 @@ There is no default credential and no environment-variable channel.
 
 from __future__ import annotations
 
-import ipaddress
 import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from mcp_gentoo.bind_plan import BindPlan, parse_bind_host
 from mcp_gentoo.logging_setup import LOG_LEVEL_NAMES
 
 PRODUCTION_CONFIG_PATH = Path("/etc/portage/mcp-gentoo.toml")
@@ -378,10 +378,15 @@ class ServerConfig:
     ``liveness_window_seconds`` carry their sections' validated values for
     the entry point to bridge into the tool modules. ``log_level`` is the
     ``[logging]`` level name (lower-cased); ``data_dir`` is the ``[paths]``
-    root the daemon keeps its persistent state under.
+    root the daemon keeps its persistent state under. ``bind_plan`` is the
+    normalized bind selection ``host`` names (design decision 2 of the
+    ``wildcard-bind-addresses`` change) — the serve path and the
+    transport-security posture act on the plan, the display and the
+    auth-URL derivation on the string.
     """
 
     host: str
+    bind_plan: BindPlan
     port: int
     token: str = field(repr=False)
     repos_base: str
@@ -413,9 +418,9 @@ def load_config(path: Path) -> ServerConfig:
         ConfigError: If the file is missing or unreadable, is not valid TOML,
             is missing or carries an unsupported section or key, or holds a
             value the server must not start with — including an empty
-            credential, a wildcard or non-address bind host, an out-of-range
-            port, a malformed unit suffix, or a protected-path pattern that
-            cannot compile.
+            credential, a bind host outside the accepted vocabulary, an
+            out-of-range port, a malformed unit suffix, or a protected-path
+            pattern that cannot compile.
     """
     try:
         raw = path.read_bytes()
@@ -433,7 +438,7 @@ def load_config(path: Path) -> ServerConfig:
 
     data = _check_top_level(path, data)
     server = _require_table(path, data, _SERVER_SECTION)
-    host = _validate_host(path, server)
+    bind_plan = _validate_host(path, server)
     port = _validate_port(path, server)
     token = _validate_token(path, server)
     repositories = _require_table(path, data, _REPOSITORIES_SECTION)
@@ -466,7 +471,8 @@ def load_config(path: Path) -> ServerConfig:
     )
     timeouts = _validate_timeouts(path, data)
     return ServerConfig(
-        host=host,
+        host=bind_plan.host,
+        bind_plan=bind_plan,
         port=port,
         token=token,
         repos_base=repos_base,
@@ -595,43 +601,31 @@ def _validate_count(path: Path, section: str, key: str, value: Any) -> int:
     return value
 
 
-def _validate_host(path: Path, section: dict[str, Any]) -> str:
-    """Validate ``server.host``: a specific bind address only.
+def _validate_host(path: Path, section: dict[str, Any]) -> BindPlan:
+    """Validate ``server.host`` and derive its bind plan (design decision 1).
 
-    Accepted: ``localhost`` and any specific IP address — IPv4 or IPv6,
-    loopback or a non-loopback interface address (ADR 0037). Wildcard
-    addresses are refused: the Host/Origin allowlist is derived from the
-    configured address, and a wildcard has no derivable allowlist.
-    Hostnames beyond ``localhost`` are refused — the key takes an address,
-    not a name to resolve at bind time.
+    The accepted vocabulary: the reserved magic words ``all``, ``0.0.0.0``,
+    and ``::`` (exact, case-sensitive, never interface lookups);
+    ``localhost``; a specific IP address — IPv4 or IPv6, loopback or a
+    non-loopback interface address (ADR 0037); or the name of a network
+    interface the machine has, expanded at load time into the interface's
+    bindable addresses (ADR 0038). The interface-existence check runs here,
+    at load time — the loader's fail-fast style, one error path for every
+    bad value.
+
+    Refused, startup fails naming the key: IPv6 scope ids, non-string
+    values, hostnames that are not names of the machine's interfaces, and
+    interfaces that yield no bindable address. The vocabulary itself lives
+    in :func:`mcp_gentoo.bind_plan.parse_bind_host`; its messages follow
+    the key name and are wrapped into the file-and-key refusal here.
     """
     host = section["host"]
     if not isinstance(host, str):
         raise ConfigError(f"configuration file {path}: [{_SERVER_SECTION}].host must be a string")
-    if "%" in host:
-        # ipaddress parses scope ids, so "::1%lo" is a valid address with a
-        # scope; the service binds plain address literals, and a scope id
-        # makes the bind interface-specific for no benefit here.
-        raise ConfigError(
-            f"configuration file {path}: [{_SERVER_SECTION}].host {host!r} must not carry "
-            "an IPv6 scope id; the service binds plain address literals only"
-        )
-    if host == "localhost":
-        return host
     try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        raise ConfigError(
-            f"configuration file {path}: [{_SERVER_SECTION}].host must be 'localhost' or a "
-            f"specific IP address (loopback or an interface address); got {host!r}"
-        ) from None
-    if address.is_unspecified:
-        raise ConfigError(
-            f"configuration file {path}: [{_SERVER_SECTION}].host {host!r} is a wildcard address; "
-            "the service binds a specific address only — configure 'localhost', a loopback "
-            "address, or a specific interface address"
-        )
-    return host
+        return parse_bind_host(host)
+    except ValueError as exc:
+        raise ConfigError(f"configuration file {path}: [{_SERVER_SECTION}].host {exc}") from None
 
 
 def _validate_port(path: Path, section: dict[str, Any]) -> int:

@@ -54,17 +54,22 @@ because a journal write destroys nothing on the host.
 """
 
 _INSTRUCTIONS = (
-    "Session {session} opened. Every host change you make in this session is "
-    "recorded automatically to history/{session}/tools_called.json. The "
-    "session spans the user's whole request — every task and change it "
-    "involves. Stay in it, and call close_session only when that request is "
-    "fully fulfilled; closing after individual changes fragments the journal.\n"
+    "Session {session} opened. Every host change you make is recorded "
+    "automatically — you never write journal files yourself. The session "
+    "spans the user's whole request — every task and change it involves. "
+    "Stay in it, and call close_session when you are about to report the "
+    "request's completion to the user. Decide that once: there is no "
+    "fulfillment state to check beyond your own work. If the user returns "
+    "with more after you have closed, start a new session — an early close "
+    "is cheap, and a journal split in two costs far less than an agent "
+    "that cannot decide when to close.\n"
     "\n"
     "Use add_session_comment to explain any change whose purpose is not "
     "obvious from the change itself — for example, when you act beyond the "
     "user's literal request, or make a change that could easily be mistaken "
     "for a mistake. One comment can cover several changes. You decide what "
-    "counts as important; an extra note is better than a missing one."
+    "counts as important; an extra note is better than a missing one. A "
+    "comment may also land after the close, so one never has to precede it."
 )
 """The annotation duty ``start_session`` returns (design decision 8).
 
@@ -74,6 +79,14 @@ what/when/which-tool even when no comment ever arrives. The close timing
 is scoped to the whole request on purpose: the first-use wording ("call
 close_session when you are done working on the host") was read as per-task
 closure and fragmented the journal (design decision 8, revision note).
+
+The close trigger was revised a second time (reword-loop-prone-guidance):
+the first revision's unfalsifiable fulfillment criterion invited
+open-ended re-evaluation — "is it fulfilled?" has no answer a client can
+check — so the text now names an observable event instead: close when
+about to report the request's completion, decided once, with recording
+stated automatic and an early close stated cheap. The scope sentence
+(the whole request) stays; the fear framing around it goes.
 """
 
 
@@ -102,12 +115,12 @@ def handle_start_session() -> dict[str, Any]:
 
     A session spans the user's whole request: the tasks, the changes, and
     the verification that fulfill it. Stay in the session across all of
-    them — closing after individual changes fragments the journal, and a
-    fulfilled request has nothing left to journal. Only one session is
-    active at a time — a second start while one runs reports
-    ``session_already_active`` naming the running session. The result
-    carries the session id and the instruction text: what
-    ``add_session_comment`` is for and when to call ``close_session``.
+    them, and call ``close_session`` when you are about to report the
+    request's completion — decide that once. Only one session is active at
+    a time — a second start while one runs reports ``session_already_active``
+    naming the running session. The result carries the session id and the
+    instruction text: what ``add_session_comment`` is for and when to call
+    ``close_session``.
 
     Statuses: ``ok``; ``session_already_active``.
 
@@ -139,13 +152,15 @@ def handle_start_session() -> dict[str, Any]:
 def handle_close_session() -> dict[str, Any]:
     """Close the active session and report how much it recorded.
 
-    Close only when the user's whole request is fulfilled: a session spans
-    every change the request involves, and closing early fragments the
-    journal into pieces no single comment can explain. Closing ends the
-    session's authorship: further mutations refuse with ``no_active_session``
-    until a new session starts. The summary counts the recorded calls and
-    the comments. Comments may still arrive after the close (the annotation
-    duty outlives the session); they never reopen it.
+    Close when you are about to report the user's request completion —
+    decide that once, do not re-verify. The session spans the whole
+    request, so closing between its individual changes is not the default;
+    but an early close is recoverable: if work continues, start a new
+    session. Closing ends the session's authorship: further mutations
+    refuse with ``no_active_session`` until a new session starts. The
+    summary counts the recorded calls and the comments. Comments may still
+    arrive after the close (the annotation duty outlives the session);
+    they never reopen it.
 
     Statuses: ``ok``; ``no_active_session`` (query-conventions: no session
     is active, so there is nothing to close).

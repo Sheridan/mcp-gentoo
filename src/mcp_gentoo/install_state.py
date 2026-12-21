@@ -60,8 +60,7 @@ INSTALL_IN_PROGRESS_REASON = (
     "an install, update, pretend, uninstall, or depclean run is already in "
     "progress; this daemon keeps a single run slot — poll the status tool of "
     "the run's kind (install_status, uninstall_status for an uninstall run, "
-    "or depclean_status for a depclean run) for its progress, or wait for it "
-    "to finish"
+    "or depclean_status for a depclean run) for its progress"
 )
 """The LLM-phrased reason carried with the :data:`INSTALL_IN_PROGRESS` refusal."""
 

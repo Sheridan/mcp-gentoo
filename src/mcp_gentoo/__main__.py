@@ -48,7 +48,7 @@ from mcp_gentoo import (
 )
 from mcp_gentoo.config import DEFAULT_LOG_LEVEL, PRODUCTION_CONFIG_PATH, ConfigError, load_config
 from mcp_gentoo.logging_setup import setup_logging
-from mcp_gentoo.server import build_server, serve
+from mcp_gentoo.server import BindError, build_server, serve
 
 logger = logging.getLogger("mcp_gentoo")
 
@@ -81,10 +81,13 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         ``0`` on a clean shutdown or interruption, ``1`` when startup failed
         because the configuration is missing, malformed, or unsafe to serve
-        from (an empty credential, an invalid bind address, an invalid log
-        level), or because the host's Portage failed the compatibility gate
-        (the report names every discrepancy). A bind failure exits with
-        uvicorn's own non-zero code (``3``).
+        from (an empty credential, a bind host outside the accepted
+        vocabulary, an invalid log level), because a wildcard or interface
+        bind could not be bound (the error names the value and the
+        reason), or because the host's Portage failed the compatibility
+        gate (the report names every discrepancy). A listen failure on a
+        specific-address bind exits with uvicorn's own non-zero code
+        (``3``).
     """
     args = _parse_args(argv)
 
@@ -213,6 +216,12 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         asyncio.run(serve(server, config))
+    except BindError as exc:
+        # A wildcard or interface bind that cannot be bound aborts startup
+        # loudly, before serving — no silent family fallback (design
+        # decision 2 of the wildcard-bind-addresses change).
+        logger.fatal("startup failed: %s", exc)
+        return 1
     except KeyboardInterrupt:
         # uvicorn re-raises the captured signal after a graceful shutdown,
         # so this also fires on a normal Ctrl+C; a signal before uvicorn's

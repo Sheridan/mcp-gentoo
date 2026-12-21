@@ -84,6 +84,7 @@ nav:
       - "0035 — change-per-branch with PR integration": adr/0035-git-branch-workflow.md
       - "0036 — agent-assisted merging under operator gates": adr/0036-agent-assisted-merging.md
       - "0037 — the administrator chooses the bind address": adr/0037-administrator-chosen-bind-address.md
+      - "0038 — the wildcard bind vocabulary": adr/0038-wildcard-bind-vocabulary.md
 
 markdown_extensions:
   - toc:

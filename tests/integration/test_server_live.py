@@ -8,9 +8,12 @@ than mocked — the behaviour under test is the SDK's middleware ordering.
 The suite covers, against a real ``python -m mcp_gentoo`` process:
 
 - the unauthenticated gate (401 before any MCP processing);
-- transport security (421 foreign ``Host``, 403 foreign ``Origin``);
-- the bind address — loopback sockets, the wildcard refusal, and a
-  non-loopback bind, all observed on the listening socket itself;
+- transport security (421 foreign ``Host``, 403 foreign ``Origin``) for
+  specific-address binds, and the filter-off posture for wildcard and
+  interface binds;
+- the bind selection — loopback sockets, the wildcard binds (``all``,
+  ``0.0.0.0``, ``::``), an interface-name bind, and a non-loopback bind,
+  all observed on the listening socket itself;
 - startup refusal without a usable configuration;
 - the bare health route;
 - the stderr-only rule and the no-credential-in-the-log rule.
@@ -26,6 +29,7 @@ the same pattern extends: a rejected request must never reach a handler.
 from __future__ import annotations
 
 import asyncio
+import os
 import socket
 from collections.abc import Callable
 from typing import Any
@@ -41,6 +45,8 @@ from conftest import (
 )
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+
+from mcp_gentoo.bind_plan import enumerate_interface_addresses
 
 MCP_JSONRPC_BODY = (
     b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":'
@@ -195,13 +201,150 @@ def test_ipv6_loopback_socket(start_server: Callable[..., LiveServer]) -> None:
     assert "::" not in addresses
 
 
-def test_startup_refuses_a_wildcard_bind_address(start_server: Callable[..., LiveServer]) -> None:
-    """The configuration layer rejects wildcard hosts, so the server never
-    listens on one (the risk mitigation design decision 3 promises)."""
-    server = start_server(host="0.0.0.0", wait_ready=False)
+def test_ipv4_wildcard_bind_serves(start_server: Callable[..., LiveServer]) -> None:
+    """``0.0.0.0``: every IPv4 address, and no IPv6 (the spec's scenario —
+    ADR 0038 replaced the old wildcard refusal)."""
+    server = start_server(host="0.0.0.0", connect_host="127.0.0.1")
+    wait_until_listening(server.port)
+    addresses = listening_addresses(server.port)
+    assert "0.0.0.0" in addresses
+    assert not [address for address in addresses if ":" in address]
+    assert httpx2.get(server.health_url).status_code == 200
+
+
+def test_ipv6_wildcard_bind_listens_on_ipv6_only(start_server: Callable[..., LiveServer]) -> None:
+    """``::``: every IPv6 address, and no IPv4 — the ``IPV6_V6ONLY`` pin
+    makes the spec's "listens on no IPv4 address" true (design decision 2;
+    Linux defaults ``bindv6only`` to 0, so the flag is load-bearing)."""
+    server = start_server(host="::", connect_host="::1")
+    wait_until_listening(server.port)
+    addresses = listening_addresses(server.port)
+    assert "::" in addresses
+    assert not [address for address in addresses if ":" not in address]
+    assert httpx2.get(server.health_url).status_code == 200
+
+
+def test_all_bind_reaches_loopback_and_the_network_address(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    """``all``: both wildcard families; reachable through ``127.0.0.1``
+    and through the machine's non-loopback address (the SLIRP address in
+    the VM)."""
+    address = discover_non_loopback_ipv4()
+    if address is None:
+        pytest.skip("the machine has no non-loopback IPv4 address")
+    server = start_server(host="all", connect_host="127.0.0.1")
+    wait_until_listening(server.port)
+    addresses = listening_addresses(server.port)
+    assert "0.0.0.0" in addresses
+    assert "::" in addresses
+    assert httpx2.get(server.health_url).status_code == 200
+    network_health = f"http://{address}:{server.port}/health"
+    assert httpx2.get(network_health).status_code == 200
+
+
+def test_wildcard_bind_does_not_filter_host_or_origin(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    """The filter-off posture (design decision 4): a foreign ``Host`` with
+    a valid credential processes — no ``421``/``403`` — and a credential-less
+    request still gets ``401``: the token gate stands alone."""
+    server = start_server(host="0.0.0.0", connect_host="127.0.0.1")
+    status, body = raw_http_request(
+        server.port,
+        headers={
+            "Content-Type": "application/json",
+            # What every real MCP client sends; the SDK's protocol-level
+            # Accept check answers 406 without it — a check that lives
+            # behind transport security, in the app handler, and is not
+            # part of the Host/Origin posture under test.
+            "Accept": "application/json, text/event-stream",
+            "Authorization": f"Bearer {server.token}",
+        },
+        body=MCP_JSONRPC_BODY,
+        host_header="evil.example.com",
+    )
+    assert status == 200
+    assert b'"jsonrpc"' in body
+    status, _ = raw_http_request(
+        server.port,
+        headers={"Content-Type": "application/json"},
+        body=MCP_JSONRPC_BODY,
+        host_header="evil.example.com",
+    )
+    assert status == 401
+
+
+def discover_test_interface() -> str | None:
+    """A non-loopback interface name of the running machine, or ``None``.
+
+    Discovered at runtime through ``/sys/class/net`` — the VM's SLIRP NIC
+    name is not stable between ``enp0s2`` and ``eth0``, so no name is ever
+    hardcoded (the design's verified constraint).
+    """
+    for name in sorted(os.listdir("/sys/class/net")):
+        if name != "lo":
+            return name
+    return None
+
+
+def test_interface_bind_serves_the_interfaces_addresses(
+    start_server: Callable[..., LiveServer],
+) -> None:
+    """An interface name binds the interface's bindable addresses — the
+    link-local one never — and the token gate stands alone: a foreign
+    ``Host`` with a valid credential processes, no credential gets ``401``."""
+    interface = discover_test_interface()
+    if interface is None:
+        pytest.skip("the machine has no non-loopback interface")
+    bindable = enumerate_interface_addresses(interface)
+    dial = next((address for address in bindable if ":" not in address), None)
+    if dial is None:
+        pytest.skip(f"interface {interface} carries no bindable IPv4 address")
+    server = start_server(host=interface, connect_host=dial)
+    wait_until_listening(server.port)
+    addresses = listening_addresses(server.port)
+    # The interface's address is bound; no wildcard is; the link-local
+    # address the NIC carries alongside it never is.
+    assert dial in addresses
+    assert "0.0.0.0" not in addresses
+    assert "::" not in addresses
+    assert not [address for address in addresses if address.startswith("fe80")]
+    # The filter-off posture: a foreign Host with the valid credential
+    # processes; without one the gate answers 401. The Accept header is
+    # what every real MCP client sends (see the wildcard test's note).
+    status, body = raw_http_request(
+        server.port,
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "Authorization": f"Bearer {server.token}",
+        },
+        body=MCP_JSONRPC_BODY,
+        host_header="evil.example.com",
+        connect_host=dial,
+    )
+    assert status == 200
+    assert b'"jsonrpc"' in body
+    status, _ = raw_http_request(
+        server.port,
+        headers={"Content-Type": "application/json"},
+        body=MCP_JSONRPC_BODY,
+        host_header="evil.example.com",
+        connect_host=dial,
+    )
+    assert status == 401
+
+
+def test_startup_refuses_an_unknown_interface(start_server: Callable[..., LiveServer]) -> None:
+    """An interface the machine does not have fails startup naming the key —
+    the server listens on no address."""
+    server = start_server(host="nosuchif0", wait_ready=False)
     exit_code = server.process.wait(timeout=20)
     assert exit_code == 1
-    assert "loopback" in server.stderr_text()
+    stderr = server.stderr_text()
+    assert "nosuchif0" in stderr
+    assert "[server].host" in stderr
     assert not listening_addresses(server.port)
 
 

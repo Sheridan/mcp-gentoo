@@ -1,0 +1,32 @@
+# Tasks
+
+## 1. Config loader: the bind vocabulary
+
+- [x] 1.1 Rework `_validate_host` in `src/mcp_gentoo/config.py` per design decision 1: accept `all`, `0.0.0.0`, `::` as reserved case-sensitive magic words; accept `localhost` and specific IP literals as today; accept a name for which `socket.if_nametoindex` succeeds as an interface name; keep refusing scope ids, non-strings, and everything else, with the error message naming the whole vocabulary. Derive the normalized bind plan (design decision 2) and expose it to the server code. Verification: unit tests in `tests/unit/test_config.py` — `test_wildcard_host_rejected` inverted to acceptance; `all`, `0.0.0.0`, `::`, and `lo` (interface) accepted; `nosuchif0` and `ALL` refused naming the key; scope-id and foreign-hostname values are still refused (update the foreign-hostname test's match string if the new error message rewords it — the rejection behavior is unchanged).
+- [x] 1.2 Update the `server.host` comment in `deployment/config.example.toml`: the full vocabulary (`localhost`, a specific address, `all`, `0.0.0.0`, `::`, an interface name); wildcard/interface binds run without the Host/Origin filter — the bearer token is the gate; the default stays loopback. Verification: the strict-loader unit test that consumes the example stays green; the shipped example still passes the loader unchanged in its key set.
+
+## 2. Transport security per bind kind
+
+- [x] 2.1 Split `build_transport_security` in `src/mcp_gentoo/server.py` on the bind-plan kind (design decision 4): `single` keeps the derived allowlist (loopback defaults + configured address); wildcard and interface kinds get `enable_dns_rebinding_protection=False`. Verification: unit tests in `tests/unit/test_server.py` — the existing specific-bind allowlist tests (`127.0.0.1`, `10.0.0.16`, `::1`) stay green; `all`, `0.0.0.0`, `::`, and interface configs come back with protection off.
+- [x] 2.2 Update `docs/access.md`: the Host/Origin gate item states its scope — the derived allowlist applies to specific-address binds, while `all`, `0.0.0.0`, `::`, and interface binds run without Host/Origin filtering and the token gate stands alone; keep and extend the no-TLS risk callout for the widened surface. Verification: `make doc` builds with `--strict`; manual review that no line of `docs/access.md` claims universal Host filtering.
+
+## 3. Socket creation and the serve path
+
+- [x] 3.1 Implement interface-address enumeration via ctypes `getifaddrs` (design decision 3): IPv6 keeps `2000::/3`, `fc00::/7`, and `::1/128`, drops `fe80::/10`; IPv4 drops `169.254.0.0/16`; an interface that exists but yields zero bindable addresses fails startup naming the key. Verification: unit tests against the live host — `lo` enumerates including `127.0.0.1` and `::1` (superset assertion, not exact equality); pure filter tests keep a `2001:db8::1`-style global and an `fd00::1`-style ULA and drop `fe80::` and `169.254.x` addresses.
+- [x] 3.2 Rework `serve()` to create sockets per the bind plan and run uvicorn on them (design decision 2): `single` keeps today's `uvicorn.Config(host=...)` path untouched; `0.0.0.0` → one `AF_INET` wildcard socket; `::` → one `AF_INET6` socket with `IPV6_V6ONLY=1`; `all` → both; interface → one socket per enumerated address; sockets go through `Server.serve(sockets=[...])`; a socket-creation failure aborts startup with a clear error. Verification: unit tests assert the plan-to-socket mapping (families, flags, socket count) without binding live sockets; `make check` is green.
+- [x] 3.3 Integration tests in `tests/integration/test_server_live.py` (VM only): invert `test_startup_refuses_a_wildcard_bind_address` into a wildcard-bind-serves test; add `::` (listens on IPv6, not on IPv4), `all` (reachable through `127.0.0.1` and through the SLIRP address), interface-name bind with runtime NIC discovery via `/sys/class/net` excluding `lo` (never hardcode `eth0`/`enp0s2` — the VM naming is unstable), filter-off observation (foreign `Host` + valid credential processes; no credential → `401`), and unknown interface → exit 1 naming the key. Verification: `make qemu_test` is green — the suite runs only in the VM (ADR 0014), never on the host.
+
+## 4. ADRs and operator docs
+
+- [x] 4.1 Write ADR 0038 in `docs/adr/`: the widened vocabulary, the filter-off posture for non-specific binds with its accepted risk (bearer token alone over cleartext HTTP), the global+ULA enumeration rule, `IPV6_V6ONLY` for `::`, and the supersession of ADR 0037's wildcard refusal — 0037's other commitments survive. Verification: `make doc` builds with `--strict`; the ADR is short, numbered, and in English per project convention.
+- [x] 4.2 Add an inline superseded note to ADR 0014's socat-bridge rationale: the bridge's reason is now hostfwd reachability (SLIRP delivers only to non-loopback guest addresses) plus running the shipped example config as-is; the harness shape is unchanged. Verification: the note is present next to the stale claim; `make doc` builds with `--strict`.
+- [x] 4.3 Update `docs/deployment.md` (the `server.host` table row and the Host/Origin derivation prose) and `INSTALL.md` (the host guidance in "Configure the service"): the new vocabulary, the posture split by bind kind, and the dynamic-address lifetime caveat — an interface bind snapshots at startup, and addresses that expire or rotate stop receiving new connections until restart. Verification: `make doc` builds with `--strict`; manual review that no page claims wildcards are refused or that the Host/Origin allowlist applies to every bind.
+
+## 5. Final verification
+
+- [x] 5.1 Full gates: `make check` green (ruff, strict mypy, unit suite) and `make qemu_test` green (integration in the VM) after every group above has landed. Verification: both commands exit 0; the strict-loader test that consumes `deployment/config.example.toml` passes unchanged.
+
+## Workflow follow-up
+
+- Archive the change once the project's review requirements are satisfied; the `push-and-pr` lifecycle action then commits, pushes, and opens the PR — merging stays human-only.
+- The QEMU simplification (dropping the socat bridge and binding the VM service directly on a wildcard) is deferred to a separate change by decision — recorded in ADR 0038, not part of this one.

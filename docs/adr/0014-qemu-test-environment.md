@@ -55,7 +55,12 @@ below ~128 MB (verified by spike).
 **External MCP access keeps the loopback-only posture.** The config loader
 rejects wildcard binds, so a socat bridge inside the VM (0.0.0.0:1339 →
 127.0.0.1:1337) plus the hostfwd tunnel exposes the service without loosening
-the server. `make qemu_connect_info` prints the endpoints.
+the server (rationale superseded — change `wildcard-bind-addresses`,
+ADR 0038: the loader now accepts wildcard binds; the bridge's reason is
+hostfwd reachability — QEMU's SLIRP delivers only to non-loopback guest
+addresses — plus running the shipped example config as-is; the harness shape
+is unchanged, and dropping the bridge is deferred to a separate change).
+`make qemu_connect_info` prints the endpoints.
 
 Consequences: `make qemu_test` is the single integration tier — `make test`
 and `make check` run the unit tests only, on the host; unit tests stay

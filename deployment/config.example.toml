@@ -31,13 +31,19 @@
 # code-side overrides and fallbacks — the documented exceptions (ADR 0033).
 
 [server]
-# Bind address. The service listens on this address; the default and the
-# shipped value are loopback. Accepted: "localhost" or a specific IP
-# address (loopback or a non-loopback interface address); wildcard
-# addresses, IPv6 scope ids, and hostnames are refused. A non-loopback
-# value exposes the API to the network — the server carries no TLS, so
-# protecting the address:port combination (firewall, VPN, TLS proxy) is
-# the administrator's job (ADR 0037, docs/access.md).
+# Bind address. The service listens on what this value names; the default
+# and the shipped value are loopback. Accepted vocabulary: "localhost"; a
+# specific IP address (IPv4 or IPv6, loopback or a non-loopback interface
+# address); "all" (every address of the machine, IPv4 and IPv6);
+# "0.0.0.0" (every IPv4 address); "::" (every IPv6 address); or the name
+# of a network interface of this machine (all of its bindable addresses —
+# link-local ones are skipped). IPv6 scope ids, hostnames that name no
+# interface, and other values are refused. A non-loopback value exposes
+# the API to the network — the server carries no TLS, so protecting the
+# address:port combination (firewall, VPN, TLS proxy) is the
+# administrator's job. Wildcard and interface binds run WITHOUT the
+# Host/Origin filter — for them the bearer token is the only gate
+# (ADR 0037, ADR 0038, docs/access.md).
 host = "127.0.0.1"
 
 # Listen port. Unit: TCP port. Accepted range: 1-65535.

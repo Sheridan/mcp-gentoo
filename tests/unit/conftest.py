@@ -44,6 +44,7 @@ from mcp_gentoo import (
     toolchains,
     url_fetch,
 )
+from mcp_gentoo.bind_plan import parse_bind_host
 from mcp_gentoo.config import (
     BUILTIN_PROTECTED_PATHS,
     ExtractionConfig,
@@ -223,10 +224,14 @@ def unit_server_config(
     0033), so ``ServerConfig`` has no code defaults and the loader is the
     only ordinary way to build one; tests that need a config object for
     server wiring use this helper instead of writing a TOML. The values
-    mirror the shipped example; only host, port, and token vary.
+    mirror the shipped example; only host, port, and token vary. The bind
+    plan is derived from *host* through the loader's own parser, so a
+    helper-built config carries the plan production would derive.
     """
+    plan = parse_bind_host(host)
     return ServerConfig(
-        host=host,
+        host=plan.host,
+        bind_plan=plan,
         port=port,
         token=token,
         repos_base="/var/db/repos",

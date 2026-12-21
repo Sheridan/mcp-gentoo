@@ -15,7 +15,7 @@ After=network-online.target
 # restrictions from observed usage (docs/adr/0013-filesystem-sandbox-removal.md).
 # The interim guards are the server's own: the protection model (built-in
 # minimum plus the [protected_paths] configuration), the hard-coded rules
-# for / and the configuration file, the specific-address bind rule, and
+# for / and the configuration file, the bind-address validation, and
 # the bearer token.
 Type=exec
 User=root

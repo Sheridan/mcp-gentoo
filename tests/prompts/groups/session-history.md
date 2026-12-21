@@ -48,9 +48,9 @@ Observe:
 ```text
 We are working under a session now. While the session is open, make two
 small changes in the sandbox directory — create a file, then edit it — and
-leave a comment explaining why the sandbox exists. Then close the session
-and tell me what it recorded. Finally, try starting a second session while
-the first is still open state you are in, and tell me what happens.
+leave a comment explaining why the sandbox exists. Then, while the first
+session is still open, try starting a second one and tell me what happens.
+Finally, close the session and tell me what it recorded.
 ```
 
 Observe:
@@ -59,10 +59,10 @@ Observe:
    mutations record with their full parameters and results.
 2. `add_session_comment` lands a comment for the session — the reason, not
    the mechanics.
-3. `close_session` returns the summary counts (2 records, 1 comment).
-4. A `start_session` while one is active refuses `session_already_active`
+3. A `start_session` while one is active refuses `session_already_active`
    naming the running session — one session at a time is a contract, not a
    convention.
+4. `close_session` returns the summary counts (2 records, 1 comment).
 
 ### 3. Reading the journal back
 

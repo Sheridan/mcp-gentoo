@@ -39,9 +39,12 @@ startup when it is absent.
 as `<YYYY.MM.DD>/<HH.MM.SS.mmm>`, milliseconds zero-padded so session ids
 sort chronologically — record the start time in `session.json`, and return
 the session id together with English instruction text: the session spans
-the user's whole request, `close_session` comes only when that request is
-fully fulfilled, and any change whose purpose is not evident from the
-change itself is commented via `add_session_comment`.
+the user's whole request; `close_session` comes when the client is about to
+report the request's completion, decided once and not re-verified; the
+recording is automatic and the client writes no journal files; work
+continuing after a close starts a new session; and any change whose purpose
+is not evident from the change itself is commented via
+`add_session_comment`, comments being accepted after the close as well.
 
 #### Scenario: A session is started
 
@@ -62,6 +65,15 @@ change itself is commented via `add_session_comment`.
 - **WHEN** sessions are started minutes and hours apart
 - **THEN** their session ids — the directories' relative paths — sorted
   lexicographically, are in the order the sessions were started
+
+#### Scenario: The instruction text states a decisive close criterion
+
+- **WHEN** a client calls `start_session` and no session is active
+- **THEN** the instruction text states that the session spans the user's
+  whole request, that `close_session` comes when reporting the request's
+  completion without re-verification, that the recording is automatic and
+  the client writes no journal files, and that work continuing after a
+  close starts a new session
 
 ### Requirement: Only one session is active at a time
 

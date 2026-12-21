@@ -29,12 +29,13 @@ refuses `session_already_active`, naming the running session.
 
 - `start_session` opens the session: the session directory is created, and
   the result carries the id and the instruction text — the session spans
-  the user's whole request, and `close_session` comes only when that
-  request is fully fulfilled.
+  the user's whole request, the recording is automatic (the client never
+  writes journal files), and `close_session` comes when the client is about
+  to report the request's completion — decided once, not re-verified.
 - `close_session` closes the session and returns the summary: the recorded
-  call count and the comment count. Closing after individual changes
-  fragments the journal — a session typically spans many changes, and one
-  comment explains the request, not the step.
+  call count and the comment count. The session spans the whole request, so
+  closing between its individual changes is not the default — but an early
+  close is recoverable: work continuing after a close starts a new session.
 - A session **lapses** 24 hours after the modification of its newest file.
   Liveness derives from the journal alone: a session is active only when
   its directory is the most recent by id, carries no close time, and its

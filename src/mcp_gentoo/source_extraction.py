@@ -686,10 +686,12 @@ def build_cleanup_hint(extracted: Sequence[DistfileResult], scratch_root: str) -
     """The caller's cleanup obligation, as one LLM-readable instruction.
 
     Lists every extracted or already-extracted directory with its size
-    and file count, asks the caller to obtain the user's permission
-    before deleting, and names the delete tool and its recursive form —
-    the scratch root is under ``/tmp`` and is also cleared on reboot
-    (spec: every successful extraction reports the cleanup obligation).
+    and file count, anchored to an observable moment — when the caller
+    reports the extraction results — asks the user for permission
+    before deleting, and names the delete tool and its recursive form.
+    The stakes are stated, not feared: /tmp is also cleared on reboot,
+    and leaving the directories in place is harmless (spec: every
+    successful extraction reports the cleanup obligation).
     """
     if not extracted:
         return None
@@ -700,9 +702,10 @@ def build_cleanup_hint(extracted: Sequence[DistfileResult], scratch_root: str) -
     return (
         "Extracted source tree(s) under "
         f"{scratch_root}: " + "; ".join(lines) + ". "
-        "These are temporary files: /tmp is also cleared on reboot. "
-        "When you are done with them, ask the user for permission and then "
-        "delete each directory with delete_path(recursive=true)."
+        "These are temporary files: /tmp is also cleared on reboot, and "
+        "leaving them in place is harmless. When you report the extraction "
+        "results, ask the user for permission and then delete each "
+        "directory with delete_path(recursive=true)."
     )
 
 

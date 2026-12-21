@@ -189,6 +189,7 @@ def test_tar_gz_extracts_under_the_scratch_root(tmp_path: Path) -> None:
     assert outcome.cleanup_hint is not None
     assert "delete_path" in outcome.cleanup_hint
     assert "/tmp" in outcome.cleanup_hint or str(scratch) in outcome.cleanup_hint
+    assert "harmless" in outcome.cleanup_hint
 
 
 def test_zip_extracts(tmp_path: Path) -> None:

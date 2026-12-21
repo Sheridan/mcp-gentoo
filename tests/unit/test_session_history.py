@@ -50,6 +50,8 @@ def test_start_session_returns_the_id_and_the_duty() -> None:
     assert "add_session_comment" in instructions
     assert "close_session" in instructions
     assert "whole request" in instructions
+    assert "never write journal files" in instructions
+    assert "new session" in instructions
     assert session_journal.current_session() == session
 
 

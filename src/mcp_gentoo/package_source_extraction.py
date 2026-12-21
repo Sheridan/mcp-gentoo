@@ -240,10 +240,12 @@ async def handle_extract_package_source(
 
     **Cleanup obligation:** every extracted entry carries its ``path``,
     ``size_bytes``, and ``file_count``, and a successful call carries a
-    ``cleanup_hint``. These are temporary files under ``/tmp``: when you
-    are done reading them, ask the user for permission, then delete each
-    directory with ``delete_path(recursive=true)``. The tool keeps no
-    registry of what it extracted and never deletes anything itself.
+    ``cleanup_hint``. These are temporary files under ``/tmp``, also
+    cleared on reboot, and leaving them in place is harmless: when you
+    report the extraction results, ask the user for permission, then
+    delete each directory with ``delete_path(recursive=true)``. The tool
+    keeps no registry of what it extracted and never deletes anything
+    itself.
 
     Every distfile of every processed version is accounted for —
     statuses ``extracted``, ``already_extracted``, ``skipped``,

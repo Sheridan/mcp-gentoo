@@ -59,6 +59,9 @@ the server. `make qemu_connect_info` prints the endpoints.
 
 Consequences: `make qemu_test` is the single integration tier — `make test`
 and `make check` run the unit tests only, on the host; unit tests stay
-host-only and Portage-free; the VM runs the existing integration suite
-unmodified (it is environment-agnostic — verified: it passed in the VM
-before the container tier was removed).
+host-only and Portage-free; **the integration suite never runs on the host**
+— invoking `pytest tests/integration` directly on the host is forbidden, the
+VM is its only sanctioned place (a host run reaches real host state — trees,
+services, networks — that the suite must not touch); the VM runs the existing
+integration suite unmodified (it is environment-agnostic — verified: it passed
+in the VM before the container tier was removed).

@@ -338,8 +338,7 @@ the module — and a domain opens only when no existing one fits.
 The service runs as a root systemd daemon on a Gentoo host, configured by a
 single TOML file at `/etc/portage/mcp-gentoo.toml`. The project ships the
 deployment artifacts — the service unit and the fully documented example
-configuration — and does not deploy. The step-by-step production guide,
-including the interim package-install path until the Gentoo ebuild lands, is
+configuration — and does not deploy. The step-by-step production guide is
 [INSTALL.md](INSTALL.md); the artifact reference — credential handling,
 protected paths, fetch bounds, egress, reverse proxies — is
 [docs/deployment.md](docs/deployment.md).

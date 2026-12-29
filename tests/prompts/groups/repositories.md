@@ -49,7 +49,9 @@ Observe:
    unsynced repository is noted as needing a sync.
 3. An unknown repository returns `repository_not_found` with a reason.
 4. `sync_status` reports `idle` when nothing has run — and stays callable
-   at all times, including mid-sync.
+   at all times, including mid-sync. A sync the previous daemon's shutdown
+   interrupted is reported as `interrupted`, with the targeted repositories
+   and the recovery line (ADR 0039), until a new sync replaces it.
 
 ### 2. The catalog — needs network
 

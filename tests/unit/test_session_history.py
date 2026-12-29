@@ -63,6 +63,77 @@ def test_a_second_start_refuses_and_names_the_active_session() -> None:
     assert session_journal.current_session() == session
 
 
+# --- the refusal's recall digest (interrupt-runs-on-shutdown, task 3.1) -------------------
+
+
+def test_the_refusal_recalls_the_session_within_the_bound() -> None:
+    """The digest: the eight newest recorded calls, newest first, plus the total."""
+    session = _start()
+    for index in range(10):
+        session_journal.record_call(
+            session, f"tool_{index}", {"i": index}, {"status": "ok", "i": index}
+        )
+    result = session_history.handle_start_session()
+    assert result["status"] == "session_already_active"
+    recall = result["recall"]
+    assert recall["total_records"] == 10
+    recent = recall["recent_calls"]
+    assert len(recent) == 8  # the bound
+    assert [entry["tool"] for entry in recent] == [f"tool_{i}" for i in range(9, 1, -1)]
+    assert all(entry["finished"] is True for entry in recent)
+    assert all(isinstance(entry["time"], str) and "T" in entry["time"] for entry in recent)
+    # The refusal states the choice and points at the deep readers.
+    assert "close_session" in result["reason"]
+    assert "get_session_record" in result["reason"]
+    assert "get_session_meta" in result["reason"]
+
+
+def test_the_refusal_highlights_an_interrupted_run_inline() -> None:
+    """The newest finished record carrying an interrupted result rides inline."""
+    from mcp_gentoo import interrupted_runs
+
+    session = _start()
+    record_id = session_journal.record_call(
+        session,
+        "install_packages",
+        {"targets": ["app-misc/hello"]},
+        {"status": "started"},
+        finished=False,
+    )
+    payload = interrupted_runs.interrupted_payload(
+        kind="install",
+        targets=("app-misc/hello",),
+        started_at=1767000000.0,
+        interrupted_at=1767000300.0,
+        recovery=interrupted_runs.PACKAGE_RECOVERY,
+    )
+    session_journal.finalize_record(session, record_id, payload)
+    result = session_history.handle_start_session()
+    recall = result["recall"]
+    highlighted = recall["interrupted_run"]
+    assert highlighted is not None
+    assert highlighted["kind"] == "install"
+    assert highlighted["targets"] == ["app-misc/hello"]
+    assert highlighted["recovery"] == interrupted_runs.PACKAGE_RECOVERY
+    assert highlighted["interrupted_at"] is not None
+
+
+def test_the_success_path_carries_no_digest() -> None:
+    result = session_history.handle_start_session()
+    assert result["status"] == "ok"
+    assert "recall" not in result
+
+
+def test_a_session_with_no_records_recalls_emptily() -> None:
+    _start()
+    result = session_history.handle_start_session()
+    assert result["status"] == "session_already_active"
+    recall = result["recall"]
+    assert recall["recent_calls"] == []
+    assert recall["total_records"] == 0
+    assert recall["interrupted_run"] is None
+
+
 def test_close_session_summarises_what_was_recorded() -> None:
     session = _start()
     session_journal.record_call(session, "flag_on", {"flags": ["ssl"]}, {"status": "ok"})

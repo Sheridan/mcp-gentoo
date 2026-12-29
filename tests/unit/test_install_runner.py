@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import io
 import os
+import signal
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -572,8 +575,6 @@ def test_cancel_landing_during_the_spawn_kills_the_child(
 def test_kill_sequence_escalates_after_the_grace(
     install_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import signal
-
     signals: list[Any] = []
     alive = {"value": True}
     monkeypatch.setattr(install_runner, "_signal_group", lambda pid, sig: signals.append(sig))
@@ -597,6 +598,79 @@ def test_kill_sequence_escalates_after_the_grace(
     alive["value"] = True  # the second victim never exits
     install_runner._kill_sequence(4243)
     assert signals == [signal.SIGTERM, signal.SIGKILL]  # never exits: escalate
+
+
+# --- the shutdown kill (interrupt-runs-on-shutdown, task 1.3) --------------------------
+
+
+def _spawn_real(command: list[str]) -> subprocess.Popen[bytes]:
+    """A real process through the runner's own spawn seam — its own group."""
+    return install_runner._spawn(command, {**os.environ, "LC_ALL": "C"})  # type: ignore[arg-type]
+
+
+def _reaper(process: subprocess.Popen[bytes]) -> threading.Thread:
+    """A daemon thread that reaps *process* as soon as it dies.
+
+    The runner thread owns this job in production (``process.wait()``); the
+    test stands in for it so the pid leaves the process table and the
+    confirmation loop can see the death.
+    """
+    thread = threading.Thread(target=process.wait, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_kill_group_kills_a_real_sleep_process_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The kill returns with the group dead, bounded by grace plus confirmation."""
+    monkeypatch.setattr(install_runner, "_KILL_GRACE_SECONDS", 0.5)
+    monkeypatch.setattr(install_runner, "_KILL_CONFIRM_SECONDS", 0.5)
+    process = _spawn_real([sys.executable, "-c", "import time; time.sleep(60)"])
+    reaper = _reaper(process)
+    started = time.monotonic()
+    install_runner.kill_group(process.pid)
+    elapsed = time.monotonic() - started
+    reaper.join(timeout=2.0)
+    assert process.returncode is not None  # dead and reaped
+    assert elapsed < 1.5  # SIGTERM landed at once: no grace, no confirmation wait
+
+
+def test_kill_group_escalates_to_sigkill_for_a_term_ignoring_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A group that ignores SIGTERM is SIGKILLed after the grace — and dies."""
+    monkeypatch.setattr(install_runner, "_KILL_GRACE_SECONDS", 0.3)
+    monkeypatch.setattr(install_runner, "_KILL_CONFIRM_SECONDS", 1.0)
+    process = _spawn_real(
+        [
+            sys.executable,
+            "-c",
+            "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)",
+        ]
+    )
+    time.sleep(0.2)  # let the child install its handler before the SIGTERM
+    reaper = _reaper(process)
+    started = time.monotonic()
+    install_runner.kill_group(process.pid)
+    elapsed = time.monotonic() - started
+    reaper.join(timeout=2.0)
+    assert process.returncode == -signal.SIGKILL  # the escalation landed
+    assert elapsed >= 0.3  # the grace was waited, not skipped
+
+
+def test_kill_group_of_an_already_dead_pid_is_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pid that is already gone: the signals no-op and the kill returns at once."""
+    monkeypatch.setattr(install_runner, "_KILL_CONFIRM_SECONDS", 0.5)
+    process = _spawn_real([sys.executable, "-c", "pass"])
+    reaper = _reaper(process)
+    reaper.join(timeout=5.0)
+    assert process.returncode == 0
+    started = time.monotonic()
+    install_runner.kill_group(process.pid)  # the pid is dead and reaped
+    assert time.monotonic() - started < 1.0
 
 
 # --- journal finalization (runner-side, design decision 6) --------------------------

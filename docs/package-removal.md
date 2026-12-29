@@ -29,7 +29,7 @@ session journal  <- the snapshot; the coverage gate; the leftover source
 uninstall_packages (=cpv | cp:slot, allow_system_removal?)   asynchronous
         |  emerge --unmerge; one slot shared with install/update/pretend
         v
-uninstall_status:  idle | running | completed | failed | cancelled | orphaned
+uninstall_status:  idle | running | completed | failed | cancelled | orphaned | interrupted
                     |
                     +-- completed: unmerged + leftover_files (journal
                     |       snapshot diffed against the disk)
@@ -110,8 +110,11 @@ cancellation is best effort — re-check and restart to finish).
 countdown, `unmerging` per package); `completed` with the `unmerged` list
 and the leftover report; `failed` with `problem_class` (`lock` when the
 database lock killed it, `unknown` otherwise) and emerge's raw lines;
-`cancelled`; `orphaned` with the surviving pid. Strictly read-only — the
-install tools' `install_status` reports install, update, and pretend runs.
+`cancelled`; `orphaned` with the surviving pid; `interrupted` — a run the
+previous daemon's shutdown terminated (ADR 0039), reported from its
+finalized journal record with the recovery line until a new run replaces
+it. Strictly read-only — the install tools' `install_status` reports
+install, update, and pretend runs.
 
 Every response carries `observed_at` — the server's clock at the response
 moment, in every state. While the run is `running`, the payload carries a

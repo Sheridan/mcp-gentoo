@@ -17,7 +17,14 @@ from typing import Any
 
 import pytest
 
-from mcp_gentoo import install_runner, install_state, package_install, session_journal, sync_state
+from mcp_gentoo import (
+    install_runner,
+    install_state,
+    interrupted_runs,
+    package_install,
+    session_journal,
+    sync_state,
+)
 from mcp_gentoo.config_updates import (
     ConfigUpdateSnapshot,
     ConfigUpdateSnapshotRow,
@@ -607,6 +614,111 @@ def test_status_cancelled_explains_the_restart(install_env: None) -> None:
     assert "restarting" in result["reason"]
     _assert_observed_at(result)
     assert "history_hint" not in result
+
+
+# --- interrupted runs (interrupt-runs-on-shutdown, tasks 2.1) ------------------------------
+
+
+def _interrupted_pointer(
+    kind: str = "install",
+    targets: tuple[str, ...] = ("app-misc/hello",),
+    session: str | None = None,
+    record_id: str | None = None,
+) -> interrupted_runs.PointerEntry:
+    return interrupted_runs.PointerEntry(
+        kind=kind,
+        targets=targets,
+        session=session,
+        record_id=record_id,
+        interrupted_at=1767000300.0,
+    )
+
+
+def test_status_reports_interrupted_from_the_finalized_record(
+    install_env: None, journal_session: str
+) -> None:
+    """The interrupted report after the restart: the story comes from the
+    finalized journal record the pointer names."""
+    record_id = session_journal.record_call(
+        journal_session,
+        "install_packages",
+        {"targets": ["app-misc/hello"]},
+        {"status": "started"},
+        finished=False,
+    )
+    payload = interrupted_runs.interrupted_payload(
+        kind="install",
+        targets=("app-misc/hello",),
+        started_at=1767000000.0,
+        interrupted_at=1767000300.0,
+        recovery=interrupted_runs.PACKAGE_RECOVERY,
+    )
+    session_journal.finalize_record(journal_session, record_id, payload)
+    interrupted_runs.save(
+        {
+            interrupted_runs.SLOT_KEY: _interrupted_pointer(
+                session=journal_session, record_id=record_id
+            )
+        }
+    )
+    result = package_install.handle_install_status()
+    assert result["status"] == "interrupted"
+    assert result["kind"] == "install"
+    assert result["targets"] == ["app-misc/hello"]
+    assert result["started_at"] is not None  # the record's start time
+    assert result["interrupted_at"] is not None
+    assert result["reason"] == interrupted_runs.INTERRUPTED_REASON
+    assert result["recovery"] == interrupted_runs.PACKAGE_RECOVERY
+    _assert_observed_at(result)
+
+
+def test_status_interrupted_degrades_to_pointer_only_when_the_record_is_gone(
+    install_env: None, journal_session: str
+) -> None:
+    """An unreadable record degrades the report — still interrupted, minus
+    the record-only fields (design decision 4)."""
+    interrupted_runs.save(
+        {
+            interrupted_runs.SLOT_KEY: _interrupted_pointer(
+                session="2020.01.01/00.00.00.000", record_id="1"
+            )
+        }
+    )
+    result = package_install.handle_install_status()
+    assert result["status"] == "interrupted"
+    assert result["kind"] == "install"
+    assert result["targets"] == ["app-misc/hello"]
+    assert result["started_at"] is None  # the record held it; the pointer does not
+    assert result["recovery"] == interrupted_runs.PACKAGE_RECOVERY
+
+
+def test_status_interrupted_is_superseded_by_a_new_run(install_env: None) -> None:
+    """A new run claiming the slot clears the pointer: the running run wins."""
+    interrupted_runs.save({interrupted_runs.SLOT_KEY: _interrupted_pointer()})
+    assert install_state.try_begin(RunKind.INSTALL, ("app-crypt/gnupg",), False) is None
+    result = package_install.handle_install_status()
+    assert result["status"] == "running"
+    assert interrupted_runs.read_slot() is None
+
+
+def test_status_ignores_a_pointer_naming_another_kind(install_env: None) -> None:
+    """An interrupted uninstall run is not install_status's story."""
+    interrupted_runs.save(
+        {interrupted_runs.SLOT_KEY: _interrupted_pointer(kind="uninstall", targets=("x",))}
+    )
+    result = package_install.handle_install_status()
+    assert result["status"] == "idle"
+
+
+def test_status_reports_an_in_memory_interruption(install_env: None) -> None:
+    """During the drain, a poll sees the interrupt before the process exits."""
+    install_state.try_begin(RunKind.INSTALL, ("app-misc/hello",), False)
+    install_state.record_interrupted()
+    result = package_install.handle_install_status()
+    assert result["status"] == "interrupted"
+    assert result["kind"] == "install"
+    assert result["reason"] == interrupted_runs.INTERRUPTED_REASON
+    assert result["recovery"] == interrupted_runs.PACKAGE_RECOVERY
 
 
 # --- cancel_install ----------------------------------------------------------------------------

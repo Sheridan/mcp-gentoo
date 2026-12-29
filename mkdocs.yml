@@ -85,6 +85,7 @@ nav:
       - "0036 — agent-assisted merging under operator gates": adr/0036-agent-assisted-merging.md
       - "0037 — the administrator chooses the bind address": adr/0037-administrator-chosen-bind-address.md
       - "0038 — the wildcard bind vocabulary": adr/0038-wildcard-bind-vocabulary.md
+      - "0039 — the stop interrupts the tracked runs": adr/0039-interrupt-runs-on-shutdown.md
 
 markdown_extensions:
   - toc:

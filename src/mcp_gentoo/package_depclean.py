@@ -59,6 +59,7 @@ from mcp_types import ToolAnnotations
 from mcp_gentoo import (
     install_runner,
     install_state,
+    interrupted_runs,
     portage_read,
     session_journal,
     sync_state,
@@ -471,7 +472,10 @@ def handle_depclean_status(offset: int = 0, limit: int | None = None) -> dict[st
     against the disk, so it survives a daemon restart; ``failed`` with the
     classified problem (``lock`` when the database lock killed it,
     ``unknown`` otherwise — the reason carries emerge's own raw lines);
-    ``cancelled``; or ``orphaned`` with the surviving pid.
+    ``cancelled``; ``interrupted`` — a run the previous daemon's shutdown
+    terminated, reported from its finalized journal record until a new run
+    replaces it, with the recovery line; or ``orphaned`` with the surviving
+    pid.
 
     A planner run's removal list is the decision ``depclean`` acts on:
     **present it to the operator and let them decide**. A completed
@@ -509,7 +513,8 @@ def handle_depclean_status(offset: int = 0, limit: int | None = None) -> dict[st
         ``elapsed``, and the state-specific fields — ``removals``/
         ``summary``/``notes``/``raw_lines`` on a completed planner run,
         ``unmerged`` and the paginated ``leftovers`` on a completed
-        executor run.
+        executor run; an ``interrupted`` report carries ``interrupted_at``
+        and the ``recovery`` line instead.
     """
     limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
@@ -530,6 +535,9 @@ def handle_depclean_status(offset: int = 0, limit: int | None = None) -> dict[st
                         "— no run can start until that process is stopped"
                     ),
                 }
+            interrupted = interrupted_runs.slot_report((str(RunKind.DEPCLEAN),), observed_at)
+            if interrupted is not None:
+                return interrupted
             return {
                 "status": "idle",
                 "observed_at": observed_at,
@@ -642,6 +650,10 @@ def handle_depclean_status(offset: int = 0, limit: int | None = None) -> dict[st
                 "re-run depclean_check first if the tree may have changed, and a "
                 "partial unmerge is repaired by the same restart"
             )
+    elif run.outcome is RunOutcome.INTERRUPTED:
+        payload["status"] = "interrupted"
+        payload["reason"] = interrupted_runs.INTERRUPTED_REASON
+        payload["recovery"] = interrupted_runs.PACKAGE_RECOVERY
     else:
         payload["status"] = "cancelled"
         payload["reason"] = (

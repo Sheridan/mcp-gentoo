@@ -8,7 +8,10 @@ files into the session journal; `uninstall_packages` runs the asynchronous
 is the pollable window that also reports the files that survived the
 unmerge. The scenarios exercise the two-phase contract the capability
 exists for: the check is the plan, the journal record is the approval, and
-the leftovers get an operator decision — never an automatic deletion.
+the leftovers get an operator decision — never an automatic deletion. A
+service stop mid-run finalizes the run as `interrupted` (ADR 0039):
+`uninstall_status` reports it — with the recovery line — until a new run
+replaces it.
 
 ## Target
 

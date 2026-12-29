@@ -20,10 +20,15 @@ The drain breaks the cycle at the ASGI layer, entirely in project code:
 - :class:`DrainServer` is the uvicorn signal hook: ``handle_exit`` defers
   the drain request onto the event loop — anyio's cancellation inspects the
   current task, which is ill-defined inside a raw signal handler — and keeps
-  uvicorn's own shutdown semantics.
+  uvicorn's own shutdown semantics. Its ``shutdown()`` additionally runs an
+  optional injected *interrupt* callback at the top of the sequence — the
+  shutdown interrupt of ``interrupt-runs-on-shutdown`` (ADR 0039) — so a
+  tracked run is finalized and its process group killed before the
+  connection wait.
 
-The MCP path is a constructor argument, so this module never imports
-:mod:`mcp_gentoo.server` and the two cannot form an import cycle.
+The MCP path is a constructor argument, and the interrupt is an injected
+callback, so this module never imports :mod:`mcp_gentoo.server` or any run
+module and the two cannot form an import cycle.
 """
 
 from __future__ import annotations
@@ -31,7 +36,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Iterator
+import socket
+from collections.abc import Awaitable, Callable, Iterator
 from types import FrameType
 
 import anyio
@@ -162,6 +168,13 @@ class DrainServer(uvicorn.Server):
     context. The parent handler still sets ``should_exit`` — and ``force_exit``
     on a second SIGINT — so uvicorn's shutdown semantics are preserved, and
     :meth:`DrainController.request` is idempotent across repeated signals.
+
+    The optional *interrupt* callback (``interrupt-runs-on-shutdown``, ADR
+    0039) runs at the top of :meth:`shutdown`: the shutdown interrupt
+    finalizes and kills the tracked runs before uvicorn's connection wait —
+    the journal write lands ahead of any later SIGKILL, and the kill's waits
+    (off the loop) do not block the wait that follows. The callback is
+    injected, so this module keeps importing no run module.
     """
 
     def __init__(
@@ -170,11 +183,27 @@ class DrainServer(uvicorn.Server):
         *,
         drain: DrainController,
         loop: asyncio.AbstractEventLoop,
+        interrupt: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         super().__init__(config)
         self._drain = drain
         self._loop = loop
+        self._interrupt = interrupt
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
         self._loop.call_soon_threadsafe(self._drain.request)
         super().handle_exit(sig, frame)
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        """Request the drain, await the interrupt, then run uvicorn's shutdown.
+
+        The drain request is idempotent — the signal hook may not have run
+        yet when the shutdown takes another path — and the interrupt is
+        awaited to completion before the delegation, so the tracked runs are
+        finalized and their process groups dead before uvicorn waits for the
+        connections and the process exits.
+        """
+        self._drain.request()
+        if self._interrupt is not None:
+            await self._interrupt()
+        await super().shutdown(sockets)

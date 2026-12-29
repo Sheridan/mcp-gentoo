@@ -280,6 +280,90 @@ def test_handle_exit_requests_drain_on_the_loop() -> None:
     asyncio.run(main())
 
 
+# --- the shutdown interrupt wiring (interrupt-runs-on-shutdown, task 1.5) ---------------
+
+
+def test_shutdown_awaits_the_interrupt_before_delegating(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interrupt completes before uvicorn's shutdown — the ordering the
+    journal-finalization-lands-early guarantee rests on."""
+    order: list[str] = []
+
+    async def fake_interrupt() -> None:
+        order.append("interrupt")
+        await asyncio.sleep(0)  # a real await, not a bare call
+
+    async def fake_uvicorn_shutdown(self: Any, sockets: Any = None) -> None:
+        order.append("uvicorn-shutdown")
+
+    monkeypatch.setattr(uvicorn.Server, "shutdown", fake_uvicorn_shutdown)
+
+    async def dummy_app(_scope: Any, _receive: Any, _send: Any) -> None:
+        pass
+
+    async def main() -> None:
+        controller = DrainController()
+        server = DrainServer(
+            uvicorn.Config(dummy_app),
+            drain=controller,
+            loop=asyncio.get_running_loop(),
+            interrupt=fake_interrupt,
+        )
+        await server.shutdown()
+        assert order == ["interrupt", "uvicorn-shutdown"]
+        assert controller.draining  # the drain was requested, idempotently
+
+    asyncio.run(main())
+
+
+def test_shutdown_without_an_interrupt_still_requests_the_drain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No callback wired: the override is the drain request plus the delegation."""
+    order: list[str] = []
+
+    async def fake_uvicorn_shutdown(self: Any, sockets: Any = None) -> None:
+        order.append("uvicorn-shutdown")
+
+    monkeypatch.setattr(uvicorn.Server, "shutdown", fake_uvicorn_shutdown)
+
+    async def dummy_app(_scope: Any, _receive: Any, _send: Any) -> None:
+        pass
+
+    async def main() -> None:
+        controller = DrainController()
+        server = DrainServer(
+            uvicorn.Config(dummy_app), drain=controller, loop=asyncio.get_running_loop()
+        )
+        await server.shutdown()
+        assert order == ["uvicorn-shutdown"]
+        assert controller.draining
+
+    asyncio.run(main())
+
+
+def test_the_drain_module_imports_no_run_module() -> None:
+    """The import rule holds: the interrupt arrives as an injected callback."""
+    from pathlib import Path
+
+    import mcp_gentoo.shutdown_drain as drain_module
+
+    source = (
+        Path(drain_module.__file__).read_text(encoding="utf-8") if drain_module.__file__ else ""
+    )
+    for run_module in (
+        "install_state",
+        "install_runner",
+        "sync_state",
+        "repo_sync",
+        "shutdown_interrupt",
+        "interrupted_runs",
+        "mcp_gentoo.server",
+    ):
+        assert f"mcp_gentoo.{run_module}" not in source, f"drain imports {run_module}"
+
+
 def test_build_http_app_wires_drain_and_health() -> None:
     """/health answers while not draining; GET /mcp is 503 once draining —
     above auth, so no credential and no session are needed for the rejection."""

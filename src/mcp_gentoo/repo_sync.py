@@ -73,8 +73,22 @@ def _spawn(command: list[str]) -> subprocess.Popen[bytes]:
     A :class:`subprocess.Popen` so the child's pid is available the moment it is
     created — :func:`sync_state.record_spawned` writes it to the PID file before
     the sync can finish, which is the orphan-detection seam.
+
+    ``start_new_session=True`` makes the child its own process-group leader —
+    the install runner's pattern (:func:`mcp_gentoo.install_runner._spawn`) —
+    which is what lets the shutdown interrupt kill the sync's whole tree
+    (``emerge --sync`` plus its git/rsync fetches) with ``killpg`` and not
+    signal the daemon itself, which shares the child's group otherwise
+    (``interrupt-runs-on-shutdown``, ADR 0039). The child stays in the
+    daemon's cgroup either way, so systemd's ``control-group`` stop semantics
+    are unchanged.
     """
-    return subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
 
 
 def _count_news() -> NewsSnapshot:

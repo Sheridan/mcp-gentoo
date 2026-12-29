@@ -73,6 +73,16 @@ _THREAD_NAME = "mcp-gentoo-install"
 _KILL_GRACE_SECONDS = 5.0
 """How long a cancelled run's process group gets to exit on SIGTERM before SIGKILL."""
 
+_KILL_CONFIRM_SECONDS = 2.0
+"""How long :func:`kill_group` waits for the SIGKILLed group's death to land.
+
+The bounded tail of the shutdown kill (``interrupt-runs-on-shutdown``, ADR
+0039): the whole sequence — grace plus this confirmation — bounds the stop's
+interrupt work at a few seconds, far under the 90 s cap. A pid that is still
+alive after the confirmation window is reported and the shutdown proceeds:
+the host-state decision (kill everything we can) is made either way.
+"""
+
 _REASON_CAP = 300
 """The character cap on a classified failure's reason (one marker line)."""
 
@@ -583,6 +593,29 @@ def _kill_sequence(pid: int) -> None:
         _signal_group(pid, signal.SIGKILL)
 
 
+def kill_group(pid: int) -> None:
+    """The shutdown-side kill: bounded, and awaited to completion.
+
+    The kill sequence's shape — SIGTERM the group, the grace, SIGKILL what is
+    left (decision 11) — plus a bounded death confirmation, so the caller
+    knows the group is dead when this returns (``interrupt-runs-on-shutdown``,
+    ADR 0039). The waits are real sleeps: the shutdown awaits this through a
+    thread offload (``asyncio.to_thread``), the ``cancel_active`` pattern —
+    never on the event loop, which uvicorn's connection wait needs next.
+
+    The difference from :func:`cancel_active`'s fire-and-forget half is the
+    point: a daemon thread outliving the process is exactly the failure mode
+    at shutdown, so the cleanup is the daemon's own and completes before the
+    process exits.
+    """
+    _kill_sequence(pid)
+    deadline = time.monotonic() + _KILL_CONFIRM_SECONDS
+    while time.monotonic() < deadline and _pid_alive(pid):
+        time.sleep(0.05)
+    if _pid_alive(pid):
+        logger.warning("process %s of an interrupted run is still alive after the kill", pid)
+
+
 def _run(request: RunRequest) -> None:
     """The background body: spawn, read line by line, record the outcome.
 
@@ -607,9 +640,10 @@ def _run(request: RunRequest) -> None:
         return
     install_state.record_spawned(process.pid)
     run = install_state.status()
-    if run is not None and run.outcome is RunOutcome.CANCELLED:
-        # The cancellation landed between the claim and the spawn record —
-        # kill the child the cancel handler could not see yet.
+    if run is not None and run.outcome in (RunOutcome.CANCELLED, RunOutcome.INTERRUPTED):
+        # The cancellation (or the shutdown interrupt) landed between the
+        # claim and the spawn record — kill the child the caller could not
+        # see yet.
         _kill_sequence(process.pid)
     current_package: str | None = None
     failed_to_emerge: str | None = None

@@ -357,6 +357,21 @@ orphaned by a crash instead of starting a second run onto the same tree.
 The directory must exist and be writable by the daemon's user (the unit's
 `RuntimeDirectory=` or an equivalent tmpfiles rule covers both PID files).
 
+**A controlled stop interrupts the tracked runs; a crash still orphans**
+([ADR 0039](adr/0039-interrupt-runs-on-shutdown.md)). `systemctl stop` (or
+`restart`) with a run in flight does not wait for it: the shutdown interrupt
+finalizes the run's journal record with the `interrupted` result, writes the
+interruption pointer (`<data>/interrupted-runs.json`), and kills the run's
+whole process group with a bounded SIGTERM → grace → SIGKILL sequence before
+the process exits — the stop grows by the kill grace at most, far under
+systemd's 90 s `TimeoutStopSec`. After the restart the status tools report
+`interrupted` until a new run supersedes it. A daemon that dies without
+running the interrupt (SIGKILL, power loss) keeps the crash path: the PID
+file names the live orphan and the journal record stays unfinished. The
+unit itself is unchanged — the default `KillMode=control-group` converges
+with the hook's kill (the stop SIGTERMs the cgroup and waits for it to
+empty; the hook's SIGKILL guarantees it empties at once).
+
 ## Reverse proxies
 
 Whether a reverse proxy (nginx or anything else) sits in front of the service

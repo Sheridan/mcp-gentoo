@@ -19,3 +19,4 @@ acting on it; this file deliberately does not restate the rules.
 | Tools catalog | `README.md` `## Tools`, between the `tools:start`/`tools:end` markers — domains → module tables → per-capability docs pages; the update rule lives in `openspec/config.yaml` `rules.tasks` |
 | Change process | `openspec/` — proposals, designs, specs, tasks; project context and per-artifact rules in `openspec/config.yaml` |
 | Git workflow | `docs/git-workflow.md` — pipeline, phase gates, `<login>/<slug>` naming, snapshot principle; lifecycle actions in `openspec/config.yaml`; rationale: `docs/adr/0035-git-branch-workflow.md` |
+| Release process | `.opencode/skills/release/SKILL.md` — gated release workflow (analysis → version gate → doc audit → release-prep PR → `make release` gate → tag → GitHub release → ebuild PR); `make release` is the read-only gate-runner; decisions: `docs/adr/0040-release-process.md` |

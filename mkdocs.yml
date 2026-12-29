@@ -86,6 +86,7 @@ nav:
       - "0037 — the administrator chooses the bind address": adr/0037-administrator-chosen-bind-address.md
       - "0038 — the wildcard bind vocabulary": adr/0038-wildcard-bind-vocabulary.md
       - "0039 — the stop interrupts the tracked runs": adr/0039-interrupt-runs-on-shutdown.md
+      - "0040 — the release process": adr/0040-release-process.md
 
 markdown_extensions:
   - toc:

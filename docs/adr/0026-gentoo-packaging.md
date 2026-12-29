@@ -22,10 +22,12 @@ What this commits to:
   `auto-sync = no`, because updates ride the project's `git pull`. A
   *rejected* alternative: depending on `::guru` — an external overlay
   requirement that today resolves to the wrong versions.
-- **Live ebuild first.** `mcp-gentoo-9999` (git-r3) tracks the repository;
-  versioned ebuilds arrive with the release process (`make release` is still
-  a placeholder). The standard live convention applies: `KEYWORDS=""`,
-  `PROPERTIES="live"`.
+- **Live ebuild first** — framing superseded by versioned-as-default
+  ([ADR 0040](0040-release-process.md)): the release process makes the
+  versioned ebuild the documented default install path, with `9999` kept as
+  opt-in bleeding-edge. `mcp-gentoo-9999` (git-r3) tracks the repository;
+  versioned ebuilds arrive with each release. The standard live convention
+  applies: `KEYWORDS=""`, `PROPERTIES="live"`.
 - **System-wide installation into the Python carrying `portage`.** The
   server imports the system `portage` ([ADR
   0001](0001-portage-system-site-packages.md)); installing into that

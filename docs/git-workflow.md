@@ -42,6 +42,18 @@ Merging is never autonomous — only on explicit operator request through the
 resolution, and CI interpretation remain human judgment calls; the skill is
 the mechanic, not the judge.
 
+## Releases
+
+Releases are downstream of this pipeline: a version lands on `master`
+through ordinary PRs (the release-prep and versioned-ebuild changes), and
+the release mechanics — version-increment analysis, the `make release`
+gate, the `v<version>` tag, the GitHub release — are orchestrated by the
+release skill (`.opencode/skills/release/SKILL.md`; prompts like "делаем
+релиз", "make a release" trigger it). `make release` itself is a read-only
+gate-runner that verifies and never mutates; the load-bearing decisions
+are in [ADR 0040](adr/0040-release-process.md). The skill never merges
+autonomously — PR landing stays with `github-merge`.
+
 ## Phase gates
 
 Every phase boundary checks the expected branch before any mutation

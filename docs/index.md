@@ -2,16 +2,18 @@
 
 MCP server for Gentoo package management.
 
-**Status:** the server is in place — Streamable HTTP transport,
-bearer-token gate, configured-address bind (loopback by default), health
-route, and the systemd
-service artifact — and the package capabilities have landed: inspection,
-search, files, dependencies, USE flags, sets, keywords, masks, licenses,
-profiles, repositories, news, toolchains, source extraction, documentation,
-the session journal, and — the host's first mutating package capability —
+**Status:** the first formal release. The server is in place — Streamable
+HTTP transport, bearer-token gate, configured-address bind (loopback by
+default), health route, and the systemd service artifact — and the package
+capabilities have landed: inspection, search, files, dependencies, USE
+flags, sets, keywords, masks, licenses, profiles, repositories, news,
+toolchains, source extraction, documentation, the session journal,
 asynchronous package installation and set updates with their build
-diagnostics ([ADR 0024](adr/0024-installation-run-model.md)). Package
-removal and dependency cleanup are still ahead.
+diagnostics ([ADR 0024](adr/0024-installation-run-model.md)), two-phase
+package removal ([ADR 0025](adr/0025-two-phase-package-removal.md)),
+dependency cleaning ([ADR 0030](adr/0030-the-depclean-contract.md)),
+config-file update resolution, package.env management, and the session and
+package history tools.
 
 ## Gentoo only
 
@@ -29,15 +31,16 @@ Everything goes through the `Makefile`:
 
 ```console
 make install   # venv with --system-site-packages + dependencies + preflight
-make check     # lint, types, unit tests, integration tests, doctor
+make check     # lint, types, unit tests, doctor
+make qemu_test # the integration tier, in the QEMU VM (needs KVM)
 make doc       # build this site
 ```
 
-Unit tests do not require Gentoo or Portage. The integration suite starts the
-real server over HTTP; tests that operate on the package tree — they arrive
-with the package capabilities — require a real host. The packages such tests
-may touch are curated in `tests/packages_for_tests` (see
-[Test packages](test-packages.md)).
+Unit tests do not require Gentoo or Portage. The integration suite never
+runs on the host: it starts the real server over HTTP inside the QEMU VM
+(`make qemu_test`, [ADR 0014](adr/0014-qemu-test-environment.md)) against
+real Gentoo. The packages such tests may touch are curated in
+`tests/packages_for_tests` (see [Test packages](test-packages.md)).
 
 ## Pages
 

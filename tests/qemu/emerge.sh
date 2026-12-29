@@ -6,13 +6,13 @@
 # observable behavior asserted:
 #   1. VM up — reuse a healthy running VM, else start.sh;
 #   2. fresh code — rsync the working tree (the overlay lives in the tree;
-#      the live ebuild clones the package source from GitHub itself);
+#      the versioned ebuild fetches the release tarball from GitHub itself);
 #   3. clean state — a previous run in this boot may have left the package
 #      installed, a generated configuration, and the fixture unit shadowing
 #      the package unit (/etc beats /usr/lib for systemd): undo all three;
 #   4. overlay connected — repos.conf entry + accept_keywords pins;
-#   5. emerge app-admin/mcp-gentoo — the tree is synced first only when the
-#      golden's tree cannot resolve the closure;
+#   5. emerge =app-admin/mcp-gentoo-0.8.0 — the tree is synced first only
+#      when the golden's tree cannot resolve the closure;
 #   6. assertions — entry points, the portage import path, unit location,
 #      configuration 0600 + generated credential, no credential in the
 #      emerge output, no auto-enable, enable --now after network-online with
@@ -35,8 +35,8 @@ OVERLAY="$SRC_DIR/deployment/gentoo"
 EMERGE_LOG=/tmp/mcp-gentoo-emerge.log
 
 # Same exclusion list as test.sh / serve.sh: the in-VM tree carries the
-# overlay and the deployment artifacts; the live ebuild fetches the package
-# source from GitHub, so the repository metadata, the docs sources, and the
+# overlay and the deployment artifacts; the ebuild fetches the package source
+# from GitHub, so the repository metadata, the docs sources, and the
 # host-side state are not needed in the VM.
 RSYNC=(rsync -a --delete --mkpath
        -e "ssh -i .qemu/ssh/id_ed25519 -p ${QEMU_SSH_PORT:-2222} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
@@ -117,7 +117,7 @@ vm_bash "
 set -e
 mkdir -p /etc/portage/repos.conf /etc/portage/package.accept_keywords
 printf '[mcp-gentoo]\nlocation = %s\nauto-sync = no\n' '$OVERLAY' > /etc/portage/repos.conf/mcp-gentoo.conf
-printf '%s\n' '=app-admin/mcp-gentoo-9999 **' '=dev-python/mcp-2.4.0 ~amd64' '=dev-python/mcp-types-2.4.0 ~amd64' '=dev-python/sse-starlette-3.7.1 ~amd64' > /etc/portage/package.accept_keywords/mcp-gentoo
+printf '%s\n' '=app-admin/mcp-gentoo-0.8.0 ~amd64' '=dev-python/mcp-2.4.0 ~amd64' '=dev-python/mcp-types-2.4.0 ~amd64' '=dev-python/sse-starlette-3.7.1 ~amd64' > /etc/portage/package.accept_keywords/mcp-gentoo
 "
 
 # --- 5. emerge ------------------------------------------------------------------
@@ -125,17 +125,17 @@ printf '%s\n' '=app-admin/mcp-gentoo-9999 **' '=dev-python/mcp-2.4.0 ~amd64' '=d
 log "checking the golden tree resolves the closure (syncing only if it does not)"
 vm_bash '
 set -e
-if ! emerge --pretend app-admin/mcp-gentoo >/dev/null 2>&1; then
+if ! emerge --pretend '=app-admin/mcp-gentoo-0.8.0' >/dev/null 2>&1; then
     echo "resolution failed against the golden tree — syncing"
     emerge --sync
 fi
 '
 
-log "emerging app-admin/mcp-gentoo (in-VM log: $EMERGE_LOG)"
+log "emerging app-admin/mcp-gentoo 0.8.0 (in-VM log: $EMERGE_LOG)"
 vm_bash "
 set -e
 set -o pipefail
-emerge app-admin/mcp-gentoo 2>&1 | tee $EMERGE_LOG
+emerge =app-admin/mcp-gentoo-0.8.0 2>&1 | tee $EMERGE_LOG
 "
 
 # --- 6. assertions ---------------------------------------------------------------
@@ -180,11 +180,11 @@ qlist app-admin/mcp-gentoo > /tmp/mcp-gentoo-contents.txt
 grep -q "/usr/bin/mcp-gentoo-server" /tmp/mcp-gentoo-contents.txt
 grep -q "/usr/bin/mcp-gentoo-keygen" /tmp/mcp-gentoo-contents.txt
 grep -q "/usr/lib/systemd/system/mcp-gentoo.service" /tmp/mcp-gentoo-contents.txt
-grep -q "/usr/share/doc/mcp-gentoo-9999/README" /tmp/mcp-gentoo-contents.txt
-grep -q "/usr/share/doc/mcp-gentoo-9999/INSTALL" /tmp/mcp-gentoo-contents.txt
-grep -q "/usr/share/doc/mcp-gentoo-9999/DEVELOPMENT" /tmp/mcp-gentoo-contents.txt
-grep -q "/usr/share/doc/mcp-gentoo-9999/docs/adr/" /tmp/mcp-gentoo-contents.txt
-grep -q "/usr/share/doc/mcp-gentoo-9999/config.example.toml" /tmp/mcp-gentoo-contents.txt
+grep -q "/usr/share/doc/mcp-gentoo-0.8.0/README" /tmp/mcp-gentoo-contents.txt
+grep -q "/usr/share/doc/mcp-gentoo-0.8.0/INSTALL" /tmp/mcp-gentoo-contents.txt
+grep -q "/usr/share/doc/mcp-gentoo-0.8.0/DEVELOPMENT" /tmp/mcp-gentoo-contents.txt
+grep -q "/usr/share/doc/mcp-gentoo-0.8.0/docs/adr/" /tmp/mcp-gentoo-contents.txt
+grep -q "/usr/share/doc/mcp-gentoo-0.8.0/config.example.toml" /tmp/mcp-gentoo-contents.txt
 if grep -qE "tests/|test_.*\.py" /tmp/mcp-gentoo-contents.txt; then
     echo "test files present in the package" >&2
     exit 1
@@ -267,7 +267,7 @@ systemctl stop mcp-gentoo.service >/dev/null 2>&1 || true
 sha256sum /etc/portage/mcp-gentoo.toml > /tmp/mcp-gentoo-cfg.sha
 emerge --unmerge app-admin/mcp-gentoo
 test -f /etc/portage/mcp-gentoo.toml
-emerge app-admin/mcp-gentoo >/dev/null
+emerge =app-admin/mcp-gentoo-0.8.0 >/dev/null
 sha256sum -c /tmp/mcp-gentoo-cfg.sha
 echo "ok: second merge left the configuration byte-for-byte unchanged"
 '

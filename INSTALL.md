@@ -2,11 +2,11 @@
 
 A production-installation guide for a Gentoo host. The project ships its
 installation as a Gentoo overlay under `deployment/gentoo/`: one
-`emerge app-admin/mcp-gentoo` installs the server, the credential utility,
-the systemd unit, the documentation, and — on a first install — a working
-configuration carrying a freshly generated bearer credential. The operational
-decisions remain the administrator's: whether and when to enable the service,
-where it binds, and what its protection rules are.
+`emerge =app-admin/mcp-gentoo-0.8.0` installs the server, the credential
+utility, the systemd unit, the documentation, and — on a first install — a
+working configuration carrying a freshly generated bearer credential. The
+operational decisions remain the administrator's: whether and when to enable
+the service, where it binds, and what its protection rules are.
 
 The service is a root daemon serving MCP over Streamable HTTP with a
 bearer-token gate, bound to loopback by default, configured by a single TOML
@@ -26,10 +26,11 @@ themselves are recorded in
 ## Install the package
 
 The project's development overlay lives in the project repository at
-`deployment/gentoo/`. It carries `app-admin/mcp-gentoo` (the live ebuild
-tracking the repository) plus the three `dev-python` ebuilds the main tree
-lacks — `mcp`, `mcp-types`, and `sse-starlette` — so the closure resolves
-without any other overlay.
+`deployment/gentoo/`. It carries `app-admin/mcp-gentoo` — the versioned
+ebuild for the current release and the live ebuild tracking the repository —
+plus the three `dev-python` ebuilds the main tree lacks — `mcp`,
+`mcp-types`, and `sse-starlette` — so the closure resolves without any other
+overlay.
 
 1. **Connect the overlay** — `/etc/portage/repos.conf/mcp-gentoo.conf`:
 
@@ -43,11 +44,12 @@ without any other overlay.
    updating it is a `git pull` in that checkout, not an emerge sync.
 
 2. **Accept the keywords** — the overlay's `dev-python` packages carry
-   unstable keywords (`~amd64 ~arm64`) and the live ebuild is unkeyworded, so
-   a stable host needs `/etc/portage/package.accept_keywords/mcp-gentoo`:
+   unstable keywords (`~amd64 ~arm64`) and the release ebuild carries the
+   same unstable keywords, so a stable host needs
+   `/etc/portage/package.accept_keywords/mcp-gentoo`:
 
    ```
-   =app-admin/mcp-gentoo-9999 **
+   =app-admin/mcp-gentoo-0.8.0 ~amd64
    =dev-python/mcp-2.4.0 ~amd64
    =dev-python/mcp-types-2.4.0 ~amd64
    =dev-python/sse-starlette-3.7.1 ~amd64
@@ -55,11 +57,17 @@ without any other overlay.
 
    On arm64, use the `~arm64` pins instead.
 
-3. **Emerge**:
+3. **Emerge the release**:
 
    ```console
-   emerge app-admin/mcp-gentoo
+   emerge =app-admin/mcp-gentoo-0.8.0
    ```
+
+   The atom is pinned on purpose: Portage ranks the live ebuild (`9999`)
+   above any release, so the bare atom would track the repository. To run
+   bleeding-edge master instead, accept `=app-admin/mcp-gentoo-9999 **`
+   and emerge the bare atom — the live ebuild clones the repository at merge
+   time.
 
    Build note: the main tree's `pydantic` builds `pydantic-core` from Rust
    source (maturin/cargo) — unless a binhost provides a binary for it, the
@@ -73,7 +81,7 @@ without any other overlay.
 | `/usr/bin/mcp-gentoo-server` | the server entry point — a console script of the system Python carrying `portage` |
 | `/usr/bin/mcp-gentoo-keygen` | the credential-generation utility |
 | `/usr/lib/systemd/system/mcp-gentoo.service` | the service unit |
-| `/usr/share/doc/mcp-gentoo-9999/` | the full documentation set: README, INSTALL, DEVELOPMENT, the `docs/` tree, and `config.example.toml` |
+| `/usr/share/doc/mcp-gentoo-0.8.0/` | the full documentation set: README, INSTALL, DEVELOPMENT, the `docs/` tree, and `config.example.toml` |
 | `/etc/portage/mcp-gentoo.toml` | the configuration — created on a first install, when no configuration existed before (see below) |
 
 ### Configuration and credential bootstrap

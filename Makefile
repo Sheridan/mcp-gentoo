@@ -79,11 +79,21 @@ clean_all: qemu_stop clean
 	rm -rf .qemu
 	rm -rf .venv
 
-## Placeholder: fails until the release process is defined.
+## The release gate-runner (ADR 0040): verifies, never mutates. One recipe
+## invoking the five verification targets in order — recipe invocations, not
+## prerequisites, so the chain stays sequential under `make -j` and
+## `make -n release` prints the five gates deterministically. The recipe adds
+## no mutation of its own; the chained targets keep their existing behavior.
+## All release mutations (version bump, tag, GitHub release, ebuild PR) are
+## the release skill's job (.opencode/skills/release/SKILL.md), under operator
+## gates. The qemu gates hard-fail without /dev/kvm (ADR 0034) — a KVM-less
+## host cannot run the full gate.
 release:
-	@echo "make release is not implemented yet: the release process is not defined." >&2
-	@echo "Define the process first, then replace this target." >&2
-	@exit 1
+	$(MAKE) check
+	$(MAKE) audit
+	$(MAKE) qemu_test
+	$(MAKE) qemu_emerge
+	$(MAKE) doc
 
 ## Run the server in the foreground over Streamable HTTP, using the committed
 ## development example configuration read as-is (design decision 5 in the

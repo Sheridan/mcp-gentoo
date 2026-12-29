@@ -39,6 +39,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from mcp_gentoo import interrupted_runs
 from mcp_gentoo.depclean_plan import DepcleanPlan
 from mcp_gentoo.sync_state import NewsSnapshot
 
@@ -156,11 +157,18 @@ class RunOutcome(StrEnum):
     :attr:`CANCELLED` — the runner's later outcome report is a no-op, so the
     cancel-versus-completion race settles on the first terminal transition
     (design decision 11).
+
+    :attr:`INTERRUPTED` is the shutdown's own terminal state
+    (``interrupt-runs-on-shutdown``, ADR 0039): a controlled stop that
+    terminated the run's process group records it through
+    :func:`record_interrupted`, and the runner's later outcome report is the
+    same no-op — the interruption is never rewritten as a completion.
     """
 
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    INTERRUPTED = "interrupted"
 
 
 @dataclass(frozen=True, slots=True)
@@ -393,6 +401,10 @@ def try_begin(
     restart-detected orphan whose pid file names a live process. *flags* are
     the run's start booleans, recorded for ``install_status`` (the caller's
     mapping is copied; the run keeps its own).
+
+    A successful claim also clears the interrupted-run pointer's slot entry
+    (``interrupt-runs-on-shutdown``): the new run supersedes the interruption
+    the status tools would otherwise recall across the restart.
     """
     global _idle
     with _lock:
@@ -415,6 +427,10 @@ def try_begin(
                 pid=orphan,
                 orphaned=True,
             )
+        # The new run supersedes any interrupted run the pointer recalls
+        # (interrupt-runs-on-shutdown, design decision 4): the report lives
+        # exactly until it is replaced.
+        interrupted_runs.clear(interrupted_runs.SLOT_KEY)
         _idle = InstallRun(
             kind=kind,
             targets=targets,
@@ -576,6 +592,36 @@ def record_cancelled() -> InstallRun | None:
             return _idle
         _idle = replace(_idle, outcome=RunOutcome.CANCELLED, finished_at=time.time())
         return _idle
+
+
+def record_interrupted() -> InstallRun | None:
+    """Mark the tracked run ``interrupted`` — the shutdown's own stop.
+
+    The synchronous half of the shutdown interrupt (``interrupt-runs-on-
+    shutdown``, ADR 0039), the mirror of :func:`record_cancelled`: the state
+    moves to :attr:`RunOutcome.INTERRUPTED` before the kill lands, so a
+    status poll during the drain reports ``interrupted`` and the runner's
+    later outcome report is a no-op — the first terminal transition wins and
+    the interruption is never rewritten. Returns the run as it stands after
+    the call, ``None`` when no run is tracked; a run that already concluded
+    is left unchanged.
+    """
+    global _idle
+    with _lock:
+        if _idle is None or not _idle.running:
+            return _idle
+        _idle = replace(_idle, outcome=RunOutcome.INTERRUPTED, finished_at=time.time())
+        return _idle
+
+
+def clear_pid_file() -> None:
+    """Remove the PID file — the shutdown interrupt's cleanup after the kill.
+
+    The interrupt confirms the process group's death before it returns, so
+    the file's pid is dead by then; leaving it would risk a later pid reuse
+    reading as a false orphan. A missing file is not an error.
+    """
+    _clear_pid_file()
 
 
 def record_news(snapshot: NewsSnapshot) -> None:

@@ -32,6 +32,8 @@ import time
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
+from mcp_gentoo import interrupted_runs
+
 logger = logging.getLogger(__name__)
 
 PID_FILE_ENV_VAR = "MCP_GENTOO_SYNC_PID_FILE"
@@ -56,13 +58,17 @@ class SyncPhase(StrEnum):
 
     ``idle`` is no sync ever started this session; ``running`` is an in-flight
     sync; ``completed`` and ``failed`` are the outcomes of the most recent one,
-    with :attr:`SyncStatus.results` explaining which.
+    with :attr:`SyncStatus.results` explaining which. ``interrupted`` is the
+    shutdown's own outcome (``interrupt-runs-on-shutdown``, ADR 0039): a
+    controlled stop terminated the sync's process group — terminal like the
+    others, and the runner's late :func:`record_finish` never rewrites it.
     """
 
     IDLE = "idle"
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    INTERRUPTED = "interrupted"
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,11 +310,16 @@ def try_begin(repositories: tuple[str, ...]) -> SyncStatus | None:
     claim it), or the current :class:`SyncStatus` when a sync is already in
     flight — this daemon's or an orphaned subprocess's — and nothing was
     started.
+
+    A successful claim also clears the interrupted-run pointer's sync entry
+    (``interrupt-runs-on-shutdown``): the new sync supersedes the interruption
+    the status tool would otherwise recall across the restart.
     """
     global _status
     with _lock:
         if _status.phase is SyncPhase.RUNNING or _pid_file_alive():
             return _status
+        interrupted_runs.clear(interrupted_runs.SYNC_KEY)
         _status = SyncStatus(
             phase=SyncPhase.RUNNING,
             repositories=tuple(repositories),
@@ -345,10 +356,18 @@ def record_finish(results: tuple[RepoSyncResult, ...], failure_tail: str | None 
     (or the spawn-failure ``OSError`` text) carried into ``sync_status``'s
     failed ``reason``; the runner passes it only on the failure path, so a
     completed sync leaves it ``None``.
+
+    A no-op — beyond clearing the PID file — once
+    :func:`record_interrupted` already concluded the sync: the killed
+    subprocess's exit landing after the shutdown kill must not rewrite the
+    interrupted terminal state (the first terminal transition wins).
     """
     global _status
     phase = SyncPhase.COMPLETED if all(result.ok for result in results) else SyncPhase.FAILED
     with _lock:
+        if _status.phase is SyncPhase.INTERRUPTED:
+            _clear_pid_file()
+            return
         _status = replace(
             _status,
             phase=phase,
@@ -358,6 +377,33 @@ def record_finish(results: tuple[RepoSyncResult, ...], failure_tail: str | None 
         )
     _clear_pid_file()
     logger.debug("sync finished: %s (%s result(s))", phase, len(results))
+
+
+def record_interrupted() -> SyncStatus | None:
+    """Mark the in-flight sync ``interrupted`` — the shutdown's own stop.
+
+    The synchronous half of the shutdown interrupt (``interrupt-runs-on-
+    shutdown``, ADR 0039). Returns the interrupted :class:`SyncStatus`, or
+    ``None`` when no sync was running to interrupt. The phase is terminal
+    like :attr:`SyncPhase.COMPLETED` and :attr:`SyncPhase.FAILED`: the
+    runner's later :func:`record_finish` never rewrites it.
+    """
+    global _status
+    with _lock:
+        if _status.phase is not SyncPhase.RUNNING:
+            return None
+        _status = replace(_status, phase=SyncPhase.INTERRUPTED, finished_at=time.time())
+        return _status
+
+
+def clear_pid_file() -> None:
+    """Remove the PID file — the shutdown interrupt's cleanup after the kill.
+
+    The interrupt confirms the process group's death before it returns, so
+    the file's pid is dead by then; leaving it would risk a later pid reuse
+    reading as a false orphan. A missing file is not an error.
+    """
+    _clear_pid_file()
 
 
 def record_news(snapshot: NewsSnapshot) -> None:

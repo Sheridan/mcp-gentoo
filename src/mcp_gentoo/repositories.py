@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from mcp_gentoo import (
+    interrupted_runs,
     portage_repositories,
     repo_catalog,
     repo_sync,
@@ -833,9 +834,16 @@ def handle_sync_status() -> dict[str, Any]:
     it. Every response carries ``observed_at`` — the server's clock at the
     response moment, in every state (the status convention).
 
+    Before any synchronization since the daemon started, the tool consults
+    the interrupted-run pointer: a synchronization the previous daemon's
+    shutdown terminated is reported as ``interrupted`` — new vocabulary for
+    this tool — with the targeted repositories and the recovery line
+    (restart the synchronization), until a new synchronization replaces it.
+
     Returns:
         A JSON-compatible dict with ``status`` (``idle``, ``running``,
-        ``completed``, or ``failed`` — the explicit outcome), ``observed_at``
+        ``completed``, ``failed``, or ``interrupted`` — the explicit
+        outcome), ``observed_at``
         (the server's clock at the response moment), ``running``,
         ``repositories``, ``started_at`` and ``finished_at`` (host-local
         ISO-8601 with UTC offset; ``finished_at`` is ``null`` while a sync
@@ -848,11 +856,18 @@ def handle_sync_status() -> dict[str, Any]:
         or ``unavailable`` with a reason when the count could not be taken. A
         ``failed`` result carries a ``reason`` with a capped tail of the sync's
         subprocess output — the pipe being the sync's only diagnostic record.
+        An ``interrupted`` result carries ``interrupted_at``, the ``reason``,
+        and the ``recovery`` line.
     """
     status = sync_state.status()
+    observed_at = timestamps.format_local(time.time())
+    if status.phase is sync_state.SyncPhase.IDLE:
+        interrupted = interrupted_runs.sync_report(observed_at)
+        if interrupted is not None:
+            return interrupted
     payload: dict[str, Any] = {
         "status": str(status.phase),
-        "observed_at": timestamps.format_local(time.time()),
+        "observed_at": observed_at,
         "running": status.phase is sync_state.SyncPhase.RUNNING,
         "repositories": list(status.repositories),
         "started_at": timestamps.format_local(status.started_at),
@@ -867,6 +882,9 @@ def handle_sync_status() -> dict[str, Any]:
         payload["news"] = _news_payload(status.news)
     if payload["status"] == "failed":
         payload["reason"] = _failure_reason(status)
+    if payload["status"] == "interrupted":
+        payload["reason"] = interrupted_runs.INTERRUPTED_REASON
+        payload["recovery"] = interrupted_runs.SYNC_RECOVERY
     _finalize_journal(status, payload)
     return payload
 
@@ -888,10 +906,18 @@ def _finalize_journal(status: sync_state.SyncStatus, payload: dict[str, Any]) ->
     (design decision 7 of ``standardize-status-tools``): the journal is the
     audit trail, and the sync's pipe is its only diagnostic record, so the
     reason survives the ephemeral ``sync_status`` response here too.
+
+    An ``interrupted`` sync is the shutdown interrupt's to finalize — the
+    hook wrote the interrupted result at the stop — so this path skips that
+    phase; a status observation never rewrites the interruption.
     """
     if status.journal is None:
         return
-    if status.phase in (sync_state.SyncPhase.IDLE, sync_state.SyncPhase.RUNNING):
+    if status.phase in (
+        sync_state.SyncPhase.IDLE,
+        sync_state.SyncPhase.RUNNING,
+        sync_state.SyncPhase.INTERRUPTED,
+    ):
         return
     session, record_id = status.journal
     result: dict[str, Any] = {

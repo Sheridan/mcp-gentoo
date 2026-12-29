@@ -70,6 +70,7 @@ from mcp_gentoo import (
     profiles,
     repositories,
     session_history,
+    shutdown_interrupt,
     toolchains,
     url_fetch,
     use_flags,
@@ -457,6 +458,12 @@ async def serve(server: MCPServer[None], config: ServerConfig) -> None:
     an idle server exits immediately, a busy one when its last call has
     delivered.
 
+    The same server carries the shutdown interrupt (ADR 0039): its
+    ``shutdown()`` awaits :func:`~mcp_gentoo.shutdown_interrupt.interrupt_active_runs`
+    before delegating to uvicorn — a tracked run is finalized with the
+    ``interrupted`` result, its pointer written, and its process group killed
+    (bounded, off the loop) before the connection wait runs.
+
     Args:
         server: The server from :func:`build_server`.
         config: The validated server configuration; the bind plan and
@@ -488,5 +495,10 @@ async def serve(server: MCPServer[None], config: ServerConfig) -> None:
         log_level=_uvicorn_log_level(config.log_level),
         log_config=_uvicorn_log_config(),
     )
-    uvicorn_server = DrainServer(uvicorn_config, drain=drain, loop=asyncio.get_running_loop())
+    uvicorn_server = DrainServer(
+        uvicorn_config,
+        drain=drain,
+        loop=asyncio.get_running_loop(),
+        interrupt=shutdown_interrupt.interrupt_active_runs,
+    )
     await uvicorn_server.serve(sockets=sockets)

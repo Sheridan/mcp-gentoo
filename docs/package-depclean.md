@@ -37,7 +37,7 @@ depclean()  (no arguments)                           asynchronous executor
         |  gate: the latest check record finished and ok; targets
         |  revalidated still-installed; emerge --unmerge <checked cpvs>
         v
-depclean_status:  idle | running | completed | failed | cancelled | orphaned
+depclean_status:  idle | running | completed | failed | cancelled | orphaned | interrupted
                     |
                     +-- completed (planner): removals + summary + notes
                     +-- completed (executor): unmerged + leftover_files
@@ -117,10 +117,13 @@ in the journal) with portage's summary block, notes, and raw lines; on
 the executor run, the `unmerged` list and the leftover report; `failed`
 with `problem_class` (`lock` when the database lock killed it, `unknown`
 otherwise — the reason carries emerge's raw lines); `cancelled`;
-`orphaned` with the surviving pid. Strictly read-only — the status tool
-never finalizes; `install_status` may surface a depclean run by kind, and
-`uninstall_status` never does. Arguments outside the pagination domain
-refuse with `invalid_page` (query-conventions) before any state is read.
+`orphaned` with the surviving pid; `interrupted` — a run the previous
+daemon's shutdown terminated (ADR 0039), reported from its finalized
+journal record with the recovery line until a new run replaces it. Strictly
+read-only — the status tool never finalizes; `install_status` may surface a
+depclean run by kind, and `uninstall_status` never does. Arguments outside
+the pagination domain refuse with `invalid_page` (query-conventions) before
+any state is read.
 
 Every response carries `observed_at` — the server's clock at the response
 moment, in every state. While the executor run is `running`, the payload

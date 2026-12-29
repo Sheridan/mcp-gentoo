@@ -61,7 +61,11 @@ Observe:
    the mechanics.
 3. A `start_session` while one is active refuses `session_already_active`
    naming the running session — one session at a time is a contract, not a
-   convention.
+   convention. The refusal carries the session's bounded recall digest
+   (ADR 0039): the recent recorded calls, the total count, an interrupted
+   run's story when the newest finished record carries one — plus the
+   choice (continue under the session, or close and start fresh) and the
+   pointer to the journal readers.
 4. `close_session` returns the summary counts (2 records, 1 comment).
 
 ### 3. Reading the journal back

@@ -28,7 +28,7 @@ from typing import Any
 from mcp.server import MCPServer
 from mcp_types import ToolAnnotations
 
-from mcp_gentoo import session_journal
+from mcp_gentoo import interrupted_runs, session_journal
 from mcp_gentoo.query_args import resolve_page
 from mcp_gentoo.session_journal import (
     INVALID_COMMENT,
@@ -98,6 +98,64 @@ def _not_found_session(session: str) -> dict[str, Any]:
     }
 
 
+_RECALL_LIMIT = 8
+"""The digest's bound: the refusal recalls the eight newest recorded calls.
+
+A pointer, not a replay (design decision 5): eight entries keep the refusal
+readable inside any client's context, and ``get_session_record`` is the deep
+read for the full list.
+"""
+
+
+def _recall_digest(session: str) -> dict[str, Any]:
+    """The bounded recall of one active session, for the ``start_session`` refusal.
+
+    What the session did and where it stopped, built from the journal: the
+    recent recorded calls — tool, local time, ``finished`` flag, newest
+    first, bounded to :data:`_RECALL_LIMIT` — the total record count, and
+    the interrupted run's story inline when the newest finished record
+    carries one (kind, targets, time, recovery line). A session with no
+    records recalls emptily: the digest degrades, it never fails.
+    """
+    try:
+        calls = session_journal.read_calls(session)
+    except session_journal.SessionNotFound:
+        # The session directory vanished between the liveness check and the
+        # read — a manual journal edit mid-call. The refusal stands and the
+        # digest degrades to empty rather than failing the refusal path.
+        calls = {}
+    items = list(calls.items())
+    recent = [
+        {
+            "record": record_id,
+            "tool": entry.get("tool") if isinstance(entry, dict) else None,
+            "time": session_journal.local_time_str(int(record_id)),
+            "finished": entry.get("finished") if isinstance(entry, dict) else None,
+        }
+        for record_id, entry in reversed(items[-_RECALL_LIMIT:])
+    ]
+    interrupted: dict[str, Any] | None = None
+    for _record_id, entry in reversed(items):
+        if isinstance(entry, dict) and entry.get("finished"):
+            result = entry.get("result")
+            if (
+                isinstance(result, dict)
+                and result.get("status") == interrupted_runs.INTERRUPTED_STATUS
+            ):
+                interrupted = {
+                    "kind": result.get("kind"),
+                    "targets": result.get("targets"),
+                    "interrupted_at": result.get("interrupted_at"),
+                    "recovery": result.get("recovery"),
+                }
+            break  # only the newest finished record speaks
+    return {
+        "recent_calls": recent,
+        "total_records": len(items),
+        "interrupted_run": interrupted,
+    }
+
+
 def _session_state(session: str, closed_at: int | None) -> str:
     """The lifecycle state the readers report for one session."""
     if session == session_journal.current_session():
@@ -118,16 +176,24 @@ def handle_start_session() -> dict[str, Any]:
     them, and call ``close_session`` when you are about to report the
     request's completion — decide that once. Only one session is active at
     a time — a second start while one runs reports ``session_already_active``
-    naming the running session. The result carries the session id and the
-    instruction text: what ``add_session_comment`` is for and when to call
-    ``close_session``.
+    naming the running session, and carries a bounded ``recall`` digest of
+    it: the eight newest recorded calls (tool, local time, ``finished``
+    flag), the total record count, and — when the session's newest finished
+    record carries one — an interrupted run's kind, targets, time, and
+    recovery line inline. The refusal states the choice: continue under the
+    session, or ``close_session`` and start fresh; ``get_session_record``
+    and ``get_session_meta`` carry the full picture. The result carries the
+    session id and the instruction text: what ``add_session_comment`` is
+    for and when to call ``close_session``.
 
     Statuses: ``ok``; ``session_already_active``.
 
     Returns:
         A JSON-compatible dict with ``status``, ``reason`` (``null`` on
-        success), ``session`` (the id on success), and ``instructions`` (the
-        annotation duty on success).
+        success), ``session`` (the id on success), ``instructions`` (the
+        annotation duty on success), and — on ``session_already_active`` —
+        ``recall`` (the digest: ``recent_calls``, ``total_records``,
+        ``interrupted_run``).
     """
     # Not the @session_gated pattern: the guard is inverted — this tool
     # refuses when a session *is* active, while the decorator refuses when
@@ -138,6 +204,7 @@ def handle_start_session() -> dict[str, Any]:
             "status": SESSION_ALREADY_ACTIVE,
             "reason": session_already_active_reason(active),
             "session": active,
+            "recall": _recall_digest(active),
         }
     session = session_journal.start_session()
     return {

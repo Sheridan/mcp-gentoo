@@ -21,7 +21,7 @@ behaviors every marker and gate here was verified against live are in
 install_packages                              (start; one slot, all kinds)
         |
         v
-install_status:  idle | running | completed | failed | cancelled | orphaned
+install_status:  idle | running | completed | failed | cancelled | orphaned | interrupted
                     |                    |
                     |                    +-- failed: class + package + reason
                     |                         -> package_install_work_files
@@ -95,12 +95,14 @@ echoed flat — plus the run proceeding on a background thread. Only **one
 run is active at a time**; the slot is shared by install, update, and
 pretend (design decision 2 of ADR 0024). Real runs require an active
 session and journal a deferred record (`finished: false`) that the runner
-finalizes at the terminal outcome — even when the initiating session has
-closed, so `finished: false` in the journal means exactly one thing: the
-outcome is unknown because the daemon died. A restarted daemon detects a
-live orphan through the PID file (`/run/mcp-gentoo/install.pid`) and
-refuses new starts until it is stopped; `install_status` reports it as
-`orphaned`.
+finalizes at the terminal outcome — or that the shutdown interrupt
+finalizes with the `interrupted` result when a controlled stop ended the
+run (ADR 0039) — even when the initiating session has closed, so
+`finished: false` in the journal means exactly one thing: the outcome is
+unknown because the daemon died without running the interrupt. A restarted
+daemon detects a live orphan through the PID file
+(`/run/mcp-gentoo/install.pid`) and refuses new starts until it is stopped;
+`install_status` reports it as `orphaned`.
 
 ## Watching a run: `install_status`
 
@@ -115,6 +117,7 @@ Strictly read-only (the journal finalization is runner-side, unlike
 | `failed` | `problem_class` (the enum below), `failed_package` (null for resolution-phase problems — they have no build directory), `phase` when known, `reason` (emerge's own marker, extracted), and `next_step` pointing at the right diagnostic path. No raw output tails: the build log is read through the diagnostics maps and the filesystem tools. |
 | `cancelled` | The operator's stop, and the restart-repairs-anything note. |
 | `orphaned` | A live emerge process from a previous daemon instance, with its pid. |
+| `interrupted` | A run the previous daemon's shutdown terminated (ADR 0039): `kind`, `targets`, `interrupted_at`, the reason, and the recovery line — restart the run, already-merged packages are skipped. Reported from the finalized journal record until a new run replaces it. |
 
 Every reported state carries the run's **start flags** flat (`update`,
 `deep`, `newuse`, `changed_use`, `with_bdeps`, `emptytree`, `noreplace`,

@@ -30,6 +30,7 @@ from mcp_gentoo import (
     fs_io,
     host_info,
     host_info_network,
+    interrupted_runs,
     package_documentation,
     package_source_extraction,
     path_protection,
@@ -154,6 +155,31 @@ def journal_session(
     monkeypatch.setenv(session_journal.DATA_DIR_ENV_VAR, str(data))
     session_journal.configure(str(data))
     yield session_journal.start_session()
+
+
+@pytest.fixture(autouse=True)
+def clean_interrupted_pointer() -> Iterator[None]:
+    """The interrupted-run pointer never leaks between tests.
+
+    The pointer file lives under the data directory, and the data-directory
+    resolution persists across tests (the ``MCP_GENTOO_DATA_DIR`` override is
+    restored, the configured value is not) — so a pointer one test wrote
+    would be visible to the next test that reads it, turning a plain ``idle``
+    assertion into an order-dependent coin flip. Unlinking before and after
+    each test keeps every test's pointer view empty at its edges, exactly
+    like the PID-file and tracker resets the module fixtures do.
+    """
+    _unlink_interrupted_pointer()
+    yield
+    _unlink_interrupted_pointer()
+
+
+def _unlink_interrupted_pointer() -> None:
+    """Remove the pointer file of the data directory in effect; never raises."""
+    try:
+        interrupted_runs.pointer_path().unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 @pytest.fixture(scope="session", autouse=True)

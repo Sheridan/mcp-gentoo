@@ -21,6 +21,7 @@ import pytest
 from conftest import read_journal_entries
 
 from mcp_gentoo import (
+    interrupted_runs,
     portage_repositories,
     repo_catalog,
     repo_sync,
@@ -722,6 +723,66 @@ def test_sync_status_failed_reports_results(sync_env: None) -> None:
     assert result["reason"]  # the failed status carries a reason (query-conventions)
     assert "news" not in result
     _assert_observed_at(result)
+
+
+# --- interrupted syncs (interrupt-runs-on-shutdown, task 2.3) ------------------------------
+
+
+def test_sync_status_reports_interrupted_after_the_restart(sync_env: None) -> None:
+    """The idle path consults the pointer: the interrupted sync is reported
+    with the targeted repositories and the recovery line."""
+    interrupted_runs.save(
+        {
+            interrupted_runs.SYNC_KEY: interrupted_runs.PointerEntry(
+                kind="sync",
+                targets=("guru", "bentoo"),
+                session=None,
+                record_id=None,
+                interrupted_at=1767000300.0,
+            )
+        }
+    )
+    result = handle_sync_status()
+    assert result["status"] == "interrupted"
+    assert result["running"] is False
+    assert result["repositories"] == ["guru", "bentoo"]
+    assert result["finished_at"] is None
+    assert result["results"] == []
+    assert result["reason"] == interrupted_runs.INTERRUPTED_REASON
+    assert result["recovery"] == interrupted_runs.SYNC_RECOVERY
+    assert result["interrupted_at"] is not None
+    _assert_observed_at(result)
+
+
+def test_sync_status_interrupted_is_superseded_by_a_new_sync(sync_env: None) -> None:
+    interrupted_runs.save(
+        {
+            interrupted_runs.SYNC_KEY: interrupted_runs.PointerEntry(
+                kind="sync",
+                targets=("guru",),
+                session=None,
+                record_id=None,
+                interrupted_at=1767000300.0,
+            )
+        }
+    )
+    assert sync_state.try_begin(("guru",)) is None
+    result = handle_sync_status()
+    assert result["status"] == "running"
+    assert interrupted_runs.read_sync() is None
+
+
+def test_sync_status_reports_an_in_memory_interruption(sync_env: None) -> None:
+    """During the drain, a poll sees the interrupt before the process exits."""
+    assert sync_state.try_begin(("guru",)) is None
+    sync_state.record_interrupted()
+    result = handle_sync_status()
+    assert result["status"] == "interrupted"
+    assert result["running"] is False
+    assert result["repositories"] == ["guru"]
+    assert result["finished_at"] is not None
+    assert result["reason"] == interrupted_runs.INTERRUPTED_REASON
+    assert result["recovery"] == interrupted_runs.SYNC_RECOVERY
 
 
 def test_sync_status_completed_without_snapshot_reports_unavailable(sync_env: None) -> None:

@@ -233,8 +233,10 @@ The server SHALL expose a tool that reports the current or most recent
 synchronization: whether one is running, which repositories, elapsed time, and
 the result when finished. The result SHALL carry an explicit `status` of
 `idle` (no synchronization yet), `running`, `completed` (the most recent
-synchronization finished with every targeted repository ok), or `failed`,
-alongside the per-repository results. A result SHALL carry `started_at` and
+synchronization finished with every targeted repository ok), `failed`, or
+`interrupted` — a synchronization the previous daemon's shutdown terminated,
+reported from the journal until a new synchronization replaces it — alongside
+the per-repository results. A result SHALL carry `started_at` and
 `finished_at` — host-local ISO-8601 with its UTC offset, `finished_at` null
 while a synchronization runs — and a `failed` result SHALL carry a `reason`
 shaped from a capped tail of the synchronization subprocess's output. The tool
@@ -267,6 +269,14 @@ server finalizes the session record when a synchronization completes'.
 - **WHEN** sync_status is called and no synchronization has run since the
   server started
 - **THEN** the result reports status `idle` and stays callable
+
+#### Scenario: An interrupted sync is reported after the restart
+
+- **GIVEN** the previous daemon's shutdown interrupted a synchronization and no
+  new synchronization has started since
+- **WHEN** a client calls sync_status
+- **THEN** the result reports status `interrupted` with the targeted
+  repositories and the recovery line — restart the synchronization
 
 ### Requirement: After a successful sync the server reports unread news
 
@@ -319,6 +329,9 @@ final per-repository result and, on failure, the `reason`. The initiating
 session is the one active when
 `sync_repository` was called; finalization SHALL happen exactly once per
 synchronization and SHALL proceed even when that session has since closed.
+When a controlled stop interrupts a running synchronization, the shutdown
+interrupt SHALL finalize the record the same way — `finished` true with the
+`interrupted` result — and no later observation SHALL change it.
 
 #### Scenario: A successful sync finalizes the record
 
@@ -346,3 +359,10 @@ synchronization and SHALL proceed even when that session has since closed.
 - **WHEN** the initiating session was closed before completion was observed
 - **THEN** the closed session's journal receives the update and the session
   does not become active
+
+#### Scenario: The interrupt finalizes on a controlled stop
+
+- **GIVEN** a synchronization is in flight when the service receives the
+  shutdown signal
+- **WHEN** the shutdown interrupt runs
+- **THEN** the record reads `finished` true with the `interrupted` result

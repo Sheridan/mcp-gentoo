@@ -538,10 +538,20 @@ def session_gated(fn: Any) -> Any:
 
 
 def session_already_active_reason(active: str) -> str:
-    """The reason ``start_session`` refuses with while *active* runs."""
+    """The reason ``start_session`` refuses with while *active* runs.
+
+    The refusal states the choice — continue under the session or close it
+    and start fresh — and points at the journal readers for the full
+    picture (``interrupt-runs-on-shutdown``, design decision 5): an active
+    session at ``start_session`` time is the sign the client lost its
+    context, and the refusal's ``recall`` block is its way back.
+    """
     return (
         f"session {active} is still active, and only one session is active at "
-        f"a time — call close_session on it first, then start again"
+        f"a time — the work can continue under it (every gated tool runs under "
+        f"the adopted session), or call close_session on it and start a new "
+        f"session; the recall block summarizes what the session recorded, and "
+        f"get_session_record / get_session_meta carry the full picture"
     )
 
 

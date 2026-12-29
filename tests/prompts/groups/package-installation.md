@@ -7,7 +7,10 @@ slot, `install_status` is the pollable window into them, and
 `cancel_install` stops the active run — on the operator's explicit command
 only. The scenarios exercise the fail-fast loop the capability exists for:
 start, watch, fail, diagnose, fix, restart — exiting only on success or
-operator cancellation.
+operator cancellation. A service stop mid-run is the third exit: the
+shutdown interrupt records the run as `interrupted` (ADR 0039), and
+`install_status` keeps reporting it — with the recovery line — until a new
+run replaces it.
 
 ## Target
 

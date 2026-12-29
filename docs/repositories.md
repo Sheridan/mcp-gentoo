@@ -196,13 +196,16 @@ time — a second call reports `already_running`. A sync is never aborted.
 ```
 
 `status` is the explicit outcome — `idle` before any sync, `running` while one
-goes, `completed` or `failed` once it finishes — and `results` then carries one
+goes, `completed` or `failed` once it finishes, `interrupted` when the previous
+daemon's shutdown terminated the sync (ADR 0039) — and `results` then carries one
 `{repository, returncode, ok}` per repository. `started_at` and `finished_at`
 are the run's host-local ISO-8601 time bounds (`finished_at` is `null` while a
 sync runs), and every response carries `observed_at` — the server's clock at the
 response moment. A `completed` result also carries a `news` block; a `failed`
 result carries a `reason` with a capped tail of the sync output, the subprocess
-pipe being the sync's only diagnostic record.
+pipe being the sync's only diagnostic record. An `interrupted` result carries
+the targeted repositories, `interrupted_at`, the reason, and the recovery line —
+restart the synchronization — reported until a new sync replaces it.
 
 ## The sync guard
 

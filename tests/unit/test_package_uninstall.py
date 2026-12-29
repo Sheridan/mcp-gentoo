@@ -21,6 +21,7 @@ from conftest import read_journal_entries
 from mcp_gentoo import (
     install_runner,
     install_state,
+    interrupted_runs,
     package_uninstall,
     portage_files,
     portage_read,
@@ -637,6 +638,71 @@ def test_uninstall_status_reports_cancelled(
     assert "check" in payload["reason"]
     _assert_observed_at(payload)
     assert "history_hint" not in payload
+
+
+# --- interrupted runs (interrupt-runs-on-shutdown, task 2.2) -------------------------------
+
+
+def test_uninstall_status_reports_interrupted_after_the_restart(
+    journal_session: str, host: dict[str, Any], slot_env: None
+) -> None:
+    """The idle path consults the pointer and reports the interrupted run."""
+    interrupted_runs.save(
+        {
+            interrupted_runs.SLOT_KEY: interrupted_runs.PointerEntry(
+                kind="uninstall",
+                targets=(CPV25,),
+                session=None,
+                record_id=None,
+                interrupted_at=1767000300.0,
+            )
+        }
+    )
+    payload = package_uninstall.handle_uninstall_status()
+    assert payload["status"] == "interrupted"
+    assert payload["kind"] == "uninstall"
+    assert payload["targets"] == [CPV25]
+    assert payload["reason"] == interrupted_runs.INTERRUPTED_REASON
+    assert payload["recovery"] == interrupted_runs.PACKAGE_RECOVERY
+    _assert_observed_at(payload)
+
+
+def test_uninstall_status_interrupted_is_superseded_by_a_new_run(
+    journal_session: str, host: dict[str, Any], slot_env: None
+) -> None:
+    interrupted_runs.save(
+        {
+            interrupted_runs.SLOT_KEY: interrupted_runs.PointerEntry(
+                kind="uninstall",
+                targets=(CPV25,),
+                session=None,
+                record_id=None,
+                interrupted_at=1767000300.0,
+            )
+        }
+    )
+    assert install_state.try_begin(RunKind.UNINSTALL, (f"={CPV25}",), False) is None
+    payload = package_uninstall.handle_uninstall_status()
+    assert payload["status"] == "running"
+    assert interrupted_runs.read_slot() is None
+
+
+def test_uninstall_status_falls_back_to_idle_without_a_pointer(
+    journal_session: str, host: dict[str, Any], slot_env: None
+) -> None:
+    payload = package_uninstall.handle_uninstall_status()
+    assert payload["status"] == "idle"
+
+
+def test_uninstall_status_reports_an_in_memory_interruption(
+    journal_session: str, host: dict[str, Any], slot_env: None
+) -> None:
+    assert install_state.try_begin(RunKind.UNINSTALL, (f"={CPV25}",), False) is None
+    install_state.record_interrupted()
+    payload = package_uninstall.handle_uninstall_status()
+    assert payload["status"] == "interrupted"
+    assert payload["reason"] == interrupted_runs.INTERRUPTED_REASON
+    assert payload["recovery"] == interrupted_runs.PACKAGE_RECOVERY
 
 
 def test_completed_status_diffs_the_snapshot_against_the_disk(

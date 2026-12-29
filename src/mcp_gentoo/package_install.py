@@ -31,6 +31,7 @@ from mcp_gentoo import (
     emerge_plan,
     install_runner,
     install_state,
+    interrupted_runs,
     portage_read,
     portage_sets,
     session_journal,
@@ -74,6 +75,11 @@ HISTORY_HINT = (
 reported by ``package_install_history``. Guidance text, not a spec
 requirement (design decision 3 of ``add-status-observed-at``); it rides the
 real runs' ``running`` only — a pretend run merges nothing (decision 4)."""
+
+_REPORTED_KINDS = (str(RunKind.INSTALL), str(RunKind.UPDATE), str(RunKind.DEPCLEAN))
+"""The kinds ``install_status`` reports — the interrupted-run pointer is
+consulted for exactly these (an uninstall run belongs to
+``uninstall_status`` alone, and the pointer names one slot run)."""
 
 
 def _iso(epoch: float | None) -> str | None:
@@ -498,7 +504,10 @@ def handle_install_status() -> dict[str, Any]:
     disk, oom, lock, merge-collision, unknown), the failed package (null for
     resolution-phase problems, which have no build directory), the phase
     when known, and a reason extracted from emerge's own markers;
-    ``cancelled``; or ``orphaned`` — a live emerge process
+    ``cancelled``; ``interrupted`` — a run the previous daemon's shutdown
+    terminated, reported from its finalized journal record until a new run
+    replaces it, with the recovery line (restart the run — already-merged
+    packages are skipped); or ``orphaned`` — a live emerge process
     from a previous daemon instance whose outcome is unknown. A completed
     pretend run carries the full planning report instead of ``merged``:
     the ``plan`` entries (source, verbatim symbols, cpv/slot/repository,
@@ -529,7 +538,9 @@ def handle_install_status() -> dict[str, Any]:
         ``kind``, ``targets``, ``pretend``, the run's start flags (the scope
         booleans flat: ``update``, ``deep``, ``newuse``, ``changed_use``,
         ``with_bdeps``, ``emptytree``, ``noreplace``, ``add_to_world``),
-        ``started_at``, ``elapsed``, and the state-specific fields.
+        ``started_at``, ``elapsed``, and the state-specific fields — an
+        ``interrupted`` report carries ``interrupted_at`` and the ``recovery``
+        line instead.
     """
     observed_at = timestamps.format_local(time.time())
     run = install_state.status()
@@ -547,6 +558,9 @@ def handle_install_status() -> dict[str, Any]:
                         "— no run can start until that process is stopped"
                     ),
                 }
+            interrupted = interrupted_runs.slot_report(_REPORTED_KINDS, observed_at)
+            if interrupted is not None:
+                return interrupted
             return {
                 "status": "idle",
                 "observed_at": observed_at,
@@ -613,6 +627,11 @@ def handle_install_status() -> dict[str, Any]:
                 "directory; apply the fix the reason names (keywords, masks, USE "
                 "flags, and licenses have their own tools) and restart the same run"
             )
+    elif run.outcome is install_state.RunOutcome.INTERRUPTED:
+        payload["status"] = "interrupted"
+        payload["finished_at"] = _iso(run.finished_at)
+        payload["reason"] = interrupted_runs.INTERRUPTED_REASON
+        payload["recovery"] = interrupted_runs.PACKAGE_RECOVERY
     else:
         payload["status"] = "cancelled"
         payload["finished_at"] = _iso(run.finished_at)

@@ -23,7 +23,15 @@ not restated per tool, and the refusal reason directs the caller to
 extraction are not host mutations and are not gated.
 
 One session is active at a time: a second `start_session` while one runs
-refuses `session_already_active`, naming the running session.
+refuses `session_already_active`, naming the running session. The refusal
+carries a bounded **recall digest** of that session (ADR 0039): the eight
+newest recorded calls (tool, local time, `finished` flag), the total record
+count, and — when the session's newest finished record carries one — an
+interrupted run's kind, targets, time, and recovery line inline. An active
+session at `start_session` time is the sign the client lost its context
+(restart, new conversation), so the refusal states the choice — continue
+under the session, or `close_session` and start fresh — and points at
+`get_session_record` / `get_session_meta` for the full picture.
 
 ## Lifecycle and liveness
 

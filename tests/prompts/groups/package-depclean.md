@@ -9,7 +9,10 @@ successful check record covers; `depclean_status` is the pollable window
 for both phases, including the leftover-file diff after the executor. The
 scenarios exercise the two-phase contract the capability exists for: the
 check is the plan, the journal record is the approval, and the operator
-decides on the list and on the leftovers — never an automatic removal.
+decides on the list and on the leftovers — never an automatic removal. A
+service stop mid-run finalizes the run as `interrupted` (ADR 0039):
+`depclean_status` reports it — with the recovery line — until a new run
+replaces it.
 
 ## Target
 

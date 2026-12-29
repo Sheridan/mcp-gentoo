@@ -34,6 +34,7 @@ from mcp_types import ToolAnnotations
 from mcp_gentoo import (
     install_runner,
     install_state,
+    interrupted_runs,
     portage_files,
     portage_read,
     portage_sets,
@@ -767,8 +768,10 @@ def handle_uninstall_status(offset: int = 0, limit: int | None = None) -> dict[s
     report — the diff of the check's journal snapshot against the disk, so
     it survives a daemon restart; ``failed`` with the classified problem
     (``lock`` when the database lock killed it, ``unknown`` otherwise — the
-    reason carries emerge's own raw lines); ``cancelled``; or ``orphaned``
-    with the surviving pid.
+    reason carries emerge's own raw lines); ``cancelled``; ``interrupted`` —
+    a run the previous daemon's shutdown terminated, reported from its
+    finalized journal record until a new run replaces it, with the recovery
+    line; or ``orphaned`` with the surviving pid.
 
     A completed run's leftover report lists the files that survived the
     unmerge — whatever CONTENTS never recorded. **Present them to the
@@ -800,7 +803,8 @@ def handle_uninstall_status(offset: int = 0, limit: int | None = None) -> dict[s
         their domain), ``observed_at`` (the server's clock at the response
         moment), ``kind``, ``targets``, ``started_at``, ``elapsed``, and
         the state-specific fields — ``unmerged`` and the paginated
-        ``leftovers`` on completion.
+        ``leftovers`` on completion; an ``interrupted`` report carries
+        ``interrupted_at`` and the ``recovery`` line instead.
     """
     limit, refusal = resolve_page(offset, limit)
     if refusal is not None:
@@ -821,6 +825,9 @@ def handle_uninstall_status(offset: int = 0, limit: int | None = None) -> dict[s
                         "— no run can start until that process is stopped"
                     ),
                 }
+            interrupted = interrupted_runs.slot_report((str(RunKind.UNINSTALL),), observed_at)
+            if interrupted is not None:
+                return interrupted
             return {
                 "status": "idle",
                 "observed_at": observed_at,
@@ -895,6 +902,10 @@ def handle_uninstall_status(offset: int = 0, limit: int | None = None) -> dict[s
             "re-run uninstall_packages_check first if the target list may have "
             "changed, and a partial unmerge is repaired by the same restart"
         )
+    elif run.outcome is install_state.RunOutcome.INTERRUPTED:
+        payload["status"] = "interrupted"
+        payload["reason"] = interrupted_runs.INTERRUPTED_REASON
+        payload["recovery"] = interrupted_runs.PACKAGE_RECOVERY
     else:
         payload["status"] = "cancelled"
         payload["reason"] = (

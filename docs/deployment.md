@@ -5,13 +5,13 @@ repository or the `Makefile` mutates a host or decides how software is
 installed. What ships lives under `deployment/`:
 
 - `deployment/gentoo/` — the project's Gentoo overlay: `app-admin/mcp-gentoo`
-  (the live ebuild `mcp-gentoo-9999.ebuild`, tracking the repository as its
-  source) plus the three `dev-python` ebuilds the main tree lacks (`mcp`,
-  `mcp-types`, `sse-starlette`); versioned ebuilds will join it with the
-  release process. The systemd unit the ebuild installs lives at the
-  package's `app-admin/mcp-gentoo/files/mcp-gentoo.service`. The installation
-  path the overlay drives is documented in `INSTALL.md` at the repository
-  root.
+  (the versioned ebuild for the current release, plus the live ebuild
+  `mcp-gentoo-9999.ebuild` tracking the repository as opt-in bleeding-edge)
+  and the three `dev-python` ebuilds the main tree lacks (`mcp`,
+  `mcp-types`, `sse-starlette`). The systemd unit the ebuilds install lives
+  at the package's `app-admin/mcp-gentoo/files/mcp-gentoo.service`. The
+  installation path the overlay drives is documented in `INSTALL.md` at the
+  repository root.
 - `deployment/<tool>/` — configuration for any other deployment tool an
   administrator chooses, one subdirectory per tool.
 
